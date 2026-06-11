@@ -787,7 +787,7 @@ if (!function_exists('monitoring_default_system_configuration')) {
                 'default_max_requests' => 100,
                 'default_window_seconds' => 60,
                 'default_message' => 'Too many requests. Please wait a moment and try again.',
-                'login_max_requests' => 5,
+                'login_max_requests' => 10,
                 'login_window_seconds' => 60,
                 'login_message' => 'Too many login attempts. Please wait a moment and try again.',
             ];
@@ -806,7 +806,7 @@ if (!function_exists('monitoring_default_system_configuration')) {
             'rateLimitEnabled' => !empty($rateLimitDefaults['enabled']),
             'rateLimitMaxRequests' => max(1, (int)($rateLimitDefaults['default_max_requests'] ?? 100)),
             'rateLimitWindowSeconds' => max(1, (int)($rateLimitDefaults['default_window_seconds'] ?? 60)),
-            'rateLimitLoginMaxRequests' => max(1, (int)($rateLimitDefaults['login_max_requests'] ?? 5)),
+            'rateLimitLoginMaxRequests' => max(1, (int)($rateLimitDefaults['login_max_requests'] ?? 10)),
             'rateLimitLoginWindowSeconds' => max(1, (int)($rateLimitDefaults['login_window_seconds'] ?? 60)),
             'rateLimitMessage' => trim((string)($rateLimitDefaults['default_message'] ?? 'Too many requests. Please wait a moment and try again.')),
             'rateLimitLoginMessage' => trim((string)($rateLimitDefaults['login_message'] ?? 'Too many login attempts. Please wait a moment and try again.')),

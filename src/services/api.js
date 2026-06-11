@@ -760,7 +760,7 @@ export const DEFAULT_SYSTEM_CONFIGURATION = Object.freeze({
   rateLimitEnabled: true,
   rateLimitMaxRequests: 100,
   rateLimitWindowSeconds: 60,
-  rateLimitLoginMaxRequests: 5,
+  rateLimitLoginMaxRequests: 10,
   rateLimitLoginWindowSeconds: 60,
   rateLimitMessage: MONITORING_RATE_LIMITED_MESSAGE,
   rateLimitLoginMessage: "Too many login attempts. Please wait a moment and try again.",

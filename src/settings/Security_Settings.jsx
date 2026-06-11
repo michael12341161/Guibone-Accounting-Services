@@ -24,7 +24,7 @@ const SECURITY_FIELDS = [
   {
     key: "lockoutAttempts",
     label: "Lockout After Failed Attempts",
-    helper: "Default 5. Accounts lock after this many consecutive failed logins.",
+    helper: "Default 5. Locks the user account after this many consecutive failed credential checks.",
     min: 1,
     max: 100,
   },
@@ -51,7 +51,7 @@ export default function SecuritySettingsSection({
       <div className="border-b border-slate-200 px-5 py-4">
         <h3 className="text-base font-semibold text-slate-800">Security Settings</h3>
         <p className="mt-1 text-sm text-slate-500">
-          Save the password, expiry, timeout, lockout, and login verification rules used by the system.
+          Save the password, expiry, timeout, account lockout, and login verification rules used by the system.
         </p>
       </div>
 

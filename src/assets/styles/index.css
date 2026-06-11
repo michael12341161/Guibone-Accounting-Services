@@ -866,6 +866,18 @@ table td {
   border-radius: 0.4rem !important;
 }
 
+#certificate-editor-page .certificate-canvas-text {
+  padding: 0.5rem !important;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+#certificate-editor-page textarea.certificate-canvas-inline-editor {
+  border-radius: 0 !important;
+  font-size: var(--certificate-inline-font-size) !important;
+  line-height: var(--certificate-inline-line-height) !important;
+}
+
 :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(label) {
   font-size: 0.74rem;
   line-height: 1rem;

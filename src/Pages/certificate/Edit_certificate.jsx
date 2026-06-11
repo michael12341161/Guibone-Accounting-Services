@@ -43,6 +43,8 @@ const SIGNATURE_PAD_HEIGHT = 220;
 const TEXT_ALIGNMENTS = ["", "left", "center", "right"];
 const DEFAULT_PAGE_SIZE = "A4";
 const DEFAULT_FONT_KEY = "arial";
+const CONTENT_BLOCK_LINE_HEIGHT = "1.55";
+const ADDED_TEXT_LINE_HEIGHT = "1.45";
 const HORIZONTAL_ALIGNMENT_GUTTER = 100;
 const VERTICAL_DRAG_GUTTER = 72;
 const PAGE_SIZE_OPTIONS = [
@@ -2788,9 +2790,11 @@ export default function EditCertificate() {
                             stopInlineEditing();
                           }
                         }}
-                        className="absolute z-20 resize-none bg-transparent px-2 py-2 font-sans leading-[1.55] outline-none"
+                        className="certificate-canvas-text certificate-canvas-inline-editor absolute z-20 resize-none bg-transparent font-sans outline-none"
                         style={{
                           ...contentStyle,
+                          "--certificate-inline-font-size": `${certificate.contentBlock.fontSize}px`,
+                          "--certificate-inline-line-height": CONTENT_BLOCK_LINE_HEIGHT,
                           width: editingBounds?.width ? `${editingBounds.width}px` : contentStyle.width,
                           minHeight: editingBounds?.height ? `${editingBounds.height}px` : undefined,
                           boxSizing: "border-box",
@@ -2802,7 +2806,7 @@ export default function EditCertificate() {
                       <div
                         onDoubleClick={startInlineEditing("content")}
                         data-drag-key={getDragKey("content")}
-                        className="absolute z-10 select-none whitespace-pre-wrap break-words px-2 py-2 font-sans leading-[1.55]"
+                        className="certificate-canvas-text absolute z-10 select-none font-sans leading-[1.55]"
                         style={contentStyle}
                       >
                         {certificate.contentBlock.text}
@@ -2828,22 +2832,24 @@ export default function EditCertificate() {
                             stopInlineEditing();
                           }
                         }}
-                      className="absolute z-20 resize-none bg-transparent px-2 py-2 font-sans leading-[1.45] outline-none"
-                      style={{
-                        ...getTextBlockStyle(block),
-                        width: editingBounds?.width ? `${editingBounds.width}px` : `${block.width}px`,
-                        minHeight: editingBounds?.height ? `${editingBounds.height}px` : undefined,
-                        boxSizing: "border-box",
-                        caretColor: block.color || "#000000",
-                        overflow: "hidden",
-                      }}
-                    />
-                  ) : (
+                        className="certificate-canvas-text certificate-canvas-inline-editor absolute z-20 resize-none bg-transparent font-sans outline-none"
+                        style={{
+                          ...getTextBlockStyle(block),
+                          "--certificate-inline-font-size": `${block.fontSize}px`,
+                          "--certificate-inline-line-height": ADDED_TEXT_LINE_HEIGHT,
+                          width: editingBounds?.width ? `${editingBounds.width}px` : `${block.width}px`,
+                          minHeight: editingBounds?.height ? `${editingBounds.height}px` : undefined,
+                          boxSizing: "border-box",
+                          caretColor: block.color || "#000000",
+                          overflow: "hidden",
+                        }}
+                      />
+                    ) : (
                       <div
                         key={block.id}
                         onDoubleClick={startInlineEditing("text", block.id)}
                         data-drag-key={getDragKey("text", block.id)}
-                        className="absolute z-10 select-none whitespace-pre-wrap break-words px-2 py-2 font-sans leading-[1.45]"
+                        className="certificate-canvas-text absolute z-10 select-none font-sans leading-[1.45]"
                         style={getTextBlockStyle(block)}
                       >
                         {block.text || getDefaultAddedTextLabel(index)}

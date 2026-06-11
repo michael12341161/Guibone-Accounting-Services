@@ -16,15 +16,15 @@ const RATE_LIMIT_FIELDS = [
   },
   {
     key: "rateLimitLoginMaxRequests",
-    label: "Login Attempt Limit",
-    helper: "Applies to login attempts separately.",
+    label: "Login Request Throttle",
+    helper: "Default 10. Temporary per-device login throttle. It does not lock user accounts.",
     min: 1,
     max: 1000,
   },
   {
     key: "rateLimitLoginWindowSeconds",
-    label: "Login Window",
-    helper: "Seconds before the login counter resets.",
+    label: "Login Throttle Window",
+    helper: "Seconds before the temporary login throttle counter resets.",
     min: 1,
     max: 86400,
   },
@@ -46,7 +46,7 @@ export default function RateLimitingSection({
       <div className="border-b border-slate-200 px-5 py-4">
         <h3 className="text-base font-semibold text-slate-800">Rate Limiting</h3>
         <p className="mt-1 text-sm text-slate-500">
-          Control how many regular API requests each signed-in user can send across the app before the system asks them to wait.
+          Control how many regular API requests and login requests can be sent before the system asks the requester to wait.
         </p>
       </div>
 
@@ -61,7 +61,7 @@ export default function RateLimitingSection({
               <div>
                 <div className="text-sm font-medium text-slate-800">Enable API Rate Limiting</div>
                 <p className="mt-1 text-xs leading-5 text-slate-500">
-                  Uses the saved limits below for combined per-user regular requests and per-device login attempts.
+                  Uses the saved limits below for per-user app requests and temporary per-device login throttling.
                 </p>
               </div>
               <input
@@ -129,7 +129,7 @@ export default function RateLimitingSection({
                     }`}
                 />
                 <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-500">
-                  <span>Shown after login attempts exceed the saved limit.</span>
+                  <span>Shown after login requests exceed the temporary throttle limit.</span>
                   <span>{String(system.rateLimitLoginMessage || "").trim().length}/240</span>
                 </div>
                 {systemErrors.rateLimitLoginMessage ? (

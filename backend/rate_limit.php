@@ -85,7 +85,7 @@ function monitoring_rate_limit_default_settings(): array
             'RATE_LIMIT_MESSAGE',
             'Too many requests. Please wait a moment and try again.'
         ),
-        'login_max_requests' => monitoring_rate_limit_positive_int(getenv('RATE_LIMIT_LOGIN_MAX_REQUESTS'), 5),
+        'login_max_requests' => monitoring_rate_limit_positive_int(getenv('RATE_LIMIT_LOGIN_MAX_REQUESTS'), 10),
         'login_window_seconds' => monitoring_rate_limit_positive_int(
             getenv('RATE_LIMIT_LOGIN_WINDOW_SECONDS'),
             $defaultWindowSeconds

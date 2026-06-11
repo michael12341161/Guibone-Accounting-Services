@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Download, Search } from "lucide-react";
 import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
 import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
@@ -28,6 +28,9 @@ const TASK_STATUS_COLORS = {
   Declined: "#f43f5e",
   Other: "#94a3b8",
 };
+
+const ALL_WORK_EMPLOYEES = "all";
+const ALL_WORK_STATUSES = "all";
 
 const ROLE_COLORS = {
   Admin: "#6366f1",
@@ -63,6 +66,16 @@ const REPORT_VIEWS = [
   { value: "clients", label: "Total Clients" },
   { value: "employees", label: "Total Employees" },
   { value: "registrations", label: "Total Client Registrations" },
+];
+
+const WORK_STATUS_OPTIONS = [
+  { value: ALL_WORK_STATUSES, label: "All statuses" },
+  { value: "Completed", label: "Completed" },
+  { value: "In Progress", label: "In Progress" },
+  { value: "Not Started", label: "Not Started" },
+  { value: "Incomplete", label: "Incomplete" },
+  { value: "Overdue", label: "Overdue" },
+  { value: "Declined", label: "Declined" },
 ];
 
 const EXPORT_FORMATS = [
@@ -292,6 +305,34 @@ function resolveEmployeeRole(user) {
   return normalizeReportValue(firstNonEmptyString(user?.role, user?.Role, user?.role_name, user?.Role_name), "Other");
 }
 
+function resolveUserId(user) {
+  const id = Number(user?.id ?? user?.user_id ?? user?.User_ID ?? user?.User_id ?? 0);
+  return Number.isFinite(id) && id > 0 ? String(id) : "";
+}
+
+function resolveTaskAssigneeId(task) {
+  const id = Number(task?.accountant_id ?? task?.User_ID ?? task?.user_id ?? 0);
+  return Number.isFinite(id) && id > 0 ? String(id) : "";
+}
+
+function resolveTaskAssigneeName(task, employeeNameById = new Map()) {
+  const id = resolveTaskAssigneeId(task);
+  const employeeName = id ? employeeNameById.get(id) : "";
+  return normalizeReportValue(
+    firstNonEmptyString(employeeName, task?.accountant_name, task?.assigned_to, task?.assignee_name),
+    "Unassigned"
+  );
+}
+
+function resolveTaskEmployeeFilterValue(task) {
+  const id = resolveTaskAssigneeId(task);
+  if (id) return `id:${id}`;
+
+  const name = resolveTaskAssigneeName(task);
+  if (name === "Unassigned") return "unassigned";
+  return `name:${name.toLowerCase()}`;
+}
+
 function safeFilenamePart(value) {
   return String(value || "report")
     .replace(/[/\\?%*:|"<>]/g, "-")
@@ -391,6 +432,10 @@ function exportRowsToPdf(filename, title, columnDefs, rows) {
 export default function AdminReports() {
   const [range, setRange] = useState("30d");
   const [reportView, setReportView] = useState("works");
+  const [workEmployeeFilter, setWorkEmployeeFilter] = useState(ALL_WORK_EMPLOYEES);
+  const [workStatusFilter, setWorkStatusFilter] = useState(ALL_WORK_STATUSES);
+  const [isWorkEmployeePickerOpen, setIsWorkEmployeePickerOpen] = useState(false);
+  const [workEmployeeSearch, setWorkEmployeeSearch] = useState("");
   const [exportFormat, setExportFormat] = useState("csv");
   const [tasks, setTasks] = useState([]);
   const [appointments, setAppointments] = useState([]);
@@ -399,6 +444,7 @@ export default function AdminReports() {
   const [clients, setClients] = useState([]);
   const [error, setError] = useErrorToastState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const workEmployeePickerRef = useRef(null);
 
   const loadReports = useCallback(async ({ silent } = { silent: false }) => {
     try {
@@ -442,6 +488,37 @@ export default function AdminReports() {
     };
   }, [loadReports]);
 
+  useEffect(() => {
+    if (!isWorkEmployeePickerOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (workEmployeePickerRef.current?.contains(event.target)) return;
+      setIsWorkEmployeePickerOpen(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsWorkEmployeePickerOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isWorkEmployeePickerOpen]);
+
+  useEffect(() => {
+    if (reportView !== "works") {
+      setIsWorkEmployeePickerOpen(false);
+      setWorkEmployeeSearch("");
+    }
+  }, [reportView]);
+
   const filteredTasks = useMemo(() => {
     return (Array.isArray(tasks) ? tasks : []).filter((task) =>
       matchesRange(task?.due_date || task?.deadline || task?.created_at || task?.createdAt, range)
@@ -476,6 +553,67 @@ export default function AdminReports() {
     [users]
   );
 
+  const employeeNameById = useMemo(() => {
+    const names = new Map();
+    teamMembers.forEach((user) => {
+      const id = resolveUserId(user);
+      if (id) {
+        names.set(id, resolveEmployeeDisplayName(user));
+      }
+    });
+    return names;
+  }, [teamMembers]);
+
+  const workEmployeeOptions = useMemo(() => {
+    const optionsByValue = new Map();
+
+    teamMembers.forEach((user) => {
+      const id = resolveUserId(user);
+      if (!id) return;
+      optionsByValue.set(`id:${id}`, {
+        value: `id:${id}`,
+        label: resolveEmployeeDisplayName(user),
+      });
+    });
+
+    filteredTasks.forEach((task) => {
+      const value = resolveTaskEmployeeFilterValue(task);
+      if (!optionsByValue.has(value)) {
+        optionsByValue.set(value, {
+          value,
+          label: resolveTaskAssigneeName(task, employeeNameById),
+        });
+      }
+    });
+
+    return [
+      { value: ALL_WORK_EMPLOYEES, label: "All employees" },
+      ...Array.from(optionsByValue.values()).sort((left, right) => left.label.localeCompare(right.label)),
+    ];
+  }, [employeeNameById, filteredTasks, teamMembers]);
+
+  const selectedWorkEmployeeLabel = useMemo(() => {
+    return workEmployeeOptions.find((option) => option.value === workEmployeeFilter)?.label ?? "All employees";
+  }, [workEmployeeFilter, workEmployeeOptions]);
+
+  const visibleWorkEmployeeOptions = useMemo(() => {
+    const query = workEmployeeSearch.trim().toLowerCase();
+    if (!query) return workEmployeeOptions;
+    return workEmployeeOptions.filter((option) => option.label.toLowerCase().includes(query));
+  }, [workEmployeeOptions, workEmployeeSearch]);
+
+  const workReportTasks = useMemo(() => {
+    return filteredTasks.filter((task) => {
+      const matchesEmployee =
+        workEmployeeFilter === ALL_WORK_EMPLOYEES ||
+        resolveTaskEmployeeFilterValue(task) === workEmployeeFilter;
+      const matchesStatus =
+        workStatusFilter === ALL_WORK_STATUSES ||
+        normalizeTaskStatus(task?.status) === workStatusFilter;
+      return matchesEmployee && matchesStatus;
+    });
+  }, [filteredTasks, workEmployeeFilter, workStatusFilter]);
+
   const clientsRegisteredInRange = useMemo(() => {
     return (Array.isArray(clients) ? clients : []).filter((client) =>
       matchesRange(client?.registered_at || client?.registeredAt || client?.created_at || client?.createdAt, range)
@@ -493,7 +631,7 @@ export default function AdminReports() {
       Other: 0,
     };
 
-    filteredTasks.forEach((task) => {
+    workReportTasks.forEach((task) => {
       const label = normalizeTaskStatus(task?.status);
       counts[label] = (counts[label] || 0) + 1;
     });
@@ -501,7 +639,7 @@ export default function AdminReports() {
     return Object.entries(counts)
       .filter(([, value]) => value > 0)
       .map(([name, value]) => ({ name, value }));
-  }, [filteredTasks]);
+  }, [workReportTasks]);
 
   const appointmentStatusBreakdown = useMemo(() => {
     const counts = { Approved: 0, Pending: 0, Declined: 0, Completed: 0, Other: 0 };
@@ -623,21 +761,21 @@ export default function AdminReports() {
         { key: "due", header: "Due Date" },
         { key: "assignee", header: "Assigned To" },
       ];
-      const rows = filteredTasks.map((task, idx) => ({
+      const rows = workReportTasks.map((task, idx) => ({
         id: String(task?.id ?? task?.task_id ?? `w-${idx}`),
         task: task?.title || task?.name || "—",
         client: task?.client_name || "—",
         service: task?.service_name || task?.service || "—",
         status: normalizeTaskStatus(task?.status),
         due: formatDate(task?.due_date || task?.deadline),
-        assignee: task?.accountant_name || "Unassigned",
+        assignee: resolveTaskAssigneeName(task, employeeNameById),
       }));
       return {
         title: "Total Works",
-        description: "Task status mix and task list in the selected report window.",
+        description: "Task status mix and employee work records in the selected report window.",
         columns,
         rows,
-        emptyMessage: "No task records in the selected range.",
+        emptyMessage: "No work records match the selected filters.",
       };
     }
 
@@ -876,7 +1014,8 @@ export default function AdminReports() {
     };
   }, [
     reportView,
-    filteredTasks,
+    workReportTasks,
+    employeeNameById,
     filteredAppointments,
     filteredConsultations,
     openTasks,
@@ -890,7 +1029,26 @@ export default function AdminReports() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [reportView, range]);
+  }, [reportView, range, workEmployeeFilter, workStatusFilter]);
+
+  useEffect(() => {
+    if (
+      reportView === "works" &&
+      workEmployeeFilter !== ALL_WORK_EMPLOYEES &&
+      !workEmployeeOptions.some((option) => option.value === workEmployeeFilter)
+    ) {
+      setWorkEmployeeFilter(ALL_WORK_EMPLOYEES);
+    }
+  }, [reportView, workEmployeeFilter, workEmployeeOptions]);
+
+  useEffect(() => {
+    if (
+      reportView === "works" &&
+      !WORK_STATUS_OPTIONS.some((option) => option.value === workStatusFilter)
+    ) {
+      setWorkStatusFilter(ALL_WORK_STATUSES);
+    }
+  }, [reportView, workStatusFilter]);
 
   useEffect(() => {
     setCurrentPage((page) => Math.min(Math.max(1, page), totalPages));
@@ -907,7 +1065,7 @@ export default function AdminReports() {
         kind: "pie",
         data: taskStatusBreakdown,
         colors: TASK_STATUS_COLORS,
-        emptyLabel: "No task records in the selected range.",
+        emptyLabel: "No work records match the selected filters.",
       };
     }
     if (reportView === "appointments") {
@@ -1031,7 +1189,14 @@ export default function AdminReports() {
               <select
                 id="admin-report-view"
                 value={reportView}
-                onChange={(e) => setReportView(e.target.value)}
+                onChange={(e) => {
+                  const nextReportView = e.target.value;
+                  setReportView(nextReportView);
+                  if (nextReportView === "works") {
+                    setWorkEmployeeFilter(ALL_WORK_EMPLOYEES);
+                    setWorkStatusFilter(ALL_WORK_STATUSES);
+                  }
+                }}
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20"
               >
                 {REPORT_VIEWS.map((v) => (
@@ -1041,6 +1206,90 @@ export default function AdminReports() {
                 ))}
               </select>
             </div>
+            {reportView === "works" ? (
+              <>
+                <div ref={workEmployeePickerRef} className="relative flex min-w-0 flex-col gap-1 sm:min-w-[12rem] sm:max-w-xs">
+                  <label className="text-[11px] font-medium uppercase tracking-wide text-slate-500" htmlFor="admin-work-employee-button">
+                    Employee
+                  </label>
+                  <button
+                    id="admin-work-employee-button"
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={isWorkEmployeePickerOpen}
+                    onClick={() => {
+                      setWorkEmployeeSearch("");
+                      setIsWorkEmployeePickerOpen((open) => !open);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-700 outline-none transition-colors hover:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    <span className="min-w-0 truncate">{selectedWorkEmployeeLabel}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+                  </button>
+                  {isWorkEmployeePickerOpen ? (
+                    <div className="absolute left-0 top-full z-30 mt-2 w-full min-w-[16rem] rounded-md border border-slate-200 bg-white p-2 shadow-xl">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="search"
+                          autoFocus
+                          value={workEmployeeSearch}
+                          onChange={(e) => setWorkEmployeeSearch(e.target.value)}
+                          placeholder="Search employee"
+                          className="w-full rounded-md border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-sm outline-none focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
+                        />
+                      </div>
+                      <div role="listbox" aria-label="Employees" className="mt-2 max-h-64 overflow-y-auto py-1">
+                        {visibleWorkEmployeeOptions.length > 0 ? (
+                          visibleWorkEmployeeOptions.map((option) => {
+                            const selected = option.value === workEmployeeFilter;
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                role="option"
+                                aria-selected={selected}
+                                onClick={() => {
+                                  setWorkEmployeeFilter(option.value);
+                                  setIsWorkEmployeePickerOpen(false);
+                                  setWorkEmployeeSearch("");
+                                }}
+                                className={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                                  selected
+                                    ? "bg-emerald-50 font-medium text-emerald-700"
+                                    : "text-slate-700 hover:bg-slate-50"
+                                }`}
+                              >
+                                <span className="min-w-0 truncate">{option.label}</span>
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="px-3 py-6 text-center text-sm text-slate-500">No employees found.</div>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                <div className="flex min-w-0 flex-col gap-1 sm:w-44">
+                  <label className="text-[11px] font-medium uppercase tracking-wide text-slate-500" htmlFor="admin-work-status">
+                    Status
+                  </label>
+                  <select
+                    id="admin-work-status"
+                    value={workStatusFilter}
+                    onChange={(e) => setWorkStatusFilter(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    {WORK_STATUS_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            ) : null}
             <div className="flex min-w-0 flex-col gap-1 sm:w-44">
               <label className="text-[11px] font-medium uppercase tracking-wide text-slate-500" htmlFor="admin-export-format">
                 Export as
@@ -1147,4 +1396,3 @@ export default function AdminReports() {
     </div>
   );
 }
-
