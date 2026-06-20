@@ -17,7 +17,10 @@ function normalizePaymentStatusLabel(status) {
 
 function normalizePaymentStatusKey(status) {
   const value = normalizePaymentStatusLabel(status).toLowerCase();
-  if (value === "rejected" || value === "declined") {
+  if (value === "approved" || value === "complete" || value === "completed") {
+    return "paid";
+  }
+  if (value === "rejected" || value === "declined" || value === "decline") {
     return "reject";
   }
   return value;
@@ -346,6 +349,7 @@ export default function AdminClientPaymentPage() {
   ];
 
   const activePaymentStatusKey = normalizePaymentStatusKey(activePaymentRow?.paymentStatus);
+  const activePaymentIsFinal = activePaymentStatusKey === "paid" || activePaymentStatusKey === "reject";
   const isUpdatingActivePayment =
     Boolean(activePaymentRow?.paymentId) &&
     String(updatingPaymentId || "") === String(activePaymentRow?.paymentId || "");
@@ -466,8 +470,7 @@ export default function AdminClientPaymentPage() {
               disabled={
                 !activePaymentRow?.paymentId ||
                 isUpdatingActivePayment ||
-                activePaymentStatusKey === "reject" ||
-                activePaymentStatusKey === "paid"
+                activePaymentIsFinal
               }
             >
               <XCircle className="h-4 w-4" strokeWidth={1.8} />
@@ -481,7 +484,7 @@ export default function AdminClientPaymentPage() {
                   void handlePaymentStatusUpdate(activePaymentRow, "Paid");
                 }
               }}
-              disabled={!activePaymentRow?.paymentId || isUpdatingActivePayment || activePaymentStatusKey === "paid"}
+              disabled={!activePaymentRow?.paymentId || isUpdatingActivePayment || activePaymentIsFinal}
             >
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.8} />
               {isUpdatingActivePayment && activePaymentStatusKey !== "reject" ? "Updating..." : "Mark as Paid"}
@@ -525,4 +528,3 @@ export default function AdminClientPaymentPage() {
     </div>
   );
 }
-

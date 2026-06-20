@@ -33,15 +33,24 @@ try {
         'allowed_services' => [],
     ];
 
-    // Pull service names from services_type exactly as configured in monitoring.sql.
-    $bundleSettings = monitoring_get_service_bundle_settings($conn);
-    $serviceConfigMap = isset($bundleSettings['services']) && is_array($bundleSettings['services'])
-        ? $bundleSettings['services']
-        : [];
+    // Pull service names from services_type even when optional bundle metadata is unavailable.
+    $serviceConfigMap = [];
+    try {
+        $bundleSettings = monitoring_get_service_bundle_settings($conn);
+        $serviceConfigMap = isset($bundleSettings['services']) && is_array($bundleSettings['services'])
+            ? $bundleSettings['services']
+            : [];
+    } catch (Throwable $bundleError) {
+        error_log('services_list bundle settings skipped: ' . $bundleError->getMessage());
+    }
+
+    $hasDescriptionColumn = function_exists('monitoring_schema_column_exists')
+        ? monitoring_schema_column_exists($conn, 'services_type', 'description')
+        : true;
 
     $sql = "SELECT Services_type_Id AS id,
                    Name AS service_name,
-                   description
+                   " . ($hasDescriptionColumn ? 'description' : 'NULL AS description') . "
             FROM services_type
             WHERE Name IS NOT NULL AND TRIM(Name) <> ''
             ORDER BY Services_type_Id ASC";

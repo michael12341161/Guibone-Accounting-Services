@@ -48,6 +48,7 @@ const PDF_EXT = new Set(["pdf"]);
 const SCHEDULING_CHANGED_EVENT = "client:scheduling:changed";
 const CONSULTATION_SERVICE_LABEL = "Consultation";
 const APPOINTMENTS_PAGE_SIZE = 10;
+const SERVICE_OPTIONS_CACHE_KEY = "monitoring:client-appointment:service-options";
 const PROCESSING_DOCUMENT_OPTIONS = [
   { value: "business_permit", label: "Business Permit" },
   { value: "dti", label: "DTI" },
@@ -106,6 +107,67 @@ function normalizeProcessingDocumentSelection(values) {
   return PROCESSING_DOCUMENT_OPTIONS.map((option) => option.value).filter((value) =>
     selected.has(value)
   );
+}
+
+function normalizeServiceAccessState(access = DEFAULT_SERVICE_ACCESS) {
+  return {
+    businessRegistered:
+      access?.businessRegistered === true
+        ? true
+        : access?.businessRegistered === false
+          ? false
+          : null,
+    businessPermitExpired: Boolean(access?.businessPermitExpired),
+    restrictedToProcessing: Boolean(access?.restrictedToProcessing),
+    restrictionReason: String(access?.restrictionReason || "").trim() || null,
+  };
+}
+
+function readCachedServiceOptions(clientKey) {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const cached = JSON.parse(
+      window.sessionStorage.getItem(SERVICE_OPTIONS_CACHE_KEY) || "null"
+    );
+    if (!cached || cached.clientKey !== clientKey) {
+      return null;
+    }
+
+    const services = Array.isArray(cached.services)
+      ? cached.services.map((service) => String(service || "").trim()).filter(Boolean)
+      : [];
+    if (services.length === 0) {
+      return null;
+    }
+
+    return {
+      services,
+      serviceAccess: normalizeServiceAccessState(cached.serviceAccess),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeCachedServiceOptions(clientKey, services, serviceAccess) {
+  if (typeof window === "undefined" || !clientKey || !Array.isArray(services)) return;
+
+  const serviceNames = services
+    .map((service) => String(service || "").trim())
+    .filter(Boolean);
+  if (serviceNames.length === 0) return;
+
+  try {
+    window.sessionStorage.setItem(
+      SERVICE_OPTIONS_CACHE_KEY,
+      JSON.stringify({
+        clientKey,
+        services: serviceNames,
+        serviceAccess: normalizeServiceAccessState(serviceAccess),
+      })
+    );
+  } catch (_) {}
 }
 
 function normalizeAppointmentStatus(value) {
@@ -470,7 +532,7 @@ export default function ClientAppointment() {
   const [consultationAvailability, setConsultationAvailability] = useState([]);
   const [consultationSlots, setConsultationSlots] = useState([]);
   const [loadingConsultationSlots, setLoadingConsultationSlots] = useState(false);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [, setSuccess] = useState("");
 
   const [appointments, setAppointments] = useState([]);
@@ -493,6 +555,17 @@ export default function ClientAppointment() {
       return null;
     }
   }, []);
+  const serviceCacheClientKey = useMemo(
+    () =>
+      String(
+        user?.client_id ||
+          user?.Client_ID ||
+          user?.id ||
+          user?.username ||
+          "anonymous"
+      ),
+    [user]
+  );
 
   const [form, setForm] = useState({
     service: "",
@@ -586,17 +659,7 @@ export default function ClientAppointment() {
   const applyServiceOptions = (names, nextAccess = DEFAULT_SERVICE_ACCESS) => {
     if (!isMountedRef.current) return;
 
-    const normalizedAccess = {
-      businessRegistered:
-        nextAccess?.businessRegistered === true
-          ? true
-          : nextAccess?.businessRegistered === false
-            ? false
-            : null,
-      businessPermitExpired: Boolean(nextAccess?.businessPermitExpired),
-      restrictedToProcessing: Boolean(nextAccess?.restrictedToProcessing),
-      restrictionReason: String(nextAccess?.restrictionReason || "").trim() || null,
-    };
+    const normalizedAccess = normalizeServiceAccessState(nextAccess);
     const baseNames = Array.isArray(names) ? names.filter(Boolean) : [];
     const fallbackNames = normalizedAccess.restrictedToProcessing
       ? ["Processing"]
@@ -718,7 +781,7 @@ export default function ClientAppointment() {
         : [];
       const accessMeta = res?.data?.service_access || {};
 
-      applyServiceOptions(list, {
+      const nextServiceAccess = {
         businessRegistered:
           accessMeta?.business_registered === true
             ? true
@@ -728,9 +791,19 @@ export default function ClientAppointment() {
         businessPermitExpired: Boolean(accessMeta?.business_permit_expired),
         restrictedToProcessing: Boolean(accessMeta?.restricted_to_processing),
         restrictionReason: String(accessMeta?.restriction_reason || "").trim() || null,
-      });
+      };
+
+      applyServiceOptions(list, nextServiceAccess);
+      writeCachedServiceOptions(serviceCacheClientKey, list, nextServiceAccess);
       hasLoadedServicesRef.current = true;
     } catch (requestError) {
+      const cached = readCachedServiceOptions(serviceCacheClientKey);
+      if (cached && cached.services.length > 0) {
+        applyServiceOptions(cached.services, cached.serviceAccess);
+        hasLoadedServicesRef.current = true;
+        return;
+      }
+
       if (!silent && !hasLoadedServicesRef.current) {
         applyServiceOptions([], serviceAccessRef.current);
       }
@@ -2342,4 +2415,3 @@ export default function ClientAppointment() {
     </div>
   );
 }
-

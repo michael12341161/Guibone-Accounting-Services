@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/payment_notification_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -161,6 +162,7 @@ try {
     if ($paymentRow === null) {
         respond(404, ['success' => false, 'message' => 'Payment record not found.']);
     }
+    $previousStatusKey = normalizePaymentStatusInput((string)($paymentRow['status_name'] ?? ''));
 
     $nextStatus = resolvePaymentStatusRecord($conn, $statusInput);
     if ($nextStatus === null) {
@@ -186,6 +188,29 @@ try {
     }
 
     $statusKey = normalizePaymentStatusInput($nextStatus['name']);
+    if ($statusKey === 'paid' && $previousStatusKey !== 'paid') {
+        monitoring_payment_notify_client_of_approval(
+            $conn,
+            isset($updatedRow['Client_ID']) ? (int)$updatedRow['Client_ID'] : 0,
+            isset($sessionUser['id']) ? (int)$sessionUser['id'] : null,
+            isset($updatedRow['appointment_ID']) && $updatedRow['appointment_ID'] !== null
+                ? (int)$updatedRow['appointment_ID']
+                : null,
+            (string)($updatedRow['payment_method_name'] ?? '')
+        );
+    }
+    if ($statusKey === 'reject' && $previousStatusKey !== 'reject') {
+        monitoring_payment_notify_client_of_rejection(
+            $conn,
+            isset($updatedRow['Client_ID']) ? (int)$updatedRow['Client_ID'] : 0,
+            isset($sessionUser['id']) ? (int)$sessionUser['id'] : null,
+            isset($updatedRow['appointment_ID']) && $updatedRow['appointment_ID'] !== null
+                ? (int)$updatedRow['appointment_ID']
+                : null,
+            (string)($updatedRow['payment_method_name'] ?? '')
+        );
+    }
+
     $message = 'Payment status updated successfully.';
     if ($statusKey === 'paid') {
         $message = 'Payment marked as paid.';
