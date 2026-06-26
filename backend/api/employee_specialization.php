@@ -783,7 +783,7 @@ if (!function_exists('monitoring_default_system_configuration')) {
         $rateLimitDefaults = function_exists('monitoring_rate_limit_default_settings')
             ? monitoring_rate_limit_default_settings()
             : [
-                'enabled' => true,
+                'enabled' => false,
                 'default_max_requests' => 100,
                 'default_window_seconds' => 60,
                 'default_message' => 'Too many requests. Please wait a moment and try again.',

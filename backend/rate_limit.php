@@ -78,7 +78,7 @@ function monitoring_rate_limit_default_settings(): array
     $enabledEnv = getenv('RATE_LIMIT_ENABLED');
 
     return [
-        'enabled' => $enabledEnv === false ? true : monitoring_rate_limit_bool($enabledEnv, true),
+        'enabled' => $enabledEnv === false ? false : monitoring_rate_limit_bool($enabledEnv, false),
         'default_max_requests' => monitoring_rate_limit_positive_int(getenv('RATE_LIMIT_MAX_REQUESTS'), 100),
         'default_window_seconds' => $defaultWindowSeconds,
         'default_message' => monitoring_rate_limit_env_message(
@@ -165,7 +165,7 @@ function monitoring_rate_limit_database_settings(): array
             $rawValue = $row['setting_value'] ?? null;
 
             if ($type === 'bool') {
-                $settings[$targetKey] = monitoring_rate_limit_bool($rawValue, true);
+                $settings[$targetKey] = monitoring_rate_limit_bool($rawValue, false);
                 continue;
             }
 
@@ -198,7 +198,7 @@ function monitoring_rate_limit_config(): array
     );
 
     return [
-        'enabled' => !empty($settings['enabled']),
+        'enabled' => false,
         'storage' => monitoring_rate_limit_storage_driver(),
         'redis' => [
             'scheme' => 'tcp',

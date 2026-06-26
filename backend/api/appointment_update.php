@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/payment_deadline_monitor.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -212,9 +213,11 @@ function fetchLatestPaymentRecordByAppointment(PDO $conn, int $appointmentId): ?
     }
 
     $stmt = $conn->prepare(
-        'SELECT payment_ID, appointment_ID, Status_ID, action_by
-         FROM payment
-         WHERE appointment_ID = :appointment_id
+        'SELECT p.payment_ID, p.appointment_ID, p.Status_ID, p.action_by,
+                st.Status_name AS status_name
+         FROM payment p
+         LEFT JOIN status st ON st.Status_id = p.Status_ID
+         WHERE p.appointment_ID = :appointment_id
          ORDER BY payment_ID DESC
          LIMIT 1'
     );
@@ -362,6 +365,7 @@ try {
         $params[':description'] = $description !== '' ? $description : null;
     }
 
+    $paymentNotification = null;
     $conn->beginTransaction();
 
     $update = $conn->prepare(
@@ -388,11 +392,30 @@ try {
 
     $conn->commit();
 
+    if ($nextPaymentStatus !== null && $latestPaymentRow !== null) {
+        if (monitoring_payment_deadline_is_notifiable_payment_status((string)$nextPaymentStatus['name'])) {
+            try {
+                $paymentNotification = monitoring_payment_deadline_notify_payment_status(
+                    $conn,
+                    (int)$latestPaymentRow['payment_ID'],
+                    (string)$nextPaymentStatus['name'],
+                    [],
+                    true,
+                    isset($sessionUser['id']) ? (int)$sessionUser['id'] : null,
+                    true
+                );
+            } catch (Throwable $__) {
+                $paymentNotification = null;
+            }
+        }
+    }
+
     respond(200, [
         'success' => true,
         'message' => $nextPaymentStatus !== null
             ? 'Appointment and payment status updated successfully.'
             : 'Appointment updated successfully.',
+        'payment_notification' => $paymentNotification,
     ]);
 } catch (Throwable $e) {
     if (isset($conn) && $conn instanceof PDO && $conn->inTransaction()) {

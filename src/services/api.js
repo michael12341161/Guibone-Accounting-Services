@@ -757,7 +757,7 @@ export const DEFAULT_SYSTEM_CONFIGURATION = Object.freeze({
   taskReminderIntervalHours: 4,
   taskReminderIntervalMinutes: 0,
   sendClientStatusEmails: false,
-  rateLimitEnabled: true,
+  rateLimitEnabled: false,
   rateLimitMaxRequests: 100,
   rateLimitWindowSeconds: 60,
   rateLimitLoginMaxRequests: 10,

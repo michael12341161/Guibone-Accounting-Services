@@ -867,7 +867,7 @@ INSERT INTO `settings` (`Settings_ID`, `setting_key`, `setting_value`) VALUES
 (1055, 'system_notice', ''),
 (1130, 'task_reminder_interval_hours', '4'),
 (1131, 'task_reminder_interval_minutes', '0'),
-(1132, 'rate_limit_enabled', '1'),
+(1132, 'rate_limit_enabled', '0'),
 (1133, 'rate_limit_max_requests', '100'),
 (1134, 'rate_limit_window_seconds', '60'),
 (1135, 'rate_limit_login_max_requests', '10'),

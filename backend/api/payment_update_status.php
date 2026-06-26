@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/payment_deadline_monitor.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -223,6 +224,24 @@ try {
         respond(404, ['success' => false, 'message' => 'Payment record not found after update.']);
     }
 
+    $updatedStatusName = trim((string)($updatedRow['status_name'] ?? $nextStatus['name'] ?? ''));
+    $paymentNotification = null;
+    if (monitoring_payment_deadline_is_notifiable_payment_status($updatedStatusName)) {
+        try {
+            $paymentNotification = monitoring_payment_deadline_notify_payment_status(
+                $conn,
+                $paymentId,
+                $updatedStatusName,
+                [],
+                true,
+                isset($sessionUser['id']) ? (int)$sessionUser['id'] : null,
+                true
+            );
+        } catch (Throwable $__) {
+            $paymentNotification = null;
+        }
+    }
+
     $statusKey = normalizePaymentStatusInput($nextStatus['name']);
     $message = 'Payment status updated successfully.';
     if ($statusKey === 'paid') {
@@ -237,6 +256,7 @@ try {
         'success' => true,
         'message' => $message,
         'payment' => formatPaymentRecord($updatedRow),
+        'payment_notification' => $paymentNotification,
     ]);
 } catch (Throwable $e) {
     error_log('payment_update_status error: ' . $e->getMessage());

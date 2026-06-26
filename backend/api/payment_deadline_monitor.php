@@ -1,5 +1,9 @@
 <?php
 require_once __DIR__ . '/status_helpers.php';
+require_once __DIR__ . '/employee_specialization.php';
+require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
+require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
+require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
 
 const MONITORING_PAYMENT_DEADLINE_TIMEZONE = 'Asia/Manila';
 const MONITORING_PAYMENT_EXTENSION_DAYS = 1;
@@ -313,15 +317,34 @@ function monitoring_payment_deadline_fetch_appointments(PDO $conn, array $appoin
         : 'NULL AS service_duration_days';
     $stmt = $conn->prepare(
         "SELECT a.Appointment_ID,
+                a.Appointment_ID AS appointment_id,
+                a.Client_ID AS client_id,
                 a.Status_ID,
+                a.Status_ID AS appointment_status_id,
                 a.Services_type_Id,
                 a.Date,
+                a.Date AS appointment_date,
                 st.Status_name,
+                st.Status_name AS appointment_status_name,
+                NULL AS payment_id,
+                NULL AS payment_status_id,
+                NULL AS payment_status_name,
+                NULL AS payment_date,
+                NULL AS payment_method_name,
+                c.User_id AS client_user_id,
+                c.First_name AS client_first_name,
+                c.Middle_name AS client_middle_name,
+                c.Last_name AS client_last_name,
+                c.Email AS client_email,
+                u.Email AS user_email,
+                u.Username AS client_username,
                 s.Name AS service_name,
                 s.description AS service_description,
                 {$durationDaysSelect}
          FROM appointment a
          LEFT JOIN status st ON st.Status_id = a.Status_ID
+         LEFT JOIN client c ON c.Client_ID = a.Client_ID
+         LEFT JOIN user u ON u.User_id = c.User_id
          LEFT JOIN services_type s ON s.Services_type_Id = a.Services_type_Id
          WHERE a.Appointment_ID IN ({$placeholders})"
     );
@@ -337,7 +360,6 @@ function monitoring_payment_deadline_fetch_appointments(PDO $conn, array $appoin
 
     return $rowsById;
 }
-
 function monitoring_payment_deadline_task_due_raw(array $row): string
 {
     $dueDate = trim((string)($row['due_date'] ?? ''));
@@ -456,6 +478,842 @@ function monitoring_payment_deadline_extension_until(?DateTimeImmutable $dueDate
     return $dueDate->add(new DateInterval('P' . $extensionDays . 'D'))->format('Y-m-d');
 }
 
+function monitoring_payment_deadline_notification_kind(string $statusName): ?string
+{
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
+        return 'due';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_LAST_DAY_EXTENSION])) {
+        return 'ext';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_PENALTY])) {
+        return 'pen';
+    }
+
+    return null;
+}
+
+function monitoring_payment_deadline_notification_status_label(string $kind): ?string
+{
+    $normalized = strtolower(trim($kind));
+    if ($normalized === 'due') {
+        return MONITORING_PAYMENT_STATUS_DUE_TODAY;
+    }
+    if ($normalized === 'ext') {
+        return MONITORING_PAYMENT_STATUS_LAST_DAY_EXTENSION;
+    }
+    if ($normalized === 'pen') {
+        return MONITORING_PAYMENT_STATUS_PENALTY;
+    }
+
+    return null;
+}
+
+function monitoring_payment_deadline_is_notifiable_payment_status(string $statusName): bool
+{
+    return monitoring_payment_deadline_notification_kind($statusName) !== null;
+}
+
+function monitoring_payment_deadline_notification_type(int $targetId, string $kind, string $dateKey, string $source = 'payment'): string
+{
+    $safeDateKey = preg_replace('/[^A-Za-z0-9_-]+/', '-', trim($dateKey));
+    $safeDateKey = trim((string)$safeDateKey, '-_');
+    if ($safeDateKey === '') {
+        $safeDateKey = 'none';
+    }
+
+    $sourceKey = strtolower(trim($source)) === 'appointment' ? '_appt' : '';
+    return 'pay_' . strtolower($kind) . $sourceKey . ':' . $targetId . ':' . substr($safeDateKey, 0, 20);
+}
+
+function monitoring_payment_deadline_parse_notification_type(string $type): ?array
+{
+    $value = trim($type);
+    if (!preg_match('/^pay_(due|ext|pen)(?:_(appt))?:(\d+):([A-Za-z0-9_-]+)$/i', $value, $matches)) {
+        return null;
+    }
+
+    $targetId = (int)($matches[3] ?? 0);
+    if ($targetId <= 0) {
+        return null;
+    }
+
+    $source = strtolower((string)($matches[2] ?? '')) === 'appt' ? 'appointment' : 'payment';
+    return [
+        'kind' => strtolower((string)($matches[1] ?? '')),
+        'source' => $source,
+        'payment_id' => $source === 'payment' ? $targetId : 0,
+        'appointment_id' => $source === 'appointment' ? $targetId : 0,
+        'date_key' => trim((string)($matches[4] ?? '')),
+    ];
+}
+function monitoring_payment_deadline_notification_date_key(array $context, array $deadlineInfo = []): string
+{
+    foreach ([
+        $deadlineInfo['due_date'] ?? null,
+        $context['due_date'] ?? null,
+        $context['appointment_date'] ?? null,
+        $context['Date'] ?? null,
+        $context['payment_date'] ?? null,
+    ] as $value) {
+        $text = trim((string)($value ?? ''));
+        if ($text !== '') {
+            $date = monitoring_payment_deadline_parse_date($text);
+            return $date instanceof DateTimeImmutable ? $date->format('Y-m-d') : $text;
+        }
+    }
+
+    return 'none';
+}
+
+function monitoring_payment_deadline_format_date_label(?string $value): string
+{
+    $date = monitoring_payment_deadline_parse_date($value);
+    if ($date instanceof DateTimeImmutable) {
+        return $date->format('F j, Y');
+    }
+
+    $text = trim((string)$value);
+    return $text !== '' ? $text : 'not set';
+}
+
+function monitoring_payment_deadline_client_name(array $context): string
+{
+    $parts = [];
+    foreach (['client_first_name', 'client_middle_name', 'client_last_name'] as $key) {
+        $value = trim((string)($context[$key] ?? ''));
+        if ($value !== '') {
+            $parts[] = $value;
+        }
+    }
+
+    if (!empty($parts)) {
+        return implode(' ', $parts);
+    }
+
+    foreach (['client_username', 'client_email', 'user_email'] as $key) {
+        $value = trim((string)($context[$key] ?? ''));
+        if ($value !== '') {
+            return $value;
+        }
+    }
+
+    return 'Client';
+}
+
+function monitoring_payment_deadline_service_label(array $context): string
+{
+    $serviceName = trim((string)($context['service_name'] ?? ''));
+    $serviceDescription = trim((string)($context['service_description'] ?? ''));
+    if ($serviceName !== '' && $serviceDescription !== '') {
+        return $serviceName . ' - ' . $serviceDescription;
+    }
+    if ($serviceName !== '') {
+        return $serviceName;
+    }
+    if ($serviceDescription !== '') {
+        return $serviceDescription;
+    }
+
+    return 'your service';
+}
+
+function monitoring_payment_deadline_client_email(array $context): string
+{
+    foreach (['client_email', 'user_email'] as $key) {
+        $email = trim((string)($context[$key] ?? ''));
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $email;
+        }
+    }
+
+    return '';
+}
+
+function monitoring_payment_deadline_status_intro(string $statusName): string
+{
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
+        return 'Our records show the payment for this service is due today.';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_LAST_DAY_EXTENSION])) {
+        return 'This is a reminder that the payment extension for this service ends today.';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_PENALTY])) {
+        return 'Your payment is past due and has been marked as Penalty.';
+    }
+
+    return 'Your payment status has been updated.';
+}
+
+function monitoring_payment_deadline_email_title(string $statusName): string
+{
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
+        return 'Payment reminder';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_LAST_DAY_EXTENSION])) {
+        return 'Payment extension reminder';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_PENALTY])) {
+        return 'Payment status update';
+    }
+
+    return 'Payment status update';
+}
+
+function monitoring_payment_deadline_email_subject(string $companyName, string $statusName): string
+{
+    $prefix = trim($companyName) !== '' ? trim($companyName) : 'Guibone Accounting Services (GAS)';
+    return monitoring_payment_deadline_email_title($statusName) . ' from ' . $prefix;
+}
+
+function monitoring_payment_deadline_email_intro(string $statusName): string
+{
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
+        return 'Our records show the payment for this service is due today.';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_LAST_DAY_EXTENSION])) {
+        return 'This is a reminder that the payment extension for this service ends today.';
+    }
+    if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_PENALTY])) {
+        return 'Our records show this payment is past its due date and needs review.';
+    }
+
+    return 'Your payment status has been updated.';
+}
+function monitoring_payment_deadline_client_message(array $context, string $statusName, array $deadlineInfo = []): string
+{
+    $serviceLabel = monitoring_payment_deadline_service_label($context);
+    $dateKey = monitoring_payment_deadline_notification_date_key($context, $deadlineInfo);
+    $dueDateLabel = $dateKey !== 'none' ? monitoring_payment_deadline_format_date_label($dateKey) : 'not set';
+
+    return 'Payment Status Update' . "\n"
+        . monitoring_payment_deadline_status_intro($statusName) . "\n"
+        . 'Service: ' . $serviceLabel . "\n"
+        . 'Status: ' . $statusName . "\n"
+        . 'Due date: ' . $dueDateLabel;
+}
+
+function monitoring_payment_deadline_admin_message(array $context, string $statusName, array $deadlineInfo = []): string
+{
+    $clientName = monitoring_payment_deadline_client_name($context);
+    $serviceLabel = monitoring_payment_deadline_service_label($context);
+    $dateKey = monitoring_payment_deadline_notification_date_key($context, $deadlineInfo);
+    $dueDateLabel = $dateKey !== 'none' ? monitoring_payment_deadline_format_date_label($dateKey) : 'not set';
+
+    return 'Payment Status Update' . "\n"
+        . $clientName . "'s payment is now " . $statusName . ".\n"
+        . 'Service: ' . $serviceLabel . "\n"
+        . 'Due date: ' . $dueDateLabel;
+}
+
+function monitoring_payment_deadline_admin_user_ids(PDO $conn): array
+{
+    static $cache = null;
+    if (is_array($cache)) {
+        return $cache;
+    }
+
+    $roleId = defined('MONITORING_ROLE_ADMIN') ? (int)MONITORING_ROLE_ADMIN : 1;
+    try {
+        $stmt = $conn->prepare('SELECT User_id FROM user WHERE Role_id = :role_id');
+        $stmt->execute([':role_id' => $roleId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    } catch (Throwable $__) {
+        $rows = [];
+    }
+
+    $ids = [];
+    foreach ($rows as $row) {
+        $userId = (int)$row;
+        if ($userId > 0) {
+            $ids[$userId] = true;
+        }
+    }
+
+    $cache = array_values(array_map('intval', array_keys($ids)));
+    return $cache;
+}
+
+function monitoring_payment_deadline_fetch_notification_context(PDO $conn, int $paymentId): ?array
+{
+    if ($paymentId <= 0) {
+        return null;
+    }
+
+    $durationDaysSelect = monitoring_payment_deadline_services_has_duration_days_column($conn)
+        ? 's.duration_days AS service_duration_days'
+        : 'NULL AS service_duration_days';
+
+    try {
+        $stmt = $conn->prepare(
+            "SELECT p.payment_ID AS payment_id,
+                    p.Client_ID AS client_id,
+                    p.appointment_ID AS appointment_id,
+                    p.Status_ID AS payment_status_id,
+                    p.Date AS payment_date,
+                    st.Status_name AS payment_status_name,
+                    pt.type_name AS payment_method_name,
+                    c.User_id AS client_user_id,
+                    c.First_name AS client_first_name,
+                    c.Middle_name AS client_middle_name,
+                    c.Last_name AS client_last_name,
+                    c.Email AS client_email,
+                    u.Email AS user_email,
+                    u.Username AS client_username,
+                    a.Status_ID AS appointment_status_id,
+                    ast.Status_name AS appointment_status_name,
+                    a.Date AS appointment_date,
+                    a.Date AS Date,
+                    s.Name AS service_name,
+                    s.description AS service_description,
+                    {$durationDaysSelect}
+             FROM payment p
+             LEFT JOIN status st ON st.Status_id = p.Status_ID
+             LEFT JOIN payment_type pt ON pt.payment_type_ID = p.payment_type_ID
+             LEFT JOIN client c ON c.Client_ID = p.Client_ID
+             LEFT JOIN user u ON u.User_id = c.User_id
+             LEFT JOIN appointment a ON a.Appointment_ID = p.appointment_ID
+             LEFT JOIN status ast ON ast.Status_id = a.Status_ID
+             LEFT JOIN services_type s ON s.Services_type_Id = a.Services_type_Id
+             WHERE p.payment_ID = :payment_id
+             LIMIT 1"
+        );
+        $stmt->execute([':payment_id' => $paymentId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (Throwable $__) {
+        return null;
+    }
+
+    return is_array($row) ? $row : null;
+}
+
+function monitoring_payment_deadline_context_deadline_info(PDO $conn, array $context): array
+{
+    $appointmentId = (int)($context['appointment_id'] ?? 0);
+    if ($appointmentId <= 0) {
+        return [
+            'due_date' => null,
+            'extension_until' => null,
+            'deadline_source' => 'none',
+        ];
+    }
+
+    $isApproved = monitoring_payment_deadline_is_approved_appointment(
+        (string)($context['appointment_status_name'] ?? ''),
+        $context['appointment_status_id'] ?? null
+    );
+    if (!$isApproved) {
+        return [
+            'due_date' => null,
+            'extension_until' => null,
+            'deadline_source' => 'none',
+        ];
+    }
+
+    $deadlinesByAppointment = monitoring_payment_deadline_fetch_task_deadlines($conn, [$appointmentId]);
+    $deadlineInfo = $deadlinesByAppointment[$appointmentId] ?? null;
+    $taskDueDate = is_array($deadlineInfo)
+        ? monitoring_payment_deadline_parse_date($deadlineInfo['due_date'] ?? '')
+        : null;
+    $serviceDurationDays = monitoring_payment_deadline_service_duration_days($context);
+    $serviceDueDate = (!$taskDueDate instanceof DateTimeImmutable)
+        ? monitoring_payment_deadline_calculate_service_due_date($context, $serviceDurationDays)
+        : null;
+    $dueDate = $taskDueDate instanceof DateTimeImmutable ? $taskDueDate : $serviceDueDate;
+    $extensionDays = monitoring_payment_deadline_extension_days($serviceDurationDays);
+
+    return [
+        'due_date' => $dueDate instanceof DateTimeImmutable ? $dueDate->format('Y-m-d') : null,
+        'extension_until' => monitoring_payment_deadline_extension_until($dueDate, $extensionDays),
+        'deadline_source' => $taskDueDate instanceof DateTimeImmutable
+            ? 'task'
+            : ($serviceDueDate instanceof DateTimeImmutable ? 'service_duration' : 'none'),
+    ];
+}
+
+function monitoring_payment_deadline_existing_notification(PDO $conn, int $userId, string $type): ?array
+{
+    if ($userId <= 0 || trim($type) === '') {
+        return null;
+    }
+
+    try {
+        $stmt = $conn->prepare(
+            'SELECT notifications_ID, is_read
+             FROM notifications
+             WHERE user_id = :user_id
+               AND type = :type
+             ORDER BY notifications_ID DESC
+             LIMIT 1'
+        );
+        $stmt->execute([
+            ':user_id' => $userId,
+            ':type' => trim($type),
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    } catch (Throwable $__) {
+        return null;
+    }
+
+    return is_array($row) ? $row : null;
+}
+function monitoring_payment_deadline_notification_exists(PDO $conn, int $userId, string $type): bool
+{
+    if ($userId <= 0 || trim($type) === '') {
+        return false;
+    }
+
+    try {
+        $stmt = $conn->prepare(
+            'SELECT 1
+             FROM notifications
+             WHERE user_id = :user_id
+               AND type = :type
+             LIMIT 1'
+        );
+        $stmt->execute([
+            ':user_id' => $userId,
+            ':type' => trim($type),
+        ]);
+
+        return $stmt->fetchColumn() !== false;
+    } catch (Throwable $__) {
+        return false;
+    }
+}
+
+function monitoring_payment_deadline_insert_notification(
+    PDO $conn,
+    int $userId,
+    string $type,
+    string $message,
+    ?int $senderId = null,
+    bool $reactivateExisting = false
+): bool {
+    $type = trim($type);
+    $message = trim($message);
+    if ($userId <= 0 || $type === '' || $message === '') {
+        return false;
+    }
+
+    $existingNotification = monitoring_payment_deadline_existing_notification($conn, $userId, $type);
+    if (is_array($existingNotification)) {
+        if (!$reactivateExisting) {
+            return false;
+        }
+
+        $notificationId = (int)($existingNotification['notifications_ID'] ?? 0);
+        if ($notificationId <= 0) {
+            return false;
+        }
+
+        $stmt = $conn->prepare(
+            'UPDATE notifications
+             SET sender_id = :sender_id,
+                 message = :message,
+                 is_read = 0,
+                 created_at = CURRENT_TIMESTAMP
+             WHERE notifications_ID = :notification_id
+               AND user_id = :user_id
+             LIMIT 1'
+        );
+        $stmt->execute([
+            ':sender_id' => ($senderId !== null && $senderId > 0) ? $senderId : null,
+            ':message' => $message,
+            ':notification_id' => $notificationId,
+            ':user_id' => $userId,
+        ]);
+
+        return true;
+    }
+
+    $stmt = $conn->prepare(
+        'INSERT INTO notifications (user_id, sender_id, type, message, is_read)
+         VALUES (:user_id, :sender_id, :type, :message, 0)'
+    );
+    $stmt->execute([
+        ':user_id' => $userId,
+        ':sender_id' => ($senderId !== null && $senderId > 0) ? $senderId : null,
+        ':type' => $type,
+        ':message' => $message,
+    ]);
+
+    return true;
+}
+function monitoring_payment_deadline_send_client_email(PDO $conn, array $context, string $statusName, array $deadlineInfo = []): array
+{
+    $email = monitoring_payment_deadline_client_email($context);
+    if ($email === '') {
+        return [
+            'attempted' => false,
+            'sent' => false,
+            'message' => 'No valid client email was found.',
+        ];
+    }
+
+    $smtp = monitoring_get_system_smtp_settings($conn);
+    $smtpUser = trim((string)($smtp['user'] ?? ''));
+    $smtpPass = trim((string)($smtp['pass'] ?? ''));
+    $smtpHost = trim((string)($smtp['host'] ?? 'smtp.gmail.com'));
+    $smtpPort = (int)($smtp['port'] ?? 587);
+    if ($smtpUser === '' || !filter_var($smtpUser, FILTER_VALIDATE_EMAIL) || $smtpPass === '' || $smtpHost === '' || $smtpPort <= 0) {
+        return [
+            'attempted' => false,
+            'sent' => false,
+            'message' => 'SMTP is not configured.',
+        ];
+    }
+
+    $companyName = monitoring_get_system_company_name($conn);
+    $supportEmail = monitoring_get_system_support_email($conn);
+    $clientName = monitoring_payment_deadline_client_name($context);
+    $serviceLabel = monitoring_payment_deadline_service_label($context);
+    $dateKey = monitoring_payment_deadline_notification_date_key($context, $deadlineInfo);
+    $dueDateLabel = $dateKey !== 'none' ? monitoring_payment_deadline_format_date_label($dateKey) : 'not set';
+    $emailTitle = monitoring_payment_deadline_email_title($statusName);
+    $emailIntro = monitoring_payment_deadline_email_intro($statusName);
+
+    $senderEmail = $smtpUser;
+    $senderName = $companyName !== '' ? $companyName : 'Guibone Accounting Services (GAS)';
+    $recipientName = $clientName !== '' ? $clientName : 'Client';
+    $replyToEmail = $supportEmail !== '' ? $supportEmail : '';
+    $replyToName = $companyName !== '' ? $companyName . ' Support' : 'Guibone Support';
+    $senderDomain = substr(strrchr($senderEmail, '@') ?: '', 1);
+
+    $safeCompanyName = htmlspecialchars($senderName, ENT_QUOTES, 'UTF-8');
+    $safeClientName = htmlspecialchars($recipientName, ENT_QUOTES, 'UTF-8');
+    $safeServiceLabel = htmlspecialchars($serviceLabel, ENT_QUOTES, 'UTF-8');
+    $safeStatusName = htmlspecialchars($statusName, ENT_QUOTES, 'UTF-8');
+    $safeDueDateLabel = htmlspecialchars($dueDateLabel, ENT_QUOTES, 'UTF-8');
+    $safeEmailTitle = htmlspecialchars($emailTitle, ENT_QUOTES, 'UTF-8');
+    $safeEmailIntro = htmlspecialchars($emailIntro, ENT_QUOTES, 'UTF-8');
+
+    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+
+    try {
+        $mail->isSMTP();
+        $mail->Host = $smtpHost;
+        $mail->SMTPAuth = true;
+        $mail->Username = $smtpUser;
+        $mail->Password = $smtpPass;
+        $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+        $mail->Port = $smtpPort;
+        $mail->CharSet = 'UTF-8';
+        $mail->Encoding = \PHPMailer\PHPMailer\PHPMailer::ENCODING_QUOTED_PRINTABLE;
+        $mail->WordWrap = 78;
+        $mail->Priority = 3;
+        if ($senderDomain !== '') {
+            $mail->Hostname = $senderDomain;
+        }
+
+        $mail->setFrom($senderEmail, $senderName);
+        $mail->Sender = $senderEmail;
+        if ($replyToEmail !== '') {
+            $mail->addReplyTo($replyToEmail, $replyToName);
+        }
+        $mail->addAddress($email, $recipientName);
+        $mail->Subject = monitoring_payment_deadline_email_subject($companyName, $statusName);
+        $mail->isHTML(true);
+        $mail->addCustomHeader('Auto-Submitted', 'auto-generated');
+        $mail->addCustomHeader('X-Auto-Response-Suppress', 'All');
+
+        $mail->Body = '<!doctype html>'
+            . '<html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>'
+            . '<body style="margin:0;padding:0;background:#f3f4f6;">'
+            . '  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f3f4f6;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">'
+            . '    <tr>'
+            . '      <td align="center">'
+            . '        <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;">'
+            . '          <tr>'
+            . '            <td style="padding:18px 22px;border-bottom:1px solid #e5e7eb;background:#ffffff;color:#111827;">'
+            . '              <div style="font-size:12px;line-height:1.4;color:#6b7280;">' . $safeCompanyName . '</div>'
+            . '              <div style="margin-top:5px;font-size:18px;line-height:1.35;font-weight:700;color:#111827;">' . $safeEmailTitle . '</div>'
+            . '            </td>'
+            . '          </tr>'
+            . '          <tr>'
+            . '            <td style="padding:22px;color:#111827;font-size:13px;line-height:1.6;">'
+            . '              <p style="margin:0 0 14px;">Hello ' . $safeClientName . ',</p>'
+            . '              <p style="margin:0 0 16px;color:#374151;">' . $safeEmailIntro . '</p>'
+            . '              <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 16px;border:1px solid #e5e7eb;border-collapse:collapse;font-size:13px;line-height:1.5;">'
+            . '                <tr>'
+            . '                  <td style="width:118px;padding:9px 12px;border-bottom:1px solid #e5e7eb;background:#f9fafb;color:#6b7280;font-size:12px;font-weight:700;vertical-align:top;">Service</td>'
+            . '                  <td style="padding:9px 12px;border-bottom:1px solid #e5e7eb;color:#111827;font-weight:600;vertical-align:top;">' . $safeServiceLabel . '</td>'
+            . '                </tr>'
+            . '                <tr>'
+            . '                  <td style="width:118px;padding:9px 12px;border-bottom:1px solid #e5e7eb;background:#f9fafb;color:#6b7280;font-size:12px;font-weight:700;vertical-align:top;">Status</td>'
+            . '                  <td style="padding:9px 12px;border-bottom:1px solid #e5e7eb;color:#111827;font-weight:600;vertical-align:top;">' . $safeStatusName . '</td>'
+            . '                </tr>'
+            . '                <tr>'
+            . '                  <td style="width:118px;padding:9px 12px;background:#f9fafb;color:#6b7280;font-size:12px;font-weight:700;vertical-align:top;">Due date</td>'
+            . '                  <td style="padding:9px 12px;color:#111827;font-weight:600;vertical-align:top;">' . $safeDueDateLabel . '</td>'
+            . '                </tr>'
+            . '              </table>'
+            . '              <p style="margin:0 0 14px;color:#374151;">Please review your client dashboard for the latest payment information. If this has already been settled, contact support for confirmation.</p>'
+            . '              <p style="margin:0 0 16px;color:#111827;">Thank you,<br />' . $safeCompanyName . '</p>'
+            . '              <p style="margin:0;padding-top:14px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:1.5;">This is an automated account notice from ' . $safeCompanyName . '.</p>'
+            . '            </td>'
+            . '          </tr>'
+            . '        </table>'
+            . '      </td>'
+            . '    </tr>'
+            . '  </table>'
+            . '</body></html>';
+
+        $mail->AltBody = $emailTitle . "\n\n"
+            . "Hello {$recipientName},\n\n"
+            . $emailIntro . "\n\n"
+            . "Service: {$serviceLabel}\n"
+            . "Status: {$statusName}\n"
+            . "Due date: {$dueDateLabel}\n\n"
+            . "Please review your client dashboard for the latest payment information. If this has already been settled, you may contact support for confirmation.\n\n"
+            . "Thank you,\n{$senderName}";
+
+        $mail->send();
+
+        return [
+            'attempted' => true,
+            'sent' => true,
+            'message' => 'Payment status email sent to ' . $email . '.',
+        ];
+    } catch (Throwable $e) {
+        error_log('payment deadline mailer error: ' . $e->getMessage());
+        return [
+            'attempted' => true,
+            'sent' => false,
+            'message' => 'Payment status email could not be sent.',
+        ];
+    }
+}
+function monitoring_payment_deadline_fetch_appointment_notification_context(PDO $conn, int $appointmentId): ?array
+{
+    if ($appointmentId <= 0) {
+        return null;
+    }
+
+    $appointments = monitoring_payment_deadline_fetch_appointments($conn, [$appointmentId]);
+    $context = $appointments[$appointmentId] ?? null;
+
+    return is_array($context) ? $context : null;
+}
+
+function monitoring_payment_deadline_empty_notification_summary(): array
+{
+    return [
+        'notifications' => 0,
+        'client_notification_inserted' => false,
+        'email' => [
+            'attempted' => false,
+            'sent' => false,
+            'message' => '',
+        ],
+    ];
+}
+
+function monitoring_payment_deadline_notify_context_status(
+    PDO $conn,
+    array $context,
+    string $statusName,
+    array $deadlineInfo = [],
+    bool $sendClientEmail = false,
+    ?int $senderId = null,
+    bool $reactivateExistingNotifications = false,
+    string $source = 'payment'
+): array {
+    $summary = monitoring_payment_deadline_empty_notification_summary();
+    $kind = monitoring_payment_deadline_notification_kind($statusName);
+    if ($kind === null) {
+        return $summary;
+    }
+
+    $source = strtolower(trim($source)) === 'appointment' ? 'appointment' : 'payment';
+    $targetId = $source === 'appointment'
+        ? (int)($context['appointment_id'] ?? $context['Appointment_ID'] ?? 0)
+        : (int)($context['payment_id'] ?? $context['payment_ID'] ?? 0);
+    if ($targetId <= 0) {
+        return $summary;
+    }
+
+    if (empty($deadlineInfo)) {
+        $deadlineInfo = monitoring_payment_deadline_context_deadline_info($conn, $context);
+    }
+
+    $dateKey = monitoring_payment_deadline_notification_date_key($context, $deadlineInfo);
+    $notificationType = monitoring_payment_deadline_notification_type($targetId, $kind, $dateKey, $source);
+    $clientMessage = monitoring_payment_deadline_client_message($context, $statusName, $deadlineInfo);
+    $adminMessage = monitoring_payment_deadline_admin_message($context, $statusName, $deadlineInfo);
+
+    $clientUserId = (int)($context['client_user_id'] ?? 0);
+    if ($clientUserId > 0 && monitoring_payment_deadline_insert_notification($conn, $clientUserId, $notificationType, $clientMessage, $senderId, $reactivateExistingNotifications)) {
+        $summary['notifications'] += 1;
+        $summary['client_notification_inserted'] = true;
+    }
+
+    foreach (monitoring_payment_deadline_admin_user_ids($conn) as $adminUserId) {
+        if (monitoring_payment_deadline_insert_notification($conn, (int)$adminUserId, $notificationType, $adminMessage, $senderId, $reactivateExistingNotifications)) {
+            $summary['notifications'] += 1;
+        }
+    }
+
+    if ($sendClientEmail || $summary['client_notification_inserted']) {
+        $summary['email'] = monitoring_payment_deadline_send_client_email($conn, $context, $statusName, $deadlineInfo);
+    }
+
+    return $summary;
+}
+
+function monitoring_payment_deadline_notify_payment_status(
+    PDO $conn,
+    int $paymentId,
+    string $statusName,
+    array $deadlineInfo = [],
+    bool $sendClientEmail = false,
+    ?int $senderId = null,
+    bool $reactivateExistingNotifications = false
+): array {
+    if ($paymentId <= 0) {
+        return monitoring_payment_deadline_empty_notification_summary();
+    }
+
+    $context = monitoring_payment_deadline_fetch_notification_context($conn, $paymentId);
+    if (!is_array($context)) {
+        return monitoring_payment_deadline_empty_notification_summary();
+    }
+
+    return monitoring_payment_deadline_notify_context_status(
+        $conn,
+        $context,
+        $statusName,
+        $deadlineInfo,
+        $sendClientEmail,
+        $senderId,
+        $reactivateExistingNotifications,
+        'payment'
+    );
+}
+
+function monitoring_payment_deadline_notify_appointment_status(
+    PDO $conn,
+    int $appointmentId,
+    string $statusName,
+    array $deadlineInfo = [],
+    bool $sendClientEmail = false,
+    ?int $senderId = null,
+    bool $reactivateExistingNotifications = false
+): array {
+    if ($appointmentId <= 0) {
+        return monitoring_payment_deadline_empty_notification_summary();
+    }
+
+    $context = monitoring_payment_deadline_fetch_appointment_notification_context($conn, $appointmentId);
+    if (!is_array($context)) {
+        return monitoring_payment_deadline_empty_notification_summary();
+    }
+
+    return monitoring_payment_deadline_notify_context_status(
+        $conn,
+        $context,
+        $statusName,
+        $deadlineInfo,
+        $sendClientEmail,
+        $senderId,
+        $reactivateExistingNotifications,
+        'appointment'
+    );
+}
+function monitoring_payment_deadline_fetch_monitor_appointment_ids(PDO $conn, ?int $clientId = null): array
+{
+    try {
+        $sql = 'SELECT DISTINCT a.Appointment_ID
+                FROM appointment a';
+        $params = [];
+        if ($clientId !== null && $clientId > 0) {
+            $sql .= ' WHERE a.Client_ID = :client_id';
+            $params[':client_id'] = $clientId;
+        }
+        $sql .= ' ORDER BY a.Appointment_ID DESC';
+
+        $stmt = $conn->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    } catch (Throwable $__) {
+        return [];
+    }
+
+    return monitoring_payment_deadline_normalize_ids($rows);
+}
+function monitoring_filter_current_payment_status_notifications(PDO $conn, array $notifications): array
+{
+    if (empty($notifications)) {
+        return [];
+    }
+
+    $filtered = [];
+    foreach ($notifications as $notification) {
+        $parsed = monitoring_payment_deadline_parse_notification_type((string)($notification['type'] ?? ''));
+        if ($parsed === null) {
+            $filtered[] = $notification;
+            continue;
+        }
+
+        $source = (string)($parsed['source'] ?? 'payment');
+        if ($source === 'appointment') {
+            $appointmentId = (int)($parsed['appointment_id'] ?? 0);
+            if ($appointmentId <= 0) {
+                continue;
+            }
+
+            $paymentsByAppointment = monitoring_payment_deadline_fetch_latest_payments($conn, [$appointmentId]);
+            if (isset($paymentsByAppointment[$appointmentId])) {
+                continue;
+            }
+
+            $summary = monitoring_run_payment_deadline_monitor($conn, [$appointmentId]);
+            $current = $summary[$appointmentId] ?? null;
+            if (!is_array($current)) {
+                continue;
+            }
+
+            $currentKind = monitoring_payment_deadline_notification_kind((string)($current['status_name'] ?? ''));
+            if ($currentKind === null || $currentKind !== (string)$parsed['kind']) {
+                continue;
+            }
+
+            $context = monitoring_payment_deadline_fetch_appointment_notification_context($conn, $appointmentId);
+            if (!is_array($context)) {
+                continue;
+            }
+
+            $currentDateKey = monitoring_payment_deadline_notification_date_key($context, $current);
+            if ($currentDateKey !== (string)$parsed['date_key']) {
+                continue;
+            }
+
+            $filtered[] = $notification;
+            continue;
+        }
+
+        $context = monitoring_payment_deadline_fetch_notification_context($conn, (int)($parsed['payment_id'] ?? 0));
+        if (!is_array($context)) {
+            continue;
+        }
+
+        $statusName = (string)($context['payment_status_name'] ?? '');
+        $currentKind = monitoring_payment_deadline_notification_kind($statusName);
+        if ($currentKind === null || $currentKind !== (string)$parsed['kind']) {
+            continue;
+        }
+
+        $deadlineInfo = monitoring_payment_deadline_context_deadline_info($conn, $context);
+        $currentDateKey = monitoring_payment_deadline_notification_date_key($context, $deadlineInfo);
+        if ($currentDateKey !== (string)$parsed['date_key']) {
+            continue;
+        }
+
+        $filtered[] = $notification;
+    }
+
+    return $filtered;
+}
 function monitoring_run_payment_deadline_monitor(PDO $conn, array $appointmentIds): array
 {
     $summaryByAppointment = [];
@@ -500,6 +1358,7 @@ function monitoring_run_payment_deadline_monitor(PDO $conn, array $appointmentId
         $effectiveStatusName = $computedLabel;
         $effectiveStatusId = $computedStatusId;
         $statusSource = 'deadline';
+        $statusChangedByDeadline = false;
 
         if (is_array($paymentRow)) {
             $currentStatusId = (int)($paymentRow['Status_ID'] ?? 0);
@@ -533,6 +1392,7 @@ function monitoring_run_payment_deadline_monitor(PDO $conn, array $appointmentId
                 $currentStatusId = (int)$computedStatusId;
                 $currentStatusName = $computedLabel;
                 $statusSource = 'deadline';
+                $statusChangedByDeadline = true;
             } else {
                 $statusSource = 'record';
             }
@@ -562,6 +1422,17 @@ function monitoring_run_payment_deadline_monitor(PDO $conn, array $appointmentId
             'extension_days' => $extensionDays,
             'has_service_deadline' => $dueDate instanceof DateTimeImmutable,
         ];
+
+        if (monitoring_payment_deadline_is_notifiable_payment_status($effectiveStatusName)) {
+            try {
+                if (is_array($paymentRow)) {
+                    monitoring_payment_deadline_notify_payment_status($conn, (int)($paymentRow['payment_ID'] ?? 0), $effectiveStatusName, $summaryByAppointment[$appointmentId], $statusChangedByDeadline, null, $statusChangedByDeadline);
+                } else {
+                    monitoring_payment_deadline_notify_appointment_status($conn, $appointmentId, $effectiveStatusName, $summaryByAppointment[$appointmentId], false, null, false);
+                }
+            } catch (Throwable $__) {
+            }
+        }
     }
 
     return $summaryByAppointment;
