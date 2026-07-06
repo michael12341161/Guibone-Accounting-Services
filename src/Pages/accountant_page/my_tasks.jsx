@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { Link } from "react-router-dom";
 import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
@@ -39,6 +39,17 @@ const STEP_PENDING_RE = /^\s*\[StepPending\]\s*([^\r\n]*)\s*$/i;
 const PROGRESS_RE = /^\s*\[Progress\]\s*(\d{1,3})\s*$/i;
 const ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
 const SECRETARY_ARCHIVED_TAG_RE = /^\s*\[SecretaryArchived\]\s*(?:1|true|yes)?\s*$/i;
+const MY_TASKS_LIST_PARAMS = Object.freeze({ view: "my_tasks" });
+
+const fetchMyTasks = (config = {}) =>
+  api.get("task_list.php", {
+    ...config,
+    monitoringChangeResources: ["tasks"],
+    params: {
+      ...MY_TASKS_LIST_PARAMS,
+      ...(config?.params || {}),
+    },
+  });
 
 const normalizeStepAssignee = (value, fallback = "accountant") => {
   const v = String(value || "").trim().toLowerCase();
@@ -477,6 +488,9 @@ export default function MyTasks() {
   const { permissions } = useModulePermissions();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const pageMountedRef = useRef(false);
+  const refreshInFlightRef = useRef(null);
+  const refreshSeqRef = useRef(0);
   const [error, setError] = useErrorToastState("");
   const canCheckTaskSteps = hasFeatureActionAccess(user, "work-update", "check-steps", permissions);
   const canApproveSubmittedSteps = hasFeatureActionAccess(user, "work-update", "approve", permissions);
@@ -592,10 +606,10 @@ export default function MyTasks() {
           ? null
           : current
       );
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to save remark.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepRemarkSaving(false);
     }
@@ -618,10 +632,10 @@ export default function MyTasks() {
         continueAt: stepContinueDrafts[draftKey] || "",
       });
       updateLocalTaskDescription(taskId, getUpdatedTaskDescription(response, task?.description));
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to mark step as read.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -648,10 +662,10 @@ export default function MyTasks() {
       });
       updateLocalTaskDescription(taskId, getUpdatedTaskDescription(response, task?.description));
       setStepResponseDraft(taskId, stepNumber, "");
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to send response.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -673,10 +687,10 @@ export default function MyTasks() {
       const response = await uploadTaskStepFile({ taskId, stepNumber, file });
       updateLocalTaskDescription(taskId, getUpdatedTaskDescription(response, task?.description));
       setStepFileSelection(taskId, stepNumber, null);
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to upload file.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -728,10 +742,10 @@ export default function MyTasks() {
       setStepActionSaving(actionKey);
       updateLocalTaskDescription(id, updatedDesc);
       await api.post("task_update_status.php", { task_id: id, description: updatedDesc });
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to update progress.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -781,49 +795,67 @@ export default function MyTasks() {
       setStepActionSaving(actionKey);
       updateLocalTaskDescription(id, updatedDesc);
       await api.post("task_update_status.php", { task_id: id, description: updatedDesc });
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to approve step.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
   };
 
-  const refresh = async ({ silent } = { silent: false }) => {
-    try {
-      if (!silent) setLoading(true);
-      setError("");
-      const res = await api.get("task_list.php");
-      const list = res?.data?.tasks || res?.data || [];
-      const nextTasks = Array.isArray(list) ? list : [];
-      setTasks(nextTasks);
-    } catch (e) {
-      setError(e?.response?.data?.message || "Unable to load tasks.");
-      setTasks([]);
-    } finally {
-      if (!silent) setLoading(false);
+  const refresh = async ({ silent = false, force = false } = {}) => {
+    if (refreshInFlightRef.current && !force) {
+      return refreshInFlightRef.current;
     }
+
+    const requestId = refreshSeqRef.current + 1;
+    refreshSeqRef.current = requestId;
+    const request = (async () => {
+      try {
+        if (!silent && pageMountedRef.current) setLoading(true);
+        if (pageMountedRef.current) setError("");
+        const res = await fetchMyTasks();
+        const list = res?.data?.tasks || res?.data || [];
+        const nextTasks = Array.isArray(list) ? list : [];
+        if (pageMountedRef.current && requestId === refreshSeqRef.current) {
+          setTasks(nextTasks);
+        }
+      } catch (e) {
+        if (pageMountedRef.current) {
+          setError(e?.response?.data?.message || "Unable to load tasks.");
+          if (!silent) setTasks([]);
+        }
+      } finally {
+        if (!silent && pageMountedRef.current) setLoading(false);
+        if (refreshInFlightRef.current === request) {
+          refreshInFlightRef.current = null;
+        }
+      }
+    })();
+
+    refreshInFlightRef.current = request;
+    return request;
   };
 
   useEffect(() => {
     let mounted = true;
+    pageMountedRef.current = true;
     (async () => {
+      const lookupRequest = Promise.all([api.get("client_list.php"), api.get("user_list.php")]).catch(() => null);
       await refresh({ silent: false });
-      try {
-        const [c, u] = await Promise.all([api.get("client_list.php"), api.get("user_list.php")]);
-        if (mounted) {
-          if (Array.isArray(c.data?.clients)) setClients(c.data.clients);
-          if (Array.isArray(u.data?.users)) {
-            const accs = u.data.users.filter((x) => {
-              const role = String(x.role || "").toLowerCase();
-              return role === "accountant" || role === "secretary";
-            });
-            setAccountants(accs);
-          }
-        }
-      } catch (_) {
-        // non-fatal
+
+      const lookupResult = await lookupRequest;
+      if (!mounted || !lookupResult) return;
+
+      const [c, u] = lookupResult;
+      if (Array.isArray(c.data?.clients)) setClients(c.data.clients);
+      if (Array.isArray(u.data?.users)) {
+        const accs = u.data.users.filter((x) => {
+          const role = String(x.role || "").toLowerCase();
+          return role === "accountant" || role === "secretary";
+        });
+        setAccountants(accs);
       }
     })();
 
@@ -834,6 +866,7 @@ export default function MyTasks() {
 
     return () => {
       mounted = false;
+      pageMountedRef.current = false;
       window.clearInterval(intv);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1064,10 +1097,10 @@ export default function MyTasks() {
       setEditOpen(false);
       setEditTask(null);
       // Ensure server is the source of truth
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to save changes.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setEditSaving(false);
     }
@@ -1084,7 +1117,7 @@ export default function MyTasks() {
 
     try {
       await api.post("task_update_status.php", { task_id: id, status: "Done" });
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setTasks((prev) => (prev || []).map((t) => (String(t.id) === String(id) ? { ...t, status: prevStatus } : t)));
       setError(e?.response?.data?.message || e?.message || "Failed to update status.");
@@ -1120,7 +1153,7 @@ export default function MyTasks() {
 
     try {
       await api.post("task_update_status.php", { task_id: id, status: "Declined" });
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setTasks((prev) => (prev || []).map((t) => (String(t.id) === String(id) ? { ...t, status: prevStatus } : t)));
       setError(e?.response?.data?.message || e?.message || "Failed to cancel task.");
@@ -1552,7 +1585,7 @@ export default function MyTasks() {
                           <div className="space-y-2">
                             <div className="text-xs text-slate-500">
                               {canCheckTaskSteps
-                                ? "Submitted steps stay pending here until admin or secretary approves them."
+                                ? "Checking a step sends it to pending review for admin or secretary approval."
                                 : "Step completion is disabled for your role. You can review the task details here."}
                             </div>
                             {steps.map((step, i) => {
@@ -1607,12 +1640,12 @@ export default function MyTasks() {
                                     ) : (
                                       <input
                                         type="checkbox"
-                                        checked={done}
+                                        checked={done || pendingReview}
                                         disabled={!canComplete}
                                         onChange={(e) => {
                                           if (e.target.checked) updateStep(liveTask, i, "done");
                                         }}
-                                        className={`h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500/30 ${done ? "opacity-60" : "opacity-100"}`}
+                                        className={`h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500/30 ${done || pendingReview ? "opacity-60" : "opacity-100"}`}
                                         aria-label={`Step ${stepNumber}`}
                                         title={
                                           !canCheckTaskSteps
@@ -1653,9 +1686,8 @@ export default function MyTasks() {
                                     </div>
                                     <div
                                       className={`mt-0.5 text-sm leading-5 ${
-                                        done ? "line-through text-slate-400" : pendingReview ? "text-amber-950" : "text-slate-800"
+                                        done ? "text-slate-500" : pendingReview ? "text-amber-950" : "text-slate-800"
                                       }`}
-                                      style={done ? { textDecorationThickness: "2px" } : undefined}
                                     >
                                       {step.text}
                                     </div>

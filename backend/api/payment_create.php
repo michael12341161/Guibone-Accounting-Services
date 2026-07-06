@@ -117,6 +117,112 @@ function findPaymentType(PDO $conn, int $paymentTypeId): ?array
     return $row ?: null;
 }
 
+function normalizePaymentMethodText(array $paymentType): string
+{
+    $value = strtolower((string)($paymentType['name'] ?? '') . ' ' . (string)($paymentType['description'] ?? ''));
+    return preg_replace('/[^a-z0-9]+/', '', $value) ?: '';
+}
+
+function getPaymentMethodCategory(array $paymentType): string
+{
+    $normalized = normalizePaymentMethodText($paymentType);
+
+    if (str_contains($normalized, 'gcash')) {
+        return 'gcash';
+    }
+    if (str_contains($normalized, 'epay') || str_contains($normalized, 'landbank')) {
+        return 'epay_landbank';
+    }
+    if (str_contains($normalized, 'cash')) {
+        return 'cash';
+    }
+    if (str_contains($normalized, 'bank') || str_contains($normalized, 'transfer')) {
+        return 'bank';
+    }
+
+    return 'other';
+}
+
+function normalizePaymentReferenceNumber(string $value): string
+{
+    return strtoupper((string)preg_replace('/\s+/', '', trim($value)));
+}
+
+function validatePaymentReferenceNumber(string $referenceNumber, string $methodCategory): ?string
+{
+    if (strlen($referenceNumber) > 100) {
+        return 'Reference number must be 100 characters or fewer.';
+    }
+
+    if ($methodCategory === 'cash') {
+        return null;
+    }
+
+    if ($referenceNumber === '') {
+        return 'Reference number is required for the selected payment method.';
+    }
+
+    if ($methodCategory === 'gcash') {
+        return preg_match('/^\d{13}$/', $referenceNumber)
+            ? null
+            : 'GCash reference number must be exactly 13 digits.';
+    }
+
+    if ($methodCategory === 'bank') {
+        return preg_match('/^(?=.{6,30}$)(?=.*\d)[A-Z0-9][A-Z0-9-]*[A-Z0-9]$/', $referenceNumber)
+            ? null
+            : 'Online bank transfer reference number must be 6 to 30 letters/numbers, may include hyphens, and include at least one digit.';
+    }
+
+    if ($methodCategory === 'epay_landbank') {
+        return preg_match('/^(?=.{8,30}$)(?=.*\d)[A-Z0-9][A-Z0-9-]*[A-Z0-9]$/', $referenceNumber)
+            ? null
+            : 'ePay / LandBank reference number must be 8 to 30 letters/numbers, may include hyphens, and include at least one digit.';
+    }
+
+    return preg_match('/^(?=.{6,100}$)(?=.*[A-Z0-9])[A-Z0-9._-]+$/', $referenceNumber)
+        ? null
+        : 'Reference number must be 6 to 100 letters/numbers and may include hyphens, underscores, or periods.';
+}
+
+function hasUploadedPaymentReceipt(?array $file): bool
+{
+    if (!is_array($file)) {
+        return false;
+    }
+
+    $uploadError = isset($file['error']) ? (int)$file['error'] : UPLOAD_ERR_NO_FILE;
+    return $uploadError !== UPLOAD_ERR_NO_FILE;
+}
+
+function validatePaymentDateInput(string $value): string
+{
+    $raw = trim($value);
+    if ($raw === '') {
+        throw new InvalidArgumentException('Payment date is required.');
+    }
+
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw)) {
+        throw new InvalidArgumentException('Payment date must use YYYY-MM-DD format.');
+    }
+
+    $timezone = new DateTimeZone('Asia/Manila');
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $raw, $timezone);
+    $errors = DateTimeImmutable::getLastErrors();
+    $hasDateErrors = is_array($errors) && ((int)$errors['warning_count'] > 0 || (int)$errors['error_count'] > 0);
+
+    if (!$date || $hasDateErrors || $date->format('Y-m-d') !== $raw) {
+        throw new InvalidArgumentException('Payment date must be a valid calendar date.');
+    }
+
+    $today = new DateTimeImmutable('today', $timezone);
+    if ($date > $today) {
+        throw new InvalidArgumentException('Payment date cannot be in the future.');
+    }
+
+    return $date->format('Y-m-d');
+}
+
 function resolvePaymentStatus(PDO $conn, array $preferredNames, array $fallbackNames = []): array
 {
     monitoring_require_schema_columns($conn, 'status', ['Status_id', 'Status_group', 'Status_name'], 'payment submission');
@@ -245,18 +351,16 @@ try {
         respond(400, ['success' => false, 'message' => 'appointment_id must be a valid appointment id.']);
     }
 
-    if (!isset($_FILES['receipt'])) {
-        respond(400, ['success' => false, 'message' => 'Please upload a payment receipt image.']);
-    }
-
     $paymentTypeId = (int)$paymentTypeRaw;
     $appointmentId = $appointmentRaw !== '' ? (int)$appointmentRaw : null;
+    $referenceNumber = normalizePaymentReferenceNumber((string)($_POST['reference_number'] ?? ''));
+    $paymentDate = validatePaymentDateInput((string)($_POST['payment_date'] ?? ''));
 
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     monitoring_require_schema_columns(
         $conn,
         'payment',
-        ['payment_ID', 'Client_ID', 'appointment_ID', 'payment_type_ID', 'screenshot', 'Status_ID', 'action_by', 'Date'],
+        ['payment_ID', 'Client_ID', 'appointment_ID', 'payment_type_ID', 'screenshot', 'reference_number', 'Status_ID', 'action_by', 'Date'],
         'payment submission'
     );
     monitoring_require_schema_columns(
@@ -270,6 +374,18 @@ try {
     if ($paymentType === null) {
         respond(404, ['success' => false, 'message' => 'Selected payment method was not found.']);
     }
+    $paymentMethodCategory = getPaymentMethodCategory($paymentType);
+    $referenceValidationError = validatePaymentReferenceNumber($referenceNumber, $paymentMethodCategory);
+    if ($referenceValidationError !== null) {
+        respond(422, ['success' => false, 'message' => $referenceValidationError]);
+    }
+
+    $receiptFile = $_FILES['receipt'] ?? null;
+    $hasReceipt = hasUploadedPaymentReceipt($receiptFile);
+    if ($paymentMethodCategory !== 'cash' && !$hasReceipt) {
+        respond(400, ['success' => false, 'message' => 'Please upload a payment screenshot for the selected payment method.']);
+    }
+
     if ($appointmentId !== null && findOwnedAppointment($conn, $appointmentId, $clientId) === null) {
         respond(404, ['success' => false, 'message' => 'Selected appointment was not found.']);
     }
@@ -287,21 +403,21 @@ try {
     }
 
     $processingStatus = resolvePaymentStatus($conn, ['Processing']);
-    $receiptPath = storePaymentReceiptImage($_FILES['receipt'], $clientId);
-    $paymentDate = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
+    $receiptPath = $hasReceipt ? storePaymentReceiptImage($receiptFile, $clientId) : '';
 
     try {
         $conn->beginTransaction();
 
         $insert = $conn->prepare(
-            'INSERT INTO payment (Client_ID, appointment_ID, payment_type_ID, screenshot, Status_ID, action_by, Date)
-             VALUES (:client_id, :appointment_id, :payment_type_id, :screenshot, :status_id, :action_by, :payment_date)'
+            'INSERT INTO payment (Client_ID, appointment_ID, payment_type_ID, screenshot, reference_number, Status_ID, action_by, Date)
+             VALUES (:client_id, :appointment_id, :payment_type_id, :screenshot, :reference_number, :status_id, :action_by, :payment_date)'
         );
         $insert->execute([
             ':client_id' => $clientId,
             ':appointment_id' => $appointmentId,
             ':payment_type_id' => $paymentTypeId,
             ':screenshot' => $receiptPath,
+            ':reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
             ':status_id' => $processingStatus['id'],
             ':action_by' => $userId > 0 ? $userId : null,
             ':payment_date' => $paymentDate,
@@ -315,7 +431,7 @@ try {
         }
 
         $fullPath = backendBaseDirectory() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $receiptPath);
-        if (is_file($fullPath)) {
+        if ($receiptPath !== '' && is_file($fullPath)) {
             @unlink($fullPath);
         }
 
@@ -324,7 +440,7 @@ try {
 
     respond(200, [
         'success' => true,
-        'message' => 'Payment receipt uploaded successfully. Status updated to Processing.',
+        'message' => 'Payment submitted successfully. Status updated to Processing.',
         'payment' => [
             'id' => $paymentId,
             'client_id' => $clientId,
@@ -332,6 +448,7 @@ try {
             'payment_type_id' => $paymentTypeId,
             'payment_method_name' => (string)($paymentType['name'] ?? ''),
             'screenshot' => $receiptPath,
+            'reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
             'status_id' => $processingStatus['id'],
             'status_name' => $processingStatus['name'],
             'date' => $paymentDate,

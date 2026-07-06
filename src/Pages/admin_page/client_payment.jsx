@@ -110,6 +110,7 @@ function buildPaymentRow(row) {
     appointmentDate: row?.date || row?.Date || "",
     paymentDate: row?.payment_date || payment?.date || "",
     paymentMethod: row?.payment_method_name || payment?.payment_method_name || "-",
+    referenceNumber: row?.payment_reference_number || payment?.reference_number || "",
     paymentStatus,
     screenshotPath,
     screenshotUrl,
@@ -199,6 +200,7 @@ export default function AdminClientPaymentPage() {
           String(row.client || "").toLowerCase().includes(query) ||
           String(row.service || "").toLowerCase().includes(query) ||
           String(row.paymentMethod || "").toLowerCase().includes(query) ||
+          String(row.referenceNumber || "").toLowerCase().includes(query) ||
           String(row.paymentStatus || "").toLowerCase().includes(query) ||
           String(row.appointmentDate || "").toLowerCase().includes(query) ||
           String(row.paymentDate || "").toLowerCase().includes(query)
@@ -267,6 +269,7 @@ export default function AdminClientPaymentPage() {
         id: paymentId || row.id,
         paymentId: paymentId || row.paymentId,
         paymentMethod: payment?.payment_method_name || row.paymentMethod,
+        referenceNumber: payment?.reference_number || row.referenceNumber,
         paymentStatus: nextStatus,
         paymentDate: payment?.date || row.paymentDate,
         screenshotPath: nextScreenshotPath || row.screenshotPath,
@@ -311,15 +314,26 @@ export default function AdminClientPaymentPage() {
   };
 
   const columns = [
-    { key: "client", header: "Client", width: "18%" },
-    { key: "service", header: "Service", width: "16%" },
+    { key: "client", header: "Client", width: "15%" },
+    { key: "service", header: "Service", width: "14%" },
     {
       key: "appointmentDate",
       header: "Appointment Date",
-      width: "14%",
+      width: "13%",
       render: (value) => formatDateLabel(value),
     },
-    { key: "paymentMethod", header: "Method", width: "12%" },
+    { key: "paymentMethod", header: "Method", width: "10%" },
+    {
+      key: "referenceNumber",
+      header: "Reference Number",
+      width: "15%",
+      render: (value) =>
+        value ? (
+          <span className="break-all text-xs font-medium text-slate-700">{value}</span>
+        ) : (
+          <span className="text-xs text-slate-400">Optional</span>
+        ),
+    },
     {
       key: "paymentStatus",
       header: "Payment Status",
@@ -332,28 +346,25 @@ export default function AdminClientPaymentPage() {
     },
     {
       key: "paymentDate",
-      header: "Submitted",
+      header: "Submitted Date",
       width: "12%",
       render: (value) => formatDateLabel(value),
     },
     {
       key: "review",
       header: "Review",
-      width: "16%",
-      render: (_, row) =>
-        row.screenshotUrl ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => openPaymentScreenshot(row)}
-          >
-            <Eye className="h-4 w-4" strokeWidth={1.8} />
-            Review payment
-          </Button>
-        ) : (
-          <span className="text-xs text-slate-400">No screenshot</span>
-        ),
+      width: "12%",
+      render: (_, row) => (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={() => openPaymentScreenshot(row)}
+        >
+          <Eye className="h-4 w-4" strokeWidth={1.8} />
+          Review
+        </Button>
+      ),
     },
   ];
 
@@ -462,8 +473,8 @@ export default function AdminClientPaymentPage() {
       <Modal
         open={previewOpen}
         onClose={closePaymentScreenshot}
-        title="Payment Screenshot"
-        description="Review the receipt uploaded by the client."
+        title="Payment Review"
+        description="Review the payment details submitted by the client."
         size="lg"
         footer={
           <>
@@ -515,6 +526,37 @@ export default function AdminClientPaymentPage() {
         }
       >
         <div className="space-y-3">
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm sm:grid-cols-2">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                Client
+              </div>
+              <div className="mt-1 font-medium text-slate-900">{activePaymentRow?.client || "-"}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                Method
+              </div>
+              <div className="mt-1 font-medium text-slate-900">{activePaymentRow?.paymentMethod || "-"}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                Reference Number
+              </div>
+              <div className="mt-1 break-all font-medium text-slate-900">
+                {activePaymentRow?.referenceNumber || "Optional"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                Submitted Date
+              </div>
+              <div className="mt-1 font-medium text-slate-900">
+                {formatDateLabel(activePaymentRow?.paymentDate)}
+              </div>
+            </div>
+          </div>
+
           {activePaymentRow?.screenshotUrl ? (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
               <img

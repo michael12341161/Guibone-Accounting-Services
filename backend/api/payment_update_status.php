@@ -115,6 +115,7 @@ function fetchPaymentRecord(PDO $conn, int $paymentId): ?array
                 p.appointment_ID,
                 p.payment_type_ID,
                 p.screenshot,
+                p.reference_number,
                 p.Status_ID,
                 p.action_by,
                 p.Date,
@@ -141,6 +142,7 @@ function formatPaymentRecord(array $row): array
         'payment_type_id' => isset($row['payment_type_ID']) ? (int)$row['payment_type_ID'] : null,
         'payment_method_name' => trim((string)($row['payment_method_name'] ?? '')) ?: null,
         'screenshot' => trim((string)($row['screenshot'] ?? '')) ?: null,
+        'reference_number' => trim((string)($row['reference_number'] ?? '')) ?: null,
         'status_id' => isset($row['Status_ID']) ? (int)$row['Status_ID'] : null,
         'status_name' => trim((string)($row['status_name'] ?? '')) ?: null,
         'action_by' => isset($row['action_by']) && $row['action_by'] !== null ? (int)$row['action_by'] : null,
@@ -185,7 +187,7 @@ try {
     monitoring_require_schema_columns(
         $conn,
         'payment',
-        ['payment_ID', 'Client_ID', 'appointment_ID', 'payment_type_ID', 'screenshot', 'Status_ID', 'action_by', 'Date'],
+        ['payment_ID', 'Client_ID', 'appointment_ID', 'payment_type_ID', 'screenshot', 'reference_number', 'Status_ID', 'action_by', 'Date'],
         'payment status update'
     );
     monitoring_require_schema_columns(

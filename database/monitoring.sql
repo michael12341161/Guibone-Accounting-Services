@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: May 29, 2026 at 07:38 AM
+-- Generation Time: Jul 06, 2026 at 11:14 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -53,6 +53,13 @@ CREATE TABLE `appointment` (
   `Description` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+--
+-- Dumping data for table `appointment`
+--
+
+INSERT INTO `appointment` (`Appointment_ID`, `Client_ID`, `Services_type_Id`, `Status_ID`, `action_by`, `Date`, `Description`) VALUES
+(1, 11, 3, 6, NULL, '2026-07-07', '[Service] Auditing\n[Service_ID] 3\n[Appointment_Type] Online\n[Time] 05:11\n[CreatedAt] 2026-07-06T23:11:47+02:00');
+
 -- --------------------------------------------------------
 
 --
@@ -77,7 +84,11 @@ CREATE TABLE `audit_logs` (
 
 INSERT INTO `audit_logs` (`audit_logs_ID`, `user_id`, `action`, `ip_address`, `location`, `device`, `browser`, `os`, `created_at`) VALUES
 (113, 1, 'Blocked login due to expired password', '202.61.110.213', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 148.0.0.0', 'Windows 11', '2026-05-29 05:32:01'),
-(114, 1, 'Login successful', '202.61.110.213', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 148.0.0.0', 'Windows 11', '2026-05-29 05:32:50');
+(114, 1, 'Login successful', '202.61.110.213', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 148.0.0.0', 'Windows 11', '2026-05-29 05:32:50'),
+(115, 24, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:10:37'),
+(116, 35, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:10:53'),
+(117, 36, 'Failed login attempt', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:11:13'),
+(118, 36, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:11:18');
 
 -- --------------------------------------------------------
 
@@ -433,10 +444,18 @@ CREATE TABLE `payment` (
   `appointment_ID` int(11) DEFAULT NULL,
   `payment_type_ID` int(11) NOT NULL,
   `screenshot` varchar(500) NOT NULL COMMENT 'File path or URL of payment screenshot',
+  `reference_number` varchar(100) DEFAULT NULL,
   `Status_ID` int(11) NOT NULL,
   `action_by` int(11) DEFAULT NULL,
   `Date` date NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `payment`
+--
+
+INSERT INTO `payment` (`payment_ID`, `Client_ID`, `appointment_ID`, `payment_type_ID`, `screenshot`, `reference_number`, `Status_ID`, `action_by`, `Date`) VALUES
+(1, 11, 1, 2, 'uploads/payment_receipts/payment_11_dabbe72ffe14b2f3_Screenshot_2025-08-12_202700.png', '4353431324543', 29, 24, '2026-07-07');
 
 -- --------------------------------------------------------
 
@@ -931,11 +950,11 @@ INSERT INTO `status` (`Status_id`, `Status_group`, `Status_name`) VALUES
 (3, 'EMPLOYMENT', 'Active'),
 (4, 'EMPLOYMENT', 'Inactive'),
 (5, 'EMPLOYMENT', 'Resigned'),
-(27, 'PAYMENT', 'Paid'),
 (31, 'PAYMENT', 'Due Today'),
 (33, 'PAYMENT', 'Last Day Extension'),
-(26, 'PAYMENT', 'Pending'),
+(27, 'PAYMENT', 'Paid'),
 (32, 'PAYMENT', 'Penalty'),
+(26, 'PAYMENT', 'Pending'),
 (29, 'PAYMENT', 'Processing'),
 (28, 'PAYMENT', 'Reject'),
 (25, 'PERMISSION_PAGE', 'Locked'),
@@ -985,7 +1004,7 @@ CREATE TABLE `user` (
 INSERT INTO `user` (`User_id`, `Username`, `Password`, `Password_changed_at`, `Failed_login_attempts`, `Locked_until`, `Force_password_reset`, `Role_id`, `Employment_status_id`, `Email`, `first_name`, `middle_name`, `last_name`, `Profile_Image`, `date_of_birth`, `phone_number`, `specialization_type_ID`, `sss_account_number`, `pagibig_account_number`, `philhealth_account_number`, `Created_at`, `updated_at`) VALUES
 (1, 'admin', '$2y$10$sPF40Xh86GN9Ic6XJlYeGeXxzxQclnonkd9Wl.V3IxhIKZH7vJW36', '2026-05-13 01:18:12', 0, NULL, 0, 1, 3, 'admin@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-02-14 01:18:12', '2026-05-29 05:32:42'),
 (23, 'nacaya.michael123@gmail.com', 'd8c9cf11fad21a9b4ad008bec3d28f23af9eac11ad6fc772a72e9da2b0fbb311', '2026-03-20 21:25:13', 0, NULL, 0, 4, NULL, 'nacaya.michael123@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-03-20 13:25:13', '2026-03-20 13:25:13'),
-(24, 'michaelnacaya86@gmail.com', '$2y$10$fRq2oDys7T/vTqkmtP260.Qs.4KOVEMvgGkVqJ/VBgf.EHkO013za', '2026-03-20 22:22:53', 0, NULL, 0, 4, NULL, 'michaelnacaya86@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-03-20 14:22:53', '2026-04-19 22:10:49'),
+(24, 'michaelnacaya86@gmail.com', '$2y$10$fRq2oDys7T/vTqkmtP260.Qs.4KOVEMvgGkVqJ/VBgf.EHkO013za', '2026-05-08 22:22:53', 0, NULL, 0, 4, NULL, 'michaelnacaya86@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-03-20 14:22:53', '2026-07-06 21:10:21'),
 (25, 'elaine.santos@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-21 08:10:00', 0, NULL, 0, 4, NULL, 'elaine.santos@example.com', 'Elaine', 'M.', 'Santos', NULL, '1994-05-12', '09170000001', NULL, NULL, NULL, NULL, '2026-03-21 08:10:00', '2026-03-21 08:10:00'),
 (26, 'jose.castro@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-21 08:25:00', 0, NULL, 0, 4, NULL, 'jose.castro@example.com', 'Jose', 'P.', 'Castro', NULL, '1990-09-21', '09170000002', NULL, NULL, NULL, NULL, '2026-03-21 08:25:00', '2026-03-21 08:25:00'),
 (27, 'maria.reyes@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-21 08:40:00', 0, NULL, 0, 4, NULL, 'maria.reyes@example.com', 'Maria', 'L.', 'Reyes', NULL, '1996-02-14', '09170000003', NULL, NULL, NULL, NULL, '2026-03-21 08:40:00', '2026-03-21 08:40:00'),
@@ -997,7 +1016,7 @@ INSERT INTO `user` (`User_id`, `Username`, `Password`, `Password_changed_at`, `F
 (33, 'camille.torres@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-23 10:10:00', 0, NULL, 0, 4, NULL, 'camille.torres@example.com', 'Camille', 'R.', 'Torres', NULL, '1997-01-19', '09170000009', NULL, NULL, NULL, NULL, '2026-03-23 10:10:00', '2026-03-23 10:10:00'),
 (34, 'adrian.navarro@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-23 10:25:00', 0, NULL, 0, 4, NULL, 'adrian.navarro@example.com', 'Adrian', 'V.', 'Navarro', NULL, '1987-10-11', '09170000010', NULL, NULL, NULL, NULL, '2026-03-23 10:25:00', '2026-03-23 10:25:00'),
 (35, 'dong', '$2y$10$aGPL1eUp8Qa8zt0mEnzuvOafz5bg3/BOue8yrMCpGu1NXhE0VY8bW', '2026-04-25 06:49:07', 0, NULL, 0, 2, NULL, 'wintaxpaasa@gmail.com', 'Domingo', 'E.', 'Ancog', NULL, '2004-02-01', '09354786152', 4, NULL, '1234567890', NULL, '2026-04-24 22:49:07', '2026-04-24 22:49:07'),
-(36, 'roberth', '$2y$10$gXgVnMgqOurf5iYkoF7yjOATOjBjxHWgMOw3FxpJ5XFc7oN83.1oi', '2026-04-25 06:49:50', 0, NULL, 0, 3, NULL, 'roberth@gmail.com', 'Roberth', NULL, 'Namoc', NULL, '2004-02-22', NULL, 2, NULL, '1234567890', NULL, '2026-04-24 22:49:50', '2026-04-24 22:49:50');
+(36, 'roberth', '$2y$10$gXgVnMgqOurf5iYkoF7yjOATOjBjxHWgMOw3FxpJ5XFc7oN83.1oi', '2026-04-25 06:49:50', 0, NULL, 0, 3, NULL, 'roberth@gmail.com', 'Roberth', NULL, 'Namoc', NULL, '2004-02-22', NULL, 2, NULL, '1234567890', NULL, '2026-04-24 22:49:50', '2026-07-06 21:11:17');
 
 -- --------------------------------------------------------
 
@@ -1069,7 +1088,9 @@ ALTER TABLE `business`
   ADD KEY `Client_ID` (`Client_ID`),
   ADD KEY `Business_type_ID` (`Business_type_ID`),
   ADD KEY `Status_id` (`Status_id`),
-  ADD KEY `idx_business_location` (`Province`,`Municipality`);
+  ADD KEY `idx_business_location` (`Province`,`Municipality`),
+  ADD KEY `idx_business_client_latest` (`Client_ID`,`Business_id`),
+  ADD KEY `idx_business_status_added` (`Status_id`,`Date_added`);
 
 --
 -- Indexes for table `business_type`
@@ -1088,7 +1109,8 @@ ALTER TABLE `certificates`
   ADD KEY `Client_ID` (`Client_ID`),
   ADD KEY `Services_type_Id` (`Services_type_Id`),
   ADD KEY `Edit_certificate_ID` (`Edit_certificate_ID`),
-  ADD KEY `idx_certificates_delivery` (`delivery_status`,`delivered_at`);
+  ADD KEY `idx_certificates_delivery` (`delivery_status`,`delivered_at`),
+  ADD KEY `idx_certificates_client_service_delivery` (`Client_ID`,`Client_services_ID`,`delivery_status`);
 
 --
 -- Indexes for table `civil_status_type`
@@ -1106,7 +1128,9 @@ ALTER TABLE `client`
   ADD KEY `civil_status_type_ID` (`civil_status_type_ID`),
   ADD KEY `Status_id` (`Status_id`),
   ADD KEY `User_id` (`User_id`),
-  ADD KEY `action_by` (`action_by`);
+  ADD KEY `action_by` (`action_by`),
+  ADD KEY `idx_client_registered_status` (`Registered_at`,`Status_id`,`Client_ID`),
+  ADD KEY `idx_client_status_registered` (`Status_id`,`Registered_at`);
 
 --
 -- Indexes for table `client_services`
@@ -1118,7 +1142,12 @@ ALTER TABLE `client_services`
   ADD KEY `created_by` (`created_by`),
   ADD KEY `User_ID` (`User_ID`),
   ADD KEY `Status_ID` (`Status_ID`),
-  ADD KEY `idx_client_services_client_status` (`Client_ID`,`Status_ID`);
+  ADD KEY `idx_client_services_client_status` (`Client_ID`,`Status_ID`),
+  ADD KEY `idx_client_services_status_user` (`Status_ID`,`User_ID`,`Client_services_ID`),
+  ADD KEY `idx_client_services_user_status` (`User_ID`,`Status_ID`),
+  ADD KEY `idx_client_services_user_service` (`User_ID`,`Services_type_Id`,`Client_services_ID`),
+  ADD KEY `idx_client_services_service_user` (`Services_type_Id`,`User_ID`,`Client_services_ID`),
+  ADD KEY `idx_client_services_date` (`Date`,`Client_services_ID`);
 
 --
 -- Indexes for table `consultation`
@@ -1128,7 +1157,9 @@ ALTER TABLE `consultation`
   ADD KEY `Status_ID` (`Status_ID`),
   ADD KEY `Services_type_Id` (`Services_type_Id`),
   ADD KEY `Client_ID` (`Client_ID`),
-  ADD KEY `action_by` (`action_by`);
+  ADD KEY `action_by` (`action_by`),
+  ADD KEY `idx_consultation_client_date` (`Client_ID`,`Date`,`Consultation_ID`),
+  ADD KEY `idx_consultation_status_date` (`Status_ID`,`Date`);
 
 --
 -- Indexes for table `documents`
@@ -1140,7 +1171,9 @@ ALTER TABLE `documents`
   ADD KEY `Document_type_ID` (`Document_type_ID`),
   ADD KEY `Status_id` (`Status_id`),
   ADD KEY `idx_documents_expiration` (`expiration_date`,`Status_id`),
-  ADD KEY `idx_documents_client_type` (`Client_ID`,`Document_type_ID`);
+  ADD KEY `idx_documents_client_type` (`Client_ID`,`Document_type_ID`),
+  ADD KEY `idx_documents_client_uploaded` (`Client_ID`,`uploaded_at`,`Documents_ID`),
+  ADD KEY `idx_documents_appointment_latest` (`appointment_id`,`Documents_ID`);
 
 --
 -- Indexes for table `document_type`
@@ -1179,7 +1212,9 @@ ALTER TABLE `notifications`
   ADD PRIMARY KEY (`notifications_ID`),
   ADD KEY `idx_notifications_user_id` (`user_id`),
   ADD KEY `idx_notifications_sender_id` (`sender_id`),
-  ADD KEY `idx_notifications_user_read` (`user_id`,`is_read`);
+  ADD KEY `idx_notifications_user_read` (`user_id`,`is_read`),
+  ADD KEY `idx_notifications_user_created` (`user_id`,`created_at`,`notifications_ID`),
+  ADD KEY `idx_notifications_user_unread_created` (`user_id`,`is_read`,`created_at`);
 
 --
 -- Indexes for table `payment`
@@ -1191,7 +1226,10 @@ ALTER TABLE `payment`
   ADD KEY `payment_type_ID` (`payment_type_ID`),
   ADD KEY `Status_ID` (`Status_ID`),
   ADD KEY `action_by` (`action_by`),
-  ADD KEY `idx_payment_status` (`Status_ID`);
+  ADD KEY `idx_payment_status` (`Status_ID`),
+  ADD KEY `idx_payment_client_date` (`Client_ID`,`Date`,`payment_ID`),
+  ADD KEY `idx_payment_appointment_latest` (`appointment_ID`,`payment_ID`),
+  ADD KEY `idx_payment_status_date` (`Status_ID`,`Date`);
 
 --
 -- Indexes for table `payment_type`
@@ -1263,7 +1301,9 @@ ALTER TABLE `user`
   ADD KEY `Role_id` (`Role_id`),
   ADD KEY `specialization_type_ID` (`specialization_type_ID`),
   ADD KEY `user_ibfk_employment_status` (`Employment_status_id`),
-  ADD KEY `idx_user_role_status` (`Role_id`,`Employment_status_id`);
+  ADD KEY `idx_user_role_status` (`Role_id`,`Employment_status_id`),
+  ADD KEY `idx_user_updated` (`updated_at`),
+  ADD KEY `idx_user_created` (`Created_at`);
 
 --
 -- Indexes for table `user_specialization`
@@ -1288,13 +1328,13 @@ ALTER TABLE `announcements`
 -- AUTO_INCREMENT for table `appointment`
 --
 ALTER TABLE `appointment`
-  MODIFY `Appointment_ID` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `Appointment_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `audit_logs`
 --
 ALTER TABLE `audit_logs`
-  MODIFY `audit_logs_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=115;
+  MODIFY `audit_logs_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=119;
 
 --
 -- AUTO_INCREMENT for table `bundle_tasks`
@@ -1378,7 +1418,7 @@ ALTER TABLE `notifications`
 -- AUTO_INCREMENT for table `payment`
 --
 ALTER TABLE `payment`
-  MODIFY `payment_ID` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `payment_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `payment_type`
@@ -1414,7 +1454,7 @@ ALTER TABLE `services_type`
 -- AUTO_INCREMENT for table `settings`
 --
 ALTER TABLE `settings`
-  MODIFY `Settings_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2802;
+  MODIFY `Settings_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2956;
 
 --
 -- AUTO_INCREMENT for table `specialization_type`
@@ -1426,7 +1466,7 @@ ALTER TABLE `specialization_type`
 -- AUTO_INCREMENT for table `status`
 --
 ALTER TABLE `status`
-  MODIFY `Status_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=34;
+  MODIFY `Status_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=478;
 
 --
 -- AUTO_INCREMENT for table `user`

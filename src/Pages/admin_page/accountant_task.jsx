@@ -41,6 +41,18 @@ import {
   normalizeTaskWorkloadLimit,
 } from "../../utils/task_workload";
 
+const TASK_MANAGEMENT_LIST_PARAMS = Object.freeze({ view: "task_management" });
+
+const fetchTaskManagementTasks = (config = {}) =>
+  api.get("task_list.php", {
+    ...config,
+    monitoringChangeResources: ["tasks"],
+    params: {
+      ...TASK_MANAGEMENT_LIST_PARAMS,
+      ...(config?.params || {}),
+    },
+  });
+
 const ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
 const SECRETARY_ARCHIVED_TAG_RE = /^\s*\[SecretaryArchived\]\s*(?:1|true|yes)?\s*$/i;
 const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*(.*)$/i;
@@ -1004,6 +1016,9 @@ export default function AdminAccountantTaskManagement() {
   const [error, setError] = useErrorToastState("");
   const [, setSuccess] = useState("");
   const taskAssigneeResetTimerRef = useRef(null);
+  const taskPageMountedRef = useRef(false);
+  const taskRefreshInFlightRef = useRef(null);
+  const taskRefreshSeqRef = useRef(0);
   const workloadLimit = normalizeTaskWorkloadLimit(taskWorkloadSettings?.limit, DEFAULT_TASK_WORKLOAD_SETTINGS.limit);
   const activeClients = useMemo(() => {
     return (Array.isArray(clients) ? clients : []).filter(isActiveClient);
@@ -1157,13 +1172,39 @@ export default function AdminAccountantTaskManagement() {
     [activeTodoTasks]
   );
   const activeTaskIdSet = useMemo(() => new Set(activeTaskIds), [activeTaskIds]);
+  const refreshTasks = async ({ force = false } = {}) => {
+    if (taskRefreshInFlightRef.current && !force) {
+      return taskRefreshInFlightRef.current;
+    }
+
+    const requestId = taskRefreshSeqRef.current + 1;
+    taskRefreshSeqRef.current = requestId;
+    const request = fetchTaskManagementTasks()
+      .then((response) => {
+        if (taskPageMountedRef.current && requestId === taskRefreshSeqRef.current && Array.isArray(response.data?.tasks)) {
+          setTasks(response.data.tasks);
+        }
+        return response;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (taskRefreshInFlightRef.current === request) {
+          taskRefreshInFlightRef.current = null;
+        }
+      });
+
+    taskRefreshInFlightRef.current = request;
+    return request;
+  };
+
   useEffect(() => {
-    let stop = false;
+    taskPageMountedRef.current = true;
+    void refreshTasks();
+
     (async () => {
       try {
-        const [c, t, u, specializationRes] = await Promise.all([
+        const [c, u, specializationRes] = await Promise.all([
           api.get("client_list.php"),
-          api.get("task_list.php"),
           api.get("user_list.php"),
           fetchSpecializationTypes({
             params: {
@@ -1171,37 +1212,33 @@ export default function AdminAccountantTaskManagement() {
             },
           }),
         ]);
-        if (!stop) {
-          setClients(Array.isArray(c.data?.clients) ? c.data.clients : []);
-          setDidLoadClients(true);
-          if (Array.isArray(t.data?.tasks)) setTasks(t.data.tasks);
-          setSpecializations(
-            Array.isArray(specializationRes?.data?.specialization_types) ? specializationRes.data.specialization_types : []
-          );
-          if (Array.isArray(u.data?.users)) {
-            const accs = u.data.users.filter((x) => {
-              const role = String(x.role || "").toLowerCase();
-              return role === "accountant" || role === "secretary";
-            });
-            setAccountants(accs);
-          }
+        if (!taskPageMountedRef.current) return;
+
+        setClients(Array.isArray(c.data?.clients) ? c.data.clients : []);
+        setDidLoadClients(true);
+        setSpecializations(
+          Array.isArray(specializationRes?.data?.specialization_types) ? specializationRes.data.specialization_types : []
+        );
+        if (Array.isArray(u.data?.users)) {
+          const accs = u.data.users.filter((x) => {
+            const role = String(x.role || "").toLowerCase();
+            return role === "accountant" || role === "secretary";
+          });
+          setAccountants(accs);
         }
       } catch (_) {
-        if (!stop) {
+        if (taskPageMountedRef.current) {
           setDidLoadClients(true);
         }
       }
     })();
 
-    const intv = window.setInterval(async () => {
-      try {
-        const t = await api.get("task_list.php");
-        if (!stop && Array.isArray(t.data?.tasks)) setTasks(t.data.tasks);
-      } catch (_) { }
+    const intv = window.setInterval(() => {
+      void refreshTasks();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
-      stop = true;
+      taskPageMountedRef.current = false;
       window.clearInterval(intv);
     };
   }, []);
@@ -1672,13 +1709,9 @@ export default function AdminAccountantTaskManagement() {
             return [...deduped, res.data.task];
           });
         }
-
-        // Then reconcile with server list (still keep newest-first ordering in UI)
+        // Then reconcile with the server list without blocking the created task from appearing.
         try {
-          const list = await api.get("task_list.php");
-          if (Array.isArray(list.data?.tasks)) {
-            setTasks(list.data.tasks);
-          }
+          await refreshTasks({ force: true });
         } catch (_) { }
 
         showSuccessToast("Task created successfully.");
@@ -2055,8 +2088,7 @@ export default function AdminAccountantTaskManagement() {
         })
       );
 
-      const listRes = await api.get("task_list.php");
-      if (Array.isArray(listRes.data?.tasks)) setTasks(listRes.data.tasks);
+      await refreshTasks({ force: true });
       setSuccess(ids.length === 1 ? "Task archived." : `${ids.length} tasks archived.`);
       setTimeout(() => setSuccess(""), 1200);
     } catch (err) {
@@ -2278,8 +2310,7 @@ export default function AdminAccountantTaskManagement() {
       const response = await api.post("task_update_status.php", payload);
 
       if (response?.data?.success) {
-        const listRes = await api.get("task_list.php");
-        if (Array.isArray(listRes.data?.tasks)) setTasks(listRes.data.tasks);
+        await refreshTasks({ force: true });
         showSuccessToast("Task updated.");
         closeTaskAssigneeEdit();
       } else {
@@ -2341,8 +2372,7 @@ export default function AdminAccountantTaskManagement() {
         description: nextLines.join("\n"),
       });
       if (res?.data?.success) {
-        const listRes = await api.get("task_list.php");
-        if (Array.isArray(listRes.data?.tasks)) setTasks(listRes.data.tasks);
+        await refreshTasks({ force: true });
         setSuccess("Updated.");
         setTimeout(() => setSuccess(""), 900);
         closeStepEdit();
@@ -2725,8 +2755,7 @@ export default function AdminAccountantTaskManagement() {
                   description: nextDescription,
                 });
                 if (res?.data?.success) {
-                  const listRes = await api.get("task_list.php");
-                  if (Array.isArray(listRes.data?.tasks)) setTasks(listRes.data.tasks);
+                  await refreshTasks({ force: true });
                   setSuccess("Updated.");
                   setTimeout(() => setSuccess(""), 900);
                 } else {
@@ -3082,8 +3111,7 @@ export default function AdminAccountantTaskManagement() {
                                   description: updatedDesc,
                                 });
                                 if (res?.data?.success) {
-                                  const listRes = await api.get("task_list.php");
-                                  if (Array.isArray(listRes.data?.tasks)) setTasks(listRes.data.tasks);
+                                  await refreshTasks({ force: true });
                                   setSuccess("Step added.");
                                   setTimeout(() => setSuccess(""), 1200);
                                 } else {

@@ -136,6 +136,118 @@ function validateReceiptFile(file) {
   return "";
 }
 
+function getTodayDateInputValue() {
+  const now = new Date();
+  const timezoneOffsetMs = now.getTimezoneOffset() * 60 * 1000;
+  return new Date(now.getTime() - timezoneOffsetMs).toISOString().slice(0, 10);
+}
+
+function isValidPaymentDateValue(value) {
+  const raw = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return false;
+  }
+
+  const parsed = new Date(`${raw}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+
+  const normalized = [
+    parsed.getFullYear(),
+    String(parsed.getMonth() + 1).padStart(2, "0"),
+    String(parsed.getDate()).padStart(2, "0"),
+  ].join("-");
+
+  return normalized === raw && raw <= getTodayDateInputValue();
+}
+
+function normalizePaymentMethodText(method) {
+  return String(`${method?.name || ""} ${method?.description || ""}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+function getPaymentMethodCategory(method) {
+  const normalized = normalizePaymentMethodText(method);
+
+  if (normalized.includes("gcash")) {
+    return "gcash";
+  }
+  if (normalized.includes("epay") || normalized.includes("landbank")) {
+    return "epay_landbank";
+  }
+  if (normalized.includes("cash")) {
+    return "cash";
+  }
+  if (normalized.includes("bank") || normalized.includes("transfer")) {
+    return "bank";
+  }
+
+  return "other";
+}
+
+function isReceiptRequiredForMethod(method) {
+  return getPaymentMethodCategory(method) !== "cash";
+}
+
+function normalizeReferenceNumber(value) {
+  return String(value || "").trim().replace(/\s+/g, "").toUpperCase();
+}
+
+function getReferenceNumberError(referenceNumber, method) {
+  const category = getPaymentMethodCategory(method);
+
+  if (category === "cash") {
+    return "";
+  }
+
+  if (!referenceNumber) {
+    return "Reference number is required for the selected payment method.";
+  }
+
+  if (category === "gcash") {
+    return /^\d{13}$/.test(referenceNumber)
+      ? ""
+      : "GCash reference number must be exactly 13 digits.";
+  }
+
+  if (category === "bank") {
+    return /^(?=.{6,30}$)(?=.*\d)[A-Z0-9][A-Z0-9-]*[A-Z0-9]$/.test(referenceNumber)
+      ? ""
+      : "Online bank transfer reference number must be 6 to 30 letters/numbers, may include hyphens, and include at least one digit.";
+  }
+
+  if (category === "epay_landbank") {
+    return /^(?=.{8,30}$)(?=.*\d)[A-Z0-9][A-Z0-9-]*[A-Z0-9]$/.test(referenceNumber)
+      ? ""
+      : "ePay / LandBank reference number must be 8 to 30 letters/numbers, may include hyphens, and include at least one digit.";
+  }
+
+  return /^(?=.{6,100}$)(?=.*[A-Z0-9])[A-Z0-9._-]+$/.test(referenceNumber)
+    ? ""
+    : "Reference number must be 6 to 100 letters/numbers and may include hyphens, underscores, or periods.";
+}
+
+function getReferencePlaceholder(method) {
+  const category = getPaymentMethodCategory(method);
+
+  if (category === "gcash") {
+    return "13-digit GCash reference no.";
+  }
+  if (category === "bank") {
+    return "Bank transaction reference";
+  }
+  if (category === "epay_landbank") {
+    return "ePay / LandBank transaction no.";
+  }
+  if (category === "cash") {
+    return "Optional for Cash";
+  }
+
+  return "Transaction reference number";
+}
+
 function formatFileSize(bytes) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value <= 0) {
@@ -310,6 +422,8 @@ export default function PaymentPage() {
   const [selectedMethodId, setSelectedMethodId] = useState("");
   const [receiptFile, setReceiptFile] = useState(null);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState("");
+  const [referenceNumber, setReferenceNumber] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => getTodayDateInputValue());
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fileError, setFileError] = useErrorToastState("");
@@ -407,11 +521,27 @@ export default function PaymentPage() {
   const existingReceiptPreviewUrl = existingReceiptPath
     ? resolveBackendAssetUrl(existingReceiptPath)
     : "";
+  const existingReferenceNumber =
+    selectedAppointment?.payment_reference_number || existingPayment?.reference_number || "";
   const currentPreviewUrl = receiptPreviewUrl || existingReceiptPreviewUrl;
   const isPaymentProcessing = hasExistingPayment && existingPaymentStatusKey === "processing";
   const isPaymentPaid = hasExistingPayment && existingPaymentStatusKey === "paid";
+  const receiptRequired = selectedMethod ? isReceiptRequiredForMethod(selectedMethod) : true;
+  const isSelectedCashMethod = selectedMethod ? getPaymentMethodCategory(selectedMethod) === "cash" : false;
+  const normalizedReferenceNumber = normalizeReferenceNumber(referenceNumber);
+  const referenceValidationMessage = selectedMethod
+    ? getReferenceNumberError(normalizedReferenceNumber, selectedMethod)
+    : "";
+  const todayInputDate = getTodayDateInputValue();
   const canChooseReceipt =
     Boolean(selectedMethodId && selectedAppointmentId) && !isSubmitting && !isPaymentProcessing && !isPaymentPaid;
+  const canSubmitPayment =
+    Boolean(selectedMethod && selectedAppointmentId) &&
+    !isSubmitting &&
+    !isPaymentProcessing &&
+    !isPaymentPaid &&
+    Boolean(paymentDate) &&
+    (!receiptRequired || Boolean(receiptFile));
   const selectedAppointmentLabel = getAppointmentLabel(selectedAppointment);
   const paymentMethodSummaryLabel =
     selectedMethod?.name || existingPaymentMethodName || "Choose a payment method";
@@ -596,6 +726,8 @@ export default function PaymentPage() {
 
   useEffect(() => {
     resetReceiptDraft();
+    setReferenceNumber("");
+    setPaymentDate(getTodayDateInputValue());
     setSuccessMessage("");
     setError("");
   }, [selectedAppointmentKey]);
@@ -616,6 +748,7 @@ export default function PaymentPage() {
   const handleMethodSelection = (methodId) => {
     const normalizedMethodId = String(methodId || "").trim();
     resetReceiptDraft();
+    setReferenceNumber("");
     setSuccessMessage("");
     setError("");
     setSelectedMethodId(normalizedMethodId);
@@ -668,8 +801,18 @@ export default function PaymentPage() {
       return;
     }
 
-    if (!receiptFile) {
-      setFileError("Please choose a JPG or PNG receipt image to upload.");
+    if (!isValidPaymentDateValue(paymentDate)) {
+      setFileError("Please enter a valid payment date that is not in the future.");
+      return;
+    }
+
+    if (referenceValidationMessage) {
+      setFileError(referenceValidationMessage);
+      return;
+    }
+
+    if (receiptRequired && !receiptFile) {
+      setFileError("Please upload a payment screenshot for the selected payment method.");
       return;
     }
 
@@ -692,11 +835,15 @@ export default function PaymentPage() {
       const formData = new FormData();
       formData.append("appointment_id", String(selectedAppointmentId));
       formData.append("payment_type_id", String(selectedMethodId));
-      formData.append("receipt", receiptFile);
+      formData.append("reference_number", normalizedReferenceNumber);
+      formData.append("payment_date", paymentDate);
+      if (receiptFile) {
+        formData.append("receipt", receiptFile);
+      }
 
       const response = await submitPaymentReceipt(formData);
-      const nextPayment = response?.data?.payment || null;
-      const nextMessage = response?.data?.message || "Payment receipt uploaded successfully.";
+      const nextPayment = response?.data?.payment || {};
+      const nextMessage = response?.data?.message || "Payment submitted successfully.";
       const resolvedStatusName = normalizePaymentStatus(nextPayment?.status_name);
 
       setAppointments((currentAppointments) =>
@@ -712,6 +859,7 @@ export default function PaymentPage() {
             payment_type_id: nextPayment?.payment_type_id ?? null,
             payment_method_name: nextPayment?.payment_method_name || "",
             screenshot: nextPayment?.screenshot || "",
+            reference_number: nextPayment?.reference_number || "",
             status_id: nextPayment?.status_id ?? null,
             status_name: resolvedStatusName,
             date: nextPayment?.date || "",
@@ -728,17 +876,20 @@ export default function PaymentPage() {
             payment_method_name: paymentRecord.payment_method_name,
             payment_date: paymentRecord.date,
             payment_screenshot: paymentRecord.screenshot,
+            payment_reference_number: paymentRecord.reference_number,
             payment: paymentRecord,
           };
         })
       );
 
       resetReceiptDraft();
+      setReferenceNumber("");
+      setPaymentDate(getTodayDateInputValue());
       setSuccessMessage(nextMessage);
       showSuccessToast({
-        title: "Receipt uploaded",
+        title: "Payment submitted",
         description: nextPayment?.payment_method_name
-          ? `${nextPayment.payment_method_name} receipt uploaded successfully.`
+          ? `${nextPayment.payment_method_name} payment submitted successfully.`
           : nextMessage,
       });
     } catch (requestError) {
@@ -929,6 +1080,17 @@ export default function PaymentPage() {
                     </div>
                   </div>
 
+                  {existingReferenceNumber ? (
+                    <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+                        Reference no.
+                      </div>
+                      <div className="mt-1 break-all text-sm font-medium text-slate-900">
+                        {existingReferenceNumber}
+                      </div>
+                    </div>
+                  ) : null}
+
                   {selectedPaymentDueDate ? (
                     <div className="rounded-2xl bg-slate-50 px-4 py-3">
                       <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
@@ -966,9 +1128,59 @@ export default function PaymentPage() {
                       : isPaymentProcessing
                         ? "Your latest receipt is already under review. Wait for the admin decision before uploading again."
                         : selectedMethod
-                          ? `Upload a JPG or PNG screenshot for ${selectedMethod.name}.`
-                          : "Select a payment method first, then upload a JPG or PNG screenshot of your receipt."}
+                          ? receiptRequired
+                            ? `Upload a JPG or PNG screenshot for ${selectedMethod.name}.`
+                            : `Submit the payment date for ${selectedMethod.name}. Screenshot and reference number are optional.`
+                          : "Select a payment method first, then upload a JPG or PNG screenshot of your payment."}
                   </p>
+                </div>
+
+                {fileError || error ? (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">
+                    {fileError || error}
+                  </div>
+                ) : null}
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+                      Reference Number{isSelectedCashMethod ? "" : " *"}
+                    </span>
+                    <input
+                      type="text"
+                      value={referenceNumber}
+                      maxLength={100}
+                      disabled={!selectedMethod || isSubmitting || isPaymentProcessing || isPaymentPaid}
+                      onChange={(event) => {
+                        setReferenceNumber(event.target.value.toUpperCase());
+                        setFileError("");
+                      }}
+                      placeholder={selectedMethod ? getReferencePlaceholder(selectedMethod) : "Select method first"}
+                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                    {selectedMethod && normalizedReferenceNumber && referenceValidationMessage ? (
+                      <span className="block text-xs leading-5 text-rose-600">
+                        {referenceValidationMessage}
+                      </span>
+                    ) : null}
+                  </label>
+
+                  <label className="space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+                      Payment Date *
+                    </span>
+                    <input
+                      type="date"
+                      value={paymentDate}
+                      max={todayInputDate}
+                      disabled={!selectedMethod || isSubmitting || isPaymentProcessing || isPaymentPaid}
+                      onChange={(event) => {
+                        setPaymentDate(event.target.value);
+                        setFileError("");
+                      }}
+                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </label>
                 </div>
 
                 <div
@@ -999,14 +1211,18 @@ export default function PaymentPage() {
                             ? receiptFile.name
                             : existingReceiptPreviewUrl
                               ? "Latest uploaded receipt"
-                              : "Add a receipt screenshot"}
+                              : receiptRequired
+                                ? "Add a payment screenshot"
+                                : "Add an optional payment screenshot"}
                         </div>
                         <div className="mt-1 text-sm leading-6 text-slate-500">
                           {receiptFile
                             ? `${selectedMethod?.name || "Selected payment method"} receipt is ready to upload.`
                             : existingReceiptPreviewUrl
                               ? "The latest uploaded receipt for this appointment is shown in the preview panel."
-                              : "Accepted formats: JPG or PNG. Maximum file size: 5MB."}
+                              : receiptRequired
+                                ? "Accepted formats: JPG or PNG. Maximum file size: 5MB."
+                                : "Cash payments may be submitted without an image. Accepted image formats: JPG or PNG."}
                         </div>
                         {receiptFile ? (
                           <div className="mt-1 text-xs font-medium text-slate-500">
@@ -1042,10 +1258,10 @@ export default function PaymentPage() {
                       <Button
                         size="sm"
                         onClick={handleUploadReceipt}
-                        disabled={!receiptFile || !selectedMethod || isSubmitting || isPaymentProcessing || isPaymentPaid}
+                        disabled={!canSubmitPayment}
                         className="rounded-full px-4"
                       >
-                        {isSubmitting ? "Uploading..." : "Upload receipt"}
+                        {isSubmitting ? "Submitting..." : "Submit payment"}
                       </Button>
                     </div>
                   </div>

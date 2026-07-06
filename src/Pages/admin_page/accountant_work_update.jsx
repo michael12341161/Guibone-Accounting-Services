@@ -1552,7 +1552,7 @@ export default function AdminWorkUpdate() {
                           <div className="space-y-2">
                             <div className="text-xs text-slate-500">
                               {canCheckTaskSteps
-                                ? "Submitted steps stay pending here until admin or secretary approves them."
+                                ? "Checking a step sends it to pending review for admin or secretary approval."
                                 : "Step completion is disabled for your role. You can review the task details here."}
                             </div>
                             {steps.map((step, i) => {
@@ -1607,12 +1607,12 @@ export default function AdminWorkUpdate() {
                                     ) : (
                                       <input
                                         type="checkbox"
-                                        checked={done}
+                                        checked={done || pendingReview}
                                         disabled={!canComplete}
                                         onChange={(e) => {
                                           if (e.target.checked) updateStep(liveTask, i, "done");
                                         }}
-                                        className={`h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500/30 ${done ? "opacity-60" : "opacity-100"}`}
+                                        className={`h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500/30 ${done || pendingReview ? "opacity-60" : "opacity-100"}`}
                                         aria-label={`Step ${stepNumber}`}
                                         title={
                                           !canCheckTaskSteps
@@ -1653,9 +1653,8 @@ export default function AdminWorkUpdate() {
                                     </div>
                                     <div
                                       className={`mt-0.5 text-sm leading-5 ${
-                                        done ? "line-through text-slate-400" : pendingReview ? "text-amber-950" : "text-slate-800"
+                                        done ? "text-slate-500" : pendingReview ? "text-amber-950" : "text-slate-800"
                                       }`}
-                                      style={done ? { textDecorationThickness: "2px" } : undefined}
                                     >
                                       {step.text}
                                     </div>

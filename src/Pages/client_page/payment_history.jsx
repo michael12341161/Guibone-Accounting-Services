@@ -157,6 +157,8 @@ function buildPaymentHistoryRow(appointment) {
     paymentDate: appointment?.payment_date || payment?.date || "",
     paymentMethod:
       String(appointment?.payment_method_name || payment?.payment_method_name || "").trim() || "-",
+    referenceNumber:
+      String(appointment?.payment_reference_number || payment?.reference_number || "").trim(),
     paymentStatus,
     screenshotUrl,
   };
@@ -268,6 +270,7 @@ export default function PaymentHistoryPage() {
         String(row.appointmentLabel || "").toLowerCase().includes(query) ||
         String(row.service || "").toLowerCase().includes(query) ||
         String(row.paymentMethod || "").toLowerCase().includes(query) ||
+        String(row.referenceNumber || "").toLowerCase().includes(query) ||
         String(row.paymentStatus || "").toLowerCase().includes(query) ||
         String(row.paymentDate || "").toLowerCase().includes(query)
       );
@@ -292,7 +295,7 @@ export default function PaymentHistoryPage() {
     {
       key: "appointmentLabel",
       header: "Appointment",
-      width: "38%",
+      width: "30%",
       render: (_, row) => (
         <div className="min-w-0">
           <div className="font-medium text-slate-900">{row.appointmentLabel}</div>
@@ -300,11 +303,22 @@ export default function PaymentHistoryPage() {
         </div>
       ),
     },
-    { key: "paymentMethod", header: "Method", width: "16%" },
+    { key: "paymentMethod", header: "Method", width: "14%" },
+    {
+      key: "referenceNumber",
+      header: "Reference",
+      width: "18%",
+      render: (value) =>
+        value ? (
+          <span className="break-all text-xs font-medium text-slate-700">{value}</span>
+        ) : (
+          <span className="text-xs text-slate-400">Optional</span>
+        ),
+    },
     {
       key: "paymentStatus",
       header: "Status",
-      width: "14%",
+      width: "12%",
       render: (value) => (
         <span
           className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${getPaymentStatusClasses(value)}`}
@@ -316,13 +330,13 @@ export default function PaymentHistoryPage() {
     {
       key: "paymentDate",
       header: "Paid On",
-      width: "16%",
+      width: "12%",
       render: (value) => formatPaymentDate(value),
     },
     {
       key: "receipt",
       header: "Receipt",
-      width: "16%",
+      width: "14%",
       render: (_, row) =>
         row.screenshotUrl ? (
           <Button
@@ -462,6 +476,23 @@ export default function PaymentHistoryPage() {
         }
       >
         <div className="space-y-3">
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm sm:grid-cols-2">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                Method
+              </div>
+              <div className="mt-1 font-medium text-slate-900">{activeRow?.paymentMethod || "-"}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                Reference Number
+              </div>
+              <div className="mt-1 break-all font-medium text-slate-900">
+                {activeRow?.referenceNumber || "Optional"}
+              </div>
+            </div>
+          </div>
+
           {activeRow?.screenshotUrl ? (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
               <img

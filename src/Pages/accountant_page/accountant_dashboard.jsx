@@ -12,6 +12,12 @@ import PieChart from "../../components/charts/PieChart";
 import Barchart from "../../components/charts/Barchart";
 import { hasModuleAccess } from "../../utils/module_permissions";
 
+const fetchDashboardTasks = () =>
+  api.get("task_list.php", {
+    monitoringChangeResources: ["tasks"],
+    params: { view: "dashboard" },
+  });
+
 const STATUS_COLORS = {
   Completed: "#10b981",
   Incomplete: "#f97316",
@@ -82,7 +88,7 @@ export default function AccountantDashboard({ user, onLogout }) {
     let stop = false;
     (async () => {
       try {
-        const res = await api.get("task_list.php");
+        const res = await fetchDashboardTasks();
         if (!stop) {
           const list = Array.isArray(res.data?.tasks) ? res.data.tasks : [];
           const mine = userId ? list.filter(isVisibleToCurrentAccountant) : list;
@@ -97,7 +103,7 @@ export default function AccountantDashboard({ user, onLogout }) {
 
     const intv = window.setInterval(async () => {
       try {
-        const res = await api.get("task_list.php");
+        const res = await fetchDashboardTasks();
         const list = Array.isArray(res.data?.tasks) ? res.data.tasks : [];
         const mine = userId ? list.filter(isVisibleToCurrentAccountant) : list;
         setTasks(mine);

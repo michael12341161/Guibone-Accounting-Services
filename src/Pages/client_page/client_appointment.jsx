@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
 import { Button } from "../../components/UI/buttons";
@@ -74,6 +74,12 @@ function isConsultationService(value) {
     .trim()
     .toLowerCase()
     .startsWith("consult");
+}
+
+function getAppointmentNotesDefault(service, consultationService = "") {
+  return String(
+    isConsultationService(service) ? consultationService : service
+  ).trim();
 }
 
 function isProcessingService(value) {
@@ -513,6 +519,8 @@ export default function ClientAppointment() {
     time: "",
     reason: "",
   });
+  const notesAutoDefaultRef = useRef("");
+  const notesCustomizedRef = useRef(false);
 
   const user = useMemo(() => {
     try {
@@ -564,6 +572,30 @@ export default function ClientAppointment() {
   );
   const canGoToPreviousAppointmentPage = appointmentPage > 1;
   const canGoToNextAppointmentPage = appointmentPage < appointmentTotalPages;
+
+  const applyNotesDefaultToForm = useCallback((current, updates = {}) => {
+    const next = { ...current, ...updates };
+    const nextDefault = getAppointmentNotesDefault(
+      next.service,
+      next.consultation_service
+    );
+    const currentNotes = String(current.notes || "");
+    const previousDefault = notesAutoDefaultRef.current;
+    const shouldUseDefault =
+      !notesCustomizedRef.current || currentNotes === previousDefault;
+
+    notesAutoDefaultRef.current = nextDefault;
+
+    if (!shouldUseDefault) {
+      return next;
+    }
+
+    notesCustomizedRef.current = false;
+    return {
+      ...next,
+      notes: nextDefault,
+    };
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -660,22 +692,21 @@ export default function ClientAppointment() {
 
     setServiceAccess(normalizedAccess);
     setServices(resolvedServices);
-    setForm((current) => ({
-      ...current,
-      service: nextAvailableServiceOptions.includes(current.service)
+    setForm((current) => {
+      const nextService = nextAvailableServiceOptions.includes(current.service)
         ? current.service
-        : nextAvailableServiceOptions[0] || "",
-      consultation_service: consultationServices.includes(current.consultation_service)
-        ? current.consultation_service
-        : consultationServices[0] || "",
-      processing_documents: isProcessingService(
-        nextAvailableServiceOptions.includes(current.service)
-          ? current.service
-          : nextAvailableServiceOptions[0] || ""
-      )
-        ? normalizeProcessingDocumentSelection(current.processing_documents)
-        : [],
-    }));
+        : nextAvailableServiceOptions[0] || "";
+
+      return applyNotesDefaultToForm(current, {
+        service: nextService,
+        consultation_service: consultationServices.includes(current.consultation_service)
+          ? current.consultation_service
+          : consultationServices[0] || "",
+        processing_documents: isProcessingService(nextService)
+          ? normalizeProcessingDocumentSelection(current.processing_documents)
+          : [],
+      });
+    });
   };
 
   const consultationServiceOptions = useMemo(
@@ -709,23 +740,22 @@ export default function ClientAppointment() {
   ]);
 
   useEffect(() => {
-    setForm((current) => ({
-      ...current,
-      service: availableServiceOptions.includes(current.service)
+    setForm((current) => {
+      const nextService = availableServiceOptions.includes(current.service)
         ? current.service
-        : availableServiceOptions[0] || "",
-      consultation_service: consultationServiceOptions.includes(current.consultation_service)
-        ? current.consultation_service
-        : consultationServiceOptions[0] || "",
-      processing_documents: isProcessingService(
-        availableServiceOptions.includes(current.service)
-          ? current.service
-          : availableServiceOptions[0] || ""
-      )
-        ? normalizeProcessingDocumentSelection(current.processing_documents)
-        : [],
-    }));
-  }, [availableServiceOptions, consultationServiceOptions]);
+        : availableServiceOptions[0] || "";
+
+      return applyNotesDefaultToForm(current, {
+        service: nextService,
+        consultation_service: consultationServiceOptions.includes(current.consultation_service)
+          ? current.consultation_service
+          : consultationServiceOptions[0] || "",
+        processing_documents: isProcessingService(nextService)
+          ? normalizeProcessingDocumentSelection(current.processing_documents)
+          : [],
+      });
+    });
+  }, [availableServiceOptions, applyNotesDefaultToForm, consultationServiceOptions]);
 
   const loadServices = async ({ silent } = { silent: false }) => {
     try {
@@ -825,14 +855,26 @@ export default function ClientAppointment() {
 
   const onChange = (e) => {
     const { name, value } = e.target;
-    setForm((current) => ({
-      ...current,
-      [name]: value,
-      processing_documents:
-        name === "service" && !isProcessingService(value)
-          ? []
-          : current.processing_documents,
-    }));
+
+    if (name === "notes") {
+      notesCustomizedRef.current =
+        String(value || "") !== notesAutoDefaultRef.current;
+      setForm((current) => ({
+        ...current,
+        notes: value,
+      }));
+      return;
+    }
+
+    setForm((current) =>
+      applyNotesDefaultToForm(current, {
+        [name]: value,
+        processing_documents:
+          name === "service" && !isProcessingService(value)
+            ? []
+            : current.processing_documents,
+      })
+    );
   };
 
   const onToggleProcessingDocument = (value) => {
@@ -957,6 +999,7 @@ export default function ClientAppointment() {
           ? ["Processing"]
           : []
     );
+    setForm((current) => applyNotesDefaultToForm(current));
     setIsCreateOpen(true);
   };
 
@@ -1399,11 +1442,10 @@ export default function ClientAppointment() {
             duration: 3600,
           });
         }
-        setForm((f) => ({
-          ...f,
+        notesCustomizedRef.current = false;
+        setForm((f) => applyNotesDefaultToForm(f, {
           date: "",
           time: "",
-          notes: "",
           processing_documents: [],
         }));
         setSelectedFiles([]);

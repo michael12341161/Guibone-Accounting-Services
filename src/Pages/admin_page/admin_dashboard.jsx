@@ -8,6 +8,11 @@ import DashboardHero from "../../components/layout/dashboard_hero";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import PieChart from "../../components/charts/PieChart";
 import Barchart from "../../components/charts/Barchart";
+const fetchDashboardTasks = () =>
+  api.get("task_list.php", {
+    monitoringChangeResources: ["tasks"],
+    params: { view: "dashboard" },
+  });
 
 const ROLE_COLORS = {
   Admin: "#6366f1",
@@ -64,7 +69,7 @@ export default function AdminDashboard({ user, onLogout }) {
       const [clientsRes, usersRes, tasksRes, apptRes] = await Promise.all([
         api.get("client_list.php").catch(() => null),
         api.get("user_list.php").catch(() => null),
-        api.get("task_list.php").catch(() => null),
+        fetchDashboardTasks().catch(() => null),
         api.get("appointment_list.php").catch(() => null),
       ]);
 

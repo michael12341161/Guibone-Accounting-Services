@@ -13,6 +13,12 @@ import Barchart from "../../components/charts/Barchart";
 import { hasModuleAccess } from "../../utils/module_permissions";
 import { useErrorToastState } from "../../utils/feedback";
 
+const fetchDashboardTasks = () =>
+  api.get("task_list.php", {
+    monitoringChangeResources: ["tasks"],
+    params: { view: "dashboard" },
+  });
+
 const TASK_WINDOW_COLORS = {
   Today: "#6366f1",
   "This Week": "#0ea5e9",
@@ -122,7 +128,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
       try {
         const [c, t] = await Promise.all([
           api.get("client_list.php"),
-          api.get("task_list.php"),
+          fetchDashboardTasks(),
         ]);
         if (!stop) {
           if (Array.isArray(c.data?.clients)) setClients(c.data.clients);
@@ -132,7 +138,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
     })();
     const intv = window.setInterval(async () => {
       try {
-        const t = await api.get("task_list.php");
+        const t = await fetchDashboardTasks();
         if (!stop && Array.isArray(t.data?.tasks)) setTasks(t.data.tasks);
       } catch (_) {}
     }, AUTO_REFRESH_INTERVAL_MS);
@@ -179,7 +185,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
       const res = await api.post("task_create.php", payload);
       if (res?.data?.success) {
         try {
-          const list = await api.get("task_list.php");
+          const list = await fetchDashboardTasks();
           if (Array.isArray(list.data?.tasks)) setTasks(list.data.tasks);
           else if (res.data?.task) setTasks((prev) => [res.data.task, ...prev]);
         } catch (_) {

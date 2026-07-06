@@ -16,6 +16,20 @@ const RATE_LIMIT_FALLBACK_RETRY_MS = 60 * 1000;
 const RATE_LIMIT_MAX_RETRY_MS = 5 * 60 * 1000;
 const RATE_LIMIT_MAX_RETRY_ATTEMPTS = 3;
 const IDEMPOTENT_METHODS = new Set(["get", "head", "options"]);
+const CHANGE_PROBE_ENDPOINT = "system_changes.php";
+const CHANGE_PROBE_CACHE_TTL_MS = 1200;
+const CHANGE_AWARE_CACHE_MAX_ENTRIES = 80;
+const CHANGE_AWARE_ENDPOINT_RESOURCES = Object.freeze({
+  "announcement_list.php": ["announcements"],
+  "appointment_list.php": ["appointments", "payments"],
+  "client_business.php": ["clients"],
+  "client_documents.php": ["documents"],
+  "client_list.php": ["clients"],
+  "notification_list.php": ["notifications"],
+  "scheduling_list.php": ["scheduling"],
+  "task_list.php": ["tasks"],
+  "user_list.php": ["users"],
+});
 export const MONITORING_AUTH_INVALID_EVENT = "monitoring:auth-invalid";
 export const MONITORING_AUTH_USER_SYNC_EVENT = "monitoring:auth-user-sync";
 export const MONITORING_SYSTEM_CONFIG_UPDATED_EVENT = "monitoring:system-config-updated";
@@ -27,6 +41,13 @@ export const MONITORING_RATE_LIMITED_MESSAGE = "Too many requests. Please wait a
 let lastUserInteractionAt = 0;
 let rateLimitCooldownUntil = 0;
 const pendingRateLimitRetries = new Map();
+const changeProbeApi = axios.create({
+  baseURL,
+  withCredentials: true,
+});
+const changeProbePromises = new Map();
+const changeProbeResultCache = new Map();
+const changeAwareResponseCache = new Map();
 
 function dispatchAuthInvalidEvent() {
   if (typeof window === "undefined") {
@@ -323,8 +344,220 @@ function shouldWaitForRateLimitCooldown(config = {}) {
   return IDEMPOTENT_METHODS.has(method);
 }
 
-function prepareMonitoringRequest(config) {
-  const nextConfig = attachMonitoringActivity(config);
+function normalizeApiEndpointPath(url) {
+  const rawUrl = String(url || "").trim();
+  if (!rawUrl) {
+    return "";
+  }
+
+  let pathname = rawUrl.split("?")[0];
+  try {
+    pathname = new URL(rawUrl, baseURL).pathname;
+  } catch (_) {}
+
+  const marker = "/backend/api/";
+  const markerIndex = pathname.toLowerCase().lastIndexOf(marker);
+  if (markerIndex >= 0) {
+    pathname = pathname.slice(markerIndex + marker.length);
+  }
+
+  return pathname.replace(/^\/+/, "").toLowerCase();
+}
+
+function normalizeChangeResources(resources) {
+  const source = Array.isArray(resources) ? resources : String(resources || "").split(/[\s,]+/);
+  const normalized = [];
+  source.forEach((resource) => {
+    const value = String(resource || "").trim().toLowerCase();
+    if (value && !normalized.includes(value)) {
+      normalized.push(value);
+    }
+  });
+  return normalized;
+}
+
+function getChangeResourcesForRequest(config = {}) {
+  if (config.monitoringChangeAware === false || config.__monitoringChangeProbe === true) {
+    return [];
+  }
+
+  const method = String(config.method || "get").toLowerCase();
+  if (method !== "get") {
+    return [];
+  }
+
+  const explicitResources = normalizeChangeResources(config.monitoringChangeResources);
+  if (explicitResources.length > 0) {
+    return explicitResources;
+  }
+
+  const endpoint = normalizeApiEndpointPath(config.url);
+  if (!endpoint || endpoint === CHANGE_PROBE_ENDPOINT) {
+    return [];
+  }
+
+  if (endpoint === "user_list.php" && String(config.params?.scope || "").trim() !== "") {
+    return [];
+  }
+
+  return CHANGE_AWARE_ENDPOINT_RESOURCES[endpoint] || [];
+}
+
+function getChangeAwareRequestKey(config = {}) {
+  const method = String(config.method || "get").toLowerCase();
+  const endpoint = normalizeApiEndpointPath(config.url);
+  return `${method}:${endpoint}:${stableStringify(config.params || {})}`;
+}
+
+function trimChangeAwareCache() {
+  while (changeAwareResponseCache.size > CHANGE_AWARE_CACHE_MAX_ENTRIES) {
+    const oldestKey = changeAwareResponseCache.keys().next().value;
+    if (!oldestKey) {
+      break;
+    }
+    changeAwareResponseCache.delete(oldestKey);
+  }
+}
+
+function buildChangeProbeParams(config = {}, resources = []) {
+  const params = {
+    resources: resources.join(","),
+  };
+  const requestParams = config.params && typeof config.params === "object" ? config.params : {};
+  ["client_id", "user_id"].forEach((key) => {
+    const value = String(requestParams[key] ?? "").trim();
+    if (value) {
+      params[key] = value;
+    }
+  });
+  return params;
+}
+
+function makeChangeProbeKey(config = {}, resources = []) {
+  return stableStringify(buildChangeProbeParams(config, resources));
+}
+
+function extractChangeToken(payload, resources = []) {
+  const directToken = String(payload?.token || "").trim();
+  if (directToken) {
+    return directToken;
+  }
+
+  const resourceTokens = resources
+    .map((resource) => String(payload?.resources?.[resource]?.token || "").trim())
+    .filter(Boolean);
+  return resourceTokens.length > 0 ? resourceTokens.join("|") : "";
+}
+
+async function fetchChangeProbe(config = {}, resources = []) {
+  const probeParams = buildChangeProbeParams(config, resources);
+  const probeKey = makeChangeProbeKey(config, resources);
+  const cachedProbe = changeProbeResultCache.get(probeKey);
+  if (cachedProbe && cachedProbe.expiresAt > Date.now()) {
+    return cachedProbe.result;
+  }
+
+  if (changeProbePromises.has(probeKey)) {
+    return changeProbePromises.get(probeKey);
+  }
+
+  const probePromise = changeProbeApi
+    .get(CHANGE_PROBE_ENDPOINT, {
+      __monitoringChangeProbe: true,
+      headers: {
+        Accept: "application/json",
+        [SESSION_ACTIVITY_HEADER]: "passive",
+      },
+      monitoringActivity: "passive",
+      params: probeParams,
+      signal: config.signal,
+    })
+    .then((response) => {
+      const result = {
+        token: extractChangeToken(response?.data, resources),
+        payload: response?.data || null,
+      };
+      changeProbeResultCache.set(probeKey, {
+        result,
+        expiresAt: Date.now() + CHANGE_PROBE_CACHE_TTL_MS,
+      });
+      return result;
+    })
+    .catch(() => null)
+    .finally(() => {
+      changeProbePromises.delete(probeKey);
+    });
+
+  changeProbePromises.set(probeKey, probePromise);
+  return probePromise;
+}
+
+function makeCachedMonitoringResponse(config, cached) {
+  return {
+    data: cached.data,
+    status: cached.status || 200,
+    statusText: cached.statusText || "OK",
+    headers: {
+      ...(cached.headers || {}),
+      "x-monitoring-cache-hit": "1",
+    },
+    config,
+    request: null,
+  };
+}
+
+async function prepareChangeAwareRequest(config) {
+  const resources = getChangeResourcesForRequest(config);
+  if (resources.length === 0) {
+    return config;
+  }
+
+  const activityMode = getMonitoringActivityHeaderValue(config);
+  if (activityMode !== "passive") {
+    return config;
+  }
+
+  const cacheKey = getChangeAwareRequestKey(config);
+  const cachedResponse = changeAwareResponseCache.get(cacheKey);
+  if (!cachedResponse) {
+    return {
+      ...config,
+      __monitoringChangeResources: resources,
+      __monitoringChangeCacheKey: cacheKey,
+    };
+  }
+
+  const probe = await fetchChangeProbe(config, resources);
+  if (!probe?.token) {
+    return {
+      ...config,
+      __monitoringChangeResources: resources,
+      __monitoringChangeCacheKey: cacheKey,
+    };
+  }
+
+  if (cachedResponse.changeToken && cachedResponse.changeToken === probe.token) {
+    return {
+      ...config,
+      adapter: () => Promise.resolve(makeCachedMonitoringResponse(config, cachedResponse)),
+      __monitoringCacheHit: true,
+      __monitoringChangeResources: resources,
+      __monitoringChangeCacheKey: cacheKey,
+      __monitoringChangeToken: probe.token,
+    };
+  }
+
+  return {
+    ...config,
+    __monitoringChangeResources: resources,
+    __monitoringChangeCacheKey: cacheKey,
+    __monitoringChangeToken: probe.token,
+  };
+}
+
+async function prepareMonitoringRequest(config) {
+  const activityConfig = attachMonitoringActivity(config);
+  const nextConfig = await prepareChangeAwareRequest(activityConfig);
   if (!shouldWaitForRateLimitCooldown(nextConfig)) {
     return nextConfig;
   }
@@ -334,7 +567,8 @@ function prepareMonitoringRequest(config) {
     return nextConfig;
   }
 
-  return wait(cooldownDelayMs, nextConfig.signal).then(() => nextConfig);
+  await wait(cooldownDelayMs, nextConfig.signal);
+  return nextConfig;
 }
 
 function retryRateLimitedRequest(instance, error) {
@@ -428,9 +662,61 @@ export const apiSession = axios.create({
 api.interceptors.request.use(prepareMonitoringRequest);
 apiSession.interceptors.request.use(prepareMonitoringRequest);
 
+function rememberChangeAwareResponse(response) {
+  const config = response?.config || {};
+  const method = String(config.method || "get").toLowerCase();
+  if (method !== "get" || config.__monitoringCacheHit) {
+    return;
+  }
+
+  const cacheKey = config.__monitoringChangeCacheKey;
+  const resources = Array.isArray(config.__monitoringChangeResources) ? config.__monitoringChangeResources : [];
+  if (!cacheKey || resources.length === 0) {
+    return;
+  }
+
+  const initialToken = String(config.__monitoringChangeToken || "").trim();
+  changeAwareResponseCache.set(cacheKey, {
+    changeToken: initialToken,
+    data: response.data,
+    headers: response.headers || {},
+    savedAt: Date.now(),
+    status: response.status,
+    statusText: response.statusText,
+  });
+  trimChangeAwareCache();
+
+  if (!initialToken) {
+    fetchChangeProbe(config, resources).then((probe) => {
+      const token = String(probe?.token || "").trim();
+      const cachedResponse = changeAwareResponseCache.get(cacheKey);
+      if (!token || !cachedResponse || cachedResponse.data !== response.data) {
+        return;
+      }
+
+      changeAwareResponseCache.set(cacheKey, {
+        ...cachedResponse,
+        changeToken: token,
+      });
+    });
+  }
+}
+
+function clearChangeAwareCacheForMutation(response) {
+  const method = String(response?.config?.method || "get").toLowerCase();
+  if (IDEMPOTENT_METHODS.has(method)) {
+    return;
+  }
+
+  changeAwareResponseCache.clear();
+  changeProbeResultCache.clear();
+}
+
 api.interceptors.response.use(
   (response) => {
     syncUserFromResponse(response);
+    rememberChangeAwareResponse(response);
+    clearChangeAwareCacheForMutation(response);
     return response;
   },
   (error) => {
