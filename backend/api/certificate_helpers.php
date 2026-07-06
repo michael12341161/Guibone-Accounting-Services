@@ -14,10 +14,17 @@ if (!function_exists('monitoring_certificate_service_definitions')) {
     function monitoring_certificate_service_definitions(): array
     {
         return [
-            'tax_filing' => [
-                'key' => 'tax_filing',
-                'label' => 'Tax Filing',
-                'db_names' => ['Tax Filing'],
+            'tax_filing_non_vat' => [
+                'key' => 'tax_filing_non_vat',
+                'label' => 'Tax Filing - Non-VAT',
+                'db_names' => ['Tax Filing - Non-VAT', 'Tax Filing'],
+                'aliases' => ['tax_filing', 'Tax Filing', 'Tax Filing Non-VAT', 'Non-VAT'],
+            ],
+            'tax_filing_vat' => [
+                'key' => 'tax_filing_vat',
+                'label' => 'Tax Filing - VAT',
+                'db_names' => ['Tax Filing - VAT'],
+                'aliases' => ['Tax Filing VAT', 'VAT'],
             ],
             'bookkeeping' => [
                 'key' => 'bookkeeping',
@@ -297,20 +304,37 @@ if (!function_exists('monitoring_certificate_resolve_service_definition')) {
             return null;
         }
 
+        $prefixMatch = null;
         foreach (monitoring_certificate_service_definitions() as $definition) {
-            $candidates = array_merge([$definition['key'], $definition['label']], $definition['db_names']);
+            $candidates = array_merge(
+                [$definition['key'], $definition['label']],
+                $definition['db_names'],
+                $definition['aliases'] ?? []
+            );
+
             foreach ($candidates as $candidate) {
                 $candidateNormalized = monitoring_certificate_normalize_service_name((string)$candidate);
-                if (
-                    $normalized === $candidateNormalized
-                    || ($candidateNormalized !== '' && strpos($normalized, $candidateNormalized . ' ') === 0)
-                ) {
+                if ($candidateNormalized === '') {
+                    continue;
+                }
+
+                if ($normalized === $candidateNormalized) {
                     return $definition;
+                }
+
+                if (strpos($normalized, $candidateNormalized . ' ') === 0) {
+                    $candidateLength = strlen($candidateNormalized);
+                    if ($prefixMatch === null || $candidateLength > $prefixMatch['length']) {
+                        $prefixMatch = [
+                            'definition' => $definition,
+                            'length' => $candidateLength,
+                        ];
+                    }
                 }
             }
         }
 
-        return null;
+        return $prefixMatch['definition'] ?? null;
     }
 }
 
@@ -319,8 +343,9 @@ if (!function_exists('monitoring_certificate_fetch_service_row')) {
     {
         $service = monitoring_find_service_type($conn, $serviceValue, $serviceId, false);
         if ($service !== null) {
-            $definition = monitoring_certificate_resolve_service_definition((string)$service['name'])
-                ?: monitoring_certificate_resolve_service_definition($serviceValue);
+            $definition = monitoring_certificate_resolve_service_definition((string)($service['label'] ?? ''))
+                ?: monitoring_certificate_resolve_service_definition($serviceValue)
+                ?: monitoring_certificate_resolve_service_definition((string)$service['name']);
             if ($definition === null) {
                 return null;
             }
@@ -338,18 +363,27 @@ if (!function_exists('monitoring_certificate_fetch_service_row')) {
             return null;
         }
         $dbNames = $definition['db_names'];
-        $placeholders = implode(',', array_fill(0, count($dbNames), '?'));
+        $labelPlaceholders = implode(',', array_fill(0, count($dbNames), '?'));
+        $namePlaceholders = implode(',', array_fill(0, count($dbNames), '?'));
+        $orderPlaceholders = implode(',', array_fill(0, count($dbNames), '?'));
         $labelSql = monitoring_service_type_label_sql();
         $stmt = $conn->prepare(
             "SELECT Services_type_Id, Name, description, {$labelSql} AS service_label
              FROM services_type
-             WHERE LOWER(TRIM(Name)) IN ({$placeholders})
-             ORDER BY Services_type_Id ASC
+             WHERE LOWER(TRIM({$labelSql})) IN ({$labelPlaceholders})
+                OR LOWER(TRIM(Name)) IN ({$namePlaceholders})
+             ORDER BY
+                CASE WHEN LOWER(TRIM({$labelSql})) IN ({$orderPlaceholders}) THEN 0 ELSE 1 END,
+                Services_type_Id ASC
              LIMIT 1"
         );
 
-        foreach ($dbNames as $index => $dbName) {
-            $stmt->bindValue($index + 1, strtolower(trim($dbName)), PDO::PARAM_STR);
+        $bindIndex = 1;
+        for ($pass = 0; $pass < 3; $pass++) {
+            foreach ($dbNames as $dbName) {
+                $stmt->bindValue($bindIndex, strtolower(trim($dbName)), PDO::PARAM_STR);
+                $bindIndex++;
+            }
         }
 
         $stmt->execute();
@@ -764,12 +798,18 @@ if (!function_exists('monitoring_certificate_row_to_entry')) {
     function monitoring_certificate_row_to_entry(array $row): array
     {
         $serviceKey = trim((string)($row['service_key'] ?? ''));
-        if ($serviceKey === '' && !empty($row['service_name'])) {
-            $definition = monitoring_certificate_resolve_service_definition((string)$row['service_name']);
-            $serviceKey = $definition['key'] ?? 'tax_filing';
+        $definition = $serviceKey !== '' ? monitoring_certificate_resolve_service_definition($serviceKey) : null;
+        if (($serviceKey === '' || $serviceKey === 'tax_filing') && !empty($row['service_name'])) {
+            $serviceDefinition = monitoring_certificate_resolve_service_definition((string)$row['service_name']);
+            if ($serviceDefinition !== null) {
+                $definition = $serviceDefinition;
+            }
+        }
+        if ($definition !== null) {
+            $serviceKey = $definition['key'];
         }
         if ($serviceKey === '') {
-            $serviceKey = 'tax_filing';
+            $serviceKey = 'tax_filing_non_vat';
         }
 
         $editorUserId = isset($row['User_id']) && $row['User_id'] !== null ? (int)$row['User_id'] : null;
@@ -862,7 +902,7 @@ if (!function_exists('monitoring_certificate_build_state')) {
             ? $selectedTemplateIds[0]
             : $entries[0]['id'];
 
-        $selectedService = 'tax_filing';
+        $selectedService = 'tax_filing_non_vat';
         foreach ($entries as $entry) {
             if ($entry['id'] === $fallback) {
                 $selectedService = $entry['serviceKey'];
@@ -873,7 +913,7 @@ if (!function_exists('monitoring_certificate_build_state')) {
         return [
             'selectedService' => $selectedService,
             'selectedTemplateId' => $fallback,
-            'selectedTemplateIds' => array_slice($selectedTemplateIds, 0, 3),
+            'selectedTemplateIds' => array_slice($selectedTemplateIds, 0, count(monitoring_certificate_service_definitions())),
             'templates' => array_map(static function (array $entry): array {
                 return [
                     'id' => $entry['id'],
@@ -1069,15 +1109,17 @@ if (!function_exists('monitoring_certificate_set_selected_templates')) {
             }
             $normalizedTemplateIds[] = $value;
         }
-        $normalizedTemplateIds = array_slice($normalizedTemplateIds, 0, 3);
+        $maxSelectedTemplates = count(monitoring_certificate_service_definitions());
+        $normalizedTemplateIds = array_slice($normalizedTemplateIds, 0, $maxSelectedTemplates);
 
         $rowsById = [];
         if (!empty($normalizedTemplateIds)) {
             $placeholders = implode(',', array_fill(0, count($normalizedTemplateIds), '?'));
             $stmt = $conn->prepare(
-                "SELECT template_id, Services_type_Id, service_key
-                 FROM edit_certificate
-                 WHERE template_id IN ({$placeholders})"
+                "SELECT ec.template_id, ec.Services_type_Id, ec.service_key, " . monitoring_service_type_label_sql('st') . " AS service_name
+                 FROM edit_certificate ec
+                 LEFT JOIN services_type st ON st.Services_type_Id = ec.Services_type_Id
+                 WHERE ec.template_id IN ({$placeholders})"
             );
             foreach ($normalizedTemplateIds as $index => $templateId) {
                 $stmt->bindValue($index + 1, $templateId, PDO::PARAM_STR);
@@ -1096,6 +1138,16 @@ if (!function_exists('monitoring_certificate_set_selected_templates')) {
 
             $row = $rowsById[$templateId];
             $serviceKey = trim((string)($row['service_key'] ?? ''));
+            $definition = $serviceKey !== '' ? monitoring_certificate_resolve_service_definition($serviceKey) : null;
+            if (($serviceKey === '' || $serviceKey === 'tax_filing') && !empty($row['service_name'])) {
+                $serviceDefinition = monitoring_certificate_resolve_service_definition((string)$row['service_name']);
+                if ($serviceDefinition !== null) {
+                    $definition = $serviceDefinition;
+                }
+            }
+            if ($definition !== null) {
+                $serviceKey = $definition['key'];
+            }
             if ($serviceKey === '') {
                 continue;
             }
@@ -1538,6 +1590,99 @@ if (!function_exists('monitoring_certificate_smtp_settings')) {
     }
 }
 
+if (!function_exists('monitoring_certificate_attachment_base_name')) {
+    function monitoring_certificate_attachment_base_name(string $certificateId): string
+    {
+        $baseName = trim($certificateId) !== '' ? trim($certificateId) : 'certificate';
+        $baseName = (string)preg_replace('/[^A-Za-z0-9._-]+/', '-', $baseName);
+        $baseName = trim($baseName, '.-_');
+
+        return strtolower($baseName !== '' ? $baseName : 'certificate');
+    }
+}
+
+if (!function_exists('monitoring_certificate_node_binary')) {
+    function monitoring_certificate_node_binary(): string
+    {
+        $envNode = trim((string)getenv('NODE_BINARY'));
+        if ($envNode !== '') {
+            return $envNode;
+        }
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $windowsNode = 'C:\\Program Files\\nodejs\\node.exe';
+            if (file_exists($windowsNode)) {
+                return $windowsNode;
+            }
+        }
+
+        return 'node';
+    }
+}
+
+if (!function_exists('monitoring_certificate_render_png_attachment')) {
+    function monitoring_certificate_render_png_attachment(array $template): string
+    {
+        if (empty($template)) {
+            return '';
+        }
+
+        $scriptPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'scripts' . DIRECTORY_SEPARATOR . 'render-certificate-image.js';
+        if (!is_file($scriptPath)) {
+            return '';
+        }
+
+        $payload = json_encode(
+            [
+                'template' => monitoring_certificate_normalize_template_payload($template),
+                'scale' => 2,
+            ],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        );
+        if (!is_string($payload) || $payload === '') {
+            return '';
+        }
+
+        $command = escapeshellarg(monitoring_certificate_node_binary()) . ' ' . escapeshellarg($scriptPath);
+        $descriptorSpec = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+
+        $process = @proc_open($command, $descriptorSpec, $pipes, dirname(__DIR__, 2));
+        if (!is_resource($process)) {
+            return '';
+        }
+
+        $payloadLength = strlen($payload);
+        $payloadOffset = 0;
+        while ($payloadOffset < $payloadLength) {
+            $written = fwrite($pipes[0], substr($payload, $payloadOffset));
+            if ($written === false || $written === 0) {
+                break;
+            }
+            $payloadOffset += $written;
+        }
+        fclose($pipes[0]);
+
+        $pngData = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+
+        stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+
+        $exitCode = proc_close($process);
+        $pngSignature = "\x89PNG\r\n\x1a\n";
+
+        if ($exitCode !== 0 || !is_string($pngData) || substr($pngData, 0, 8) !== $pngSignature) {
+            return '';
+        }
+
+        return $pngData;
+    }
+}
+
 if (!function_exists('monitoring_certificate_send_email')) {
     function monitoring_certificate_send_email(PDO $conn, array $context): array
     {
@@ -1566,8 +1711,19 @@ if (!function_exists('monitoring_certificate_send_email')) {
         $clientName = trim((string)($context['client_name'] ?? 'Client'));
         $serviceName = trim((string)($context['service_name'] ?? 'Service'));
         $certificateId = trim((string)($context['certificate_id'] ?? ''));
-        $certificateHtml = (string)($context['certificate_html'] ?? '');
-        $attachmentName = ($certificateId !== '' ? strtolower($certificateId) : 'certificate') . '.html';
+        $certificateTemplate = is_array($context['certificate_template'] ?? null)
+            ? $context['certificate_template']
+            : [];
+        $certificatePng = monitoring_certificate_render_png_attachment($certificateTemplate);
+        if ($certificatePng === '') {
+            return [
+                'attempted' => true,
+                'sent' => false,
+                'status' => 'failed',
+                'message' => 'The certificate was generated, but the image attachment could not be created.',
+            ];
+        }
+        $attachmentName = monitoring_certificate_attachment_base_name($certificateId) . '.png';
 
         $mail = new PHPMailer(true);
 
@@ -1596,19 +1752,17 @@ if (!function_exists('monitoring_certificate_send_email')) {
                 . '<div style="padding:24px 22px;font-size:14px;line-height:1.7;">'
                 . '<p style="margin:0 0 14px;">Hello ' . monitoring_certificate_escape_html($clientName !== '' ? $clientName : 'Client') . ',</p>'
                 . '<p style="margin:0 0 14px;">Congratulations. Your <strong>' . monitoring_certificate_escape_html($serviceName) . '</strong> service has been completed.</p>'
-                . '<p style="margin:0 0 14px;">We attached your certificate so you can open and keep a copy.</p>'
+                . '<p style="margin:0 0 14px;">We attached your certificate as an image so you can open, download, and keep a copy.</p>'
                 . ($certificateId !== '' ? '<p style="margin:0 0 14px;"><strong>Certificate ID:</strong> ' . monitoring_certificate_escape_html($certificateId) . '</p>' : '')
                 . '<p style="margin:0;">Thank you,<br />' . monitoring_certificate_escape_html($companyName) . '</p>'
                 . '</div></div></body></html>';
             $mail->AltBody = "Hello " . ($clientName !== '' ? $clientName : 'Client') . ",\n\n"
                 . "Your {$serviceName} service has been completed.\n"
                 . ($certificateId !== '' ? "Certificate ID: {$certificateId}\n" : '')
-                . "Your certificate is attached to this email.\n\n"
+                . "Your certificate image is attached to this email.\n\n"
                 . "Thank you,\n{$companyName}";
 
-            if ($certificateHtml !== '') {
-                $mail->addStringAttachment($certificateHtml, $attachmentName, PHPMailer::ENCODING_BASE64, 'text/html');
-            }
+            $mail->addStringAttachment($certificatePng, $attachmentName, PHPMailer::ENCODING_BASE64, 'image/png');
 
             $mail->send();
 
@@ -2057,6 +2211,9 @@ if (!function_exists('monitoring_certificate_issue_for_client_service')) {
             $decodedSnapshot = json_decode($snapshotSource, true);
             if (is_array($decodedSnapshot)) {
                 $storedTemplate = monitoring_certificate_normalize_template_payload($decodedSnapshot);
+                if (empty($renderedTemplate)) {
+                    $renderedTemplate = $storedTemplate;
+                }
                 $templateSnapshot = monitoring_certificate_json_encode($storedTemplate);
                 if ($fallbackCertificateHtml === '') {
                     $fallbackCertificateHtml = monitoring_certificate_build_html($storedTemplate);
@@ -2156,7 +2313,7 @@ if (!function_exists('monitoring_certificate_issue_for_client_service')) {
             'client_name' => $clientName,
             'service_name' => $serviceLabel,
             'certificate_id' => $certificateId,
-            'certificate_html' => $emailCertificateHtml,
+            'certificate_template' => $renderedTemplate,
         ]);
 
         $updateStmt = $conn->prepare(

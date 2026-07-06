@@ -61,14 +61,22 @@ const FONT_OPTIONS = [
   { value: "courier", label: "Courier New", family: "\"Courier New\", monospace" },
 ];
 const SERVICE_OPTIONS = [
-  { value: "tax_filing", label: "Tax Filing" },
+  { value: "tax_filing_non_vat", label: "Tax Filing - Non-VAT" },
+  { value: "tax_filing_vat", label: "Tax Filing - VAT" },
   { value: "bookkeeping", label: "Bookkeeping" },
   { value: "auditing", label: "Auditing" },
 ];
+const LEGACY_SERVICE_KEY_ALIASES = {
+  tax_filing: "tax_filing_non_vat",
+};
 const DEFAULT_SERVICE_KEY = SERVICE_OPTIONS[0].value;
-const MAX_SELECTED_TEMPLATES = 3;
+const MAX_SELECTED_TEMPLATES = SERVICE_OPTIONS.length;
 const SERVICE_LAYOUT_PRESETS = {
-  tax_filing: {
+  tax_filing_non_vat: {
+    pageSize: DEFAULT_PAGE_SIZE,
+    fontFamily: DEFAULT_FONT_KEY,
+  },
+  tax_filing_vat: {
     pageSize: DEFAULT_PAGE_SIZE,
     fontFamily: DEFAULT_FONT_KEY,
   },
@@ -289,8 +297,18 @@ function getSignatureImageBottomOffset(block, topText) {
   return Math.max(0, getSignatureTopOffset(block, topText) - 18);
 }
 
+function normalizeServiceKey(value) {
+  const rawValue = String(value || "").trim();
+  return LEGACY_SERVICE_KEY_ALIASES[rawValue] || rawValue;
+}
+
+function getKnownServiceKey(value, fallback = DEFAULT_SERVICE_KEY) {
+  const normalizedValue = normalizeServiceKey(value);
+  return SERVICE_OPTIONS.some((option) => option.value === normalizedValue) ? normalizedValue : fallback;
+}
+
 function getServiceLayoutPreset(serviceKey = DEFAULT_SERVICE_KEY) {
-  return SERVICE_LAYOUT_PRESETS[serviceKey] || null;
+  return SERVICE_LAYOUT_PRESETS[normalizeServiceKey(serviceKey)] || null;
 }
 
 function applyServiceLayoutPreset(template, serviceKey = DEFAULT_SERVICE_KEY) {
@@ -920,11 +938,12 @@ function createDefaultTemplate(serviceKey = DEFAULT_SERVICE_KEY) {
 }
 
 function isKnownServiceKey(value) {
-  return SERVICE_OPTIONS.some((option) => option.value === value);
+  return SERVICE_OPTIONS.some((option) => option.value === normalizeServiceKey(value));
 }
 
 function getServiceLabel(serviceKey) {
-  return SERVICE_OPTIONS.find((option) => option.value === serviceKey)?.label || "Certificate";
+  const normalizedServiceKey = getKnownServiceKey(serviceKey);
+  return SERVICE_OPTIONS.find((option) => option.value === normalizedServiceKey)?.label || "Certificate";
 }
 
 function clampNumber(value, min, max, fallback) {
@@ -1025,7 +1044,7 @@ function normalizeStoredTemplateEntry(entry, index = 0) {
     return null;
   }
 
-  const serviceKey = isKnownServiceKey(entry.serviceKey) ? entry.serviceKey : DEFAULT_SERVICE_KEY;
+  const serviceKey = getKnownServiceKey(entry.serviceKey);
   const normalizedTemplate = normalizeStoredTemplate(entry.template, serviceKey);
 
   if (!hasMeaningfulCertificate(normalizedTemplate)) {
@@ -1059,13 +1078,39 @@ function normalizeStoredTemplateEntries(entries) {
   }, []);
 }
 
+function getStoredTemplateForServiceKey(templates, serviceKey) {
+  if (!templates || typeof templates !== "object") {
+    return undefined;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(templates, serviceKey)) {
+    return templates[serviceKey];
+  }
+
+  const legacyServiceKey = Object.keys(LEGACY_SERVICE_KEY_ALIASES).find(
+    (key) => LEGACY_SERVICE_KEY_ALIASES[key] === serviceKey
+  );
+
+  if (legacyServiceKey && Object.prototype.hasOwnProperty.call(templates, legacyServiceKey)) {
+    return templates[legacyServiceKey];
+  }
+
+  return undefined;
+}
+
+function findSavedTemplateByServiceKey(savedTemplates, serviceKey) {
+  const normalizedServiceKey = getKnownServiceKey(serviceKey, "");
+  return savedTemplates.find((entry) => entry.serviceKey === normalizedServiceKey) || null;
+}
+
 function migrateLegacyTemplateMap(templates) {
   return SERVICE_OPTIONS.reduce((accumulator, option, index) => {
-    if (!Object.prototype.hasOwnProperty.call(templates || {}, option.value)) {
+    const storedTemplate = getStoredTemplateForServiceKey(templates, option.value);
+    if (storedTemplate === undefined) {
       return accumulator;
     }
 
-    const normalizedTemplate = normalizeStoredTemplate(templates[option.value], option.value);
+    const normalizedTemplate = normalizeStoredTemplate(storedTemplate, option.value);
 
     if (!hasMeaningfulCertificate(normalizedTemplate)) {
       return accumulator;
@@ -1136,13 +1181,12 @@ function parseStoredTemplateState(rawValue) {
     const savedTemplates = normalizeStoredTemplateEntries(parsed.templates);
     const activeTemplate =
       savedTemplates.find((entry) => entry.id === parsed.selectedTemplateId) || savedTemplates[0] || null;
-    const fallbackService =
-      activeTemplate?.serviceKey || (isKnownServiceKey(parsed.selectedService) ? parsed.selectedService : DEFAULT_SERVICE_KEY);
+    const fallbackService = activeTemplate?.serviceKey || getKnownServiceKey(parsed.selectedService);
     const rawSelectedTemplateIds = Array.isArray(parsed.selectedTemplateIds)
       ? parsed.selectedTemplateIds
       : Array.isArray(parsed.selectedServices)
         ? parsed.selectedServices
-            .map((serviceKey) => savedTemplates.find((entry) => entry.serviceKey === serviceKey)?.id || null)
+            .map((serviceKey) => findSavedTemplateByServiceKey(savedTemplates, serviceKey)?.id || null)
             .filter(Boolean)
         : [];
 
@@ -1160,11 +1204,10 @@ function parseStoredTemplateState(rawValue) {
 
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.templates && typeof parsed.templates === "object") {
     const savedTemplates = migrateLegacyTemplateMap(parsed.templates);
-    const activeTemplate =
-      savedTemplates.find((entry) => entry.serviceKey === parsed.selectedService) || savedTemplates[0] || null;
+    const activeTemplate = findSavedTemplateByServiceKey(savedTemplates, parsed.selectedService) || savedTemplates[0] || null;
     const rawSelectedTemplateIds = Array.isArray(parsed.selectedServices)
       ? parsed.selectedServices
-          .map((serviceKey) => savedTemplates.find((entry) => entry.serviceKey === serviceKey)?.id || null)
+          .map((serviceKey) => findSavedTemplateByServiceKey(savedTemplates, serviceKey)?.id || null)
           .filter(Boolean)
       : [];
     const selectedService = activeTemplate?.serviceKey || DEFAULT_SERVICE_KEY;
@@ -1185,7 +1228,7 @@ function parseStoredTemplateState(rawValue) {
   const savedTemplates = hasMeaningfulCertificate(normalizedTemplate)
     ? [
         {
-          id: "certificate-tax_filing-1",
+          id: "certificate-tax_filing_non_vat-1",
           serviceKey: DEFAULT_SERVICE_KEY,
           template: normalizedTemplate,
           createdAt: null,

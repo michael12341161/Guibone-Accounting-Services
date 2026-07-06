@@ -168,6 +168,18 @@ function formatDeliveryStatus(value) {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
+function formatCertificateStatus(preview, entry) {
+  const hasIssuedCertificate = Boolean(
+    String(preview?.certificate_id || entry?.certificateId || "").trim() || preview?.html
+  );
+
+  if (hasIssuedCertificate) {
+    return "Issued";
+  }
+
+  return formatDeliveryStatus(preview?.delivery_status || entry?.certificateDeliveryStatus);
+}
+
 function compareCertificates(left, right) {
   const leftTime =
     parseDate(left.certificateIssueDate)?.getTime() ||
@@ -208,7 +220,7 @@ function CertificatePreviewCard({
   onRetry,
 }) {
   const issueDateLabel = formatDate(preview?.issue_date || entry.certificateIssueDate);
-  const deliveryLabel = formatDeliveryStatus(preview?.delivery_status || entry.certificateDeliveryStatus);
+  const statusLabel = formatCertificateStatus(preview, entry);
 
   return (
     <div className="h-full rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
@@ -220,7 +232,7 @@ function CertificatePreviewCard({
           </div>
         </div>
         <div className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700">
-          {deliveryLabel}
+          {statusLabel}
         </div>
       </div>
 
@@ -477,7 +489,7 @@ export default function ClientCertificatePage() {
           preview?.certificate_id,
           preview?.client_name,
           preview?.issue_date,
-          formatDeliveryStatus(preview?.delivery_status || entry.certificateDeliveryStatus),
+          formatCertificateStatus(preview, entry),
         ];
 
         return searchValues.some((value) =>
