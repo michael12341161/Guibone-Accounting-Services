@@ -176,6 +176,27 @@ function normalizePaymentStatus(value) {
   return status || "Pending";
 }
 
+function formatPaymentDate(value) {
+  const raw = String(value || "").trim();
+  if (!raw) {
+    return "";
+  }
+
+  const dateInput = /^\d{4}-\d{2}-\d{2}/.test(raw)
+    ? `${raw.slice(0, 10)}T00:00:00`
+    : raw;
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) {
+    return raw;
+  }
+
+  return new Intl.DateTimeFormat("en-PH", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
 function getPaymentStatusBadgeClass(status, hasPaymentRecord = false) {
   const value = normalizePaymentStatus(status).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
 
@@ -2059,6 +2080,8 @@ export default function ClientAppointment() {
                     a.payment_method_name || a.payment?.payment_method_name || "";
                   const paymentDueDate = a.payment_due_date || a.payment?.due_date || "";
                   const paymentExtensionUntil = a.payment_extension_until || a.payment?.extension_until || "";
+                  const paymentDueDateLabel = formatPaymentDate(paymentDueDate);
+                  const paymentExtensionUntilLabel = formatPaymentDate(paymentExtensionUntil);
                   const paymentActionLabel = String(paymentStatus).toLowerCase() === "paid"
                     ? "View payment"
                     : hasPaymentRecord
@@ -2190,7 +2213,7 @@ export default function ClientAppointment() {
                             </span>
                             <span className="text-[11px] text-slate-400">
                               {paymentDueDate
-                                ? `Due ${paymentDueDate}${paymentExtensionUntil ? ` | Extension until ${paymentExtensionUntil}` : ""}`
+                                ? `Due ${paymentDueDateLabel}${paymentExtensionUntil ? ` | Extension until ${paymentExtensionUntilLabel}` : ""}`
                                 : paymentMethodName
                                   ? `${paymentMethodName} receipt uploaded`
                                   : "No receipt uploaded yet"}
