@@ -1132,6 +1132,7 @@ function fetchClientRow(PDO $conn, int $clientId): ?array {
 
     $q = $conn->prepare(
         "SELECT c.Client_ID AS id,
+                c.User_id AS user_id,
                 c.First_name AS first_name,
                 c.Middle_name AS middle_name,
                 c.Last_name AS last_name,
@@ -1152,10 +1153,18 @@ function fetchClientRow(PDO $conn, int $clientId): ?array {
                 {$actionBySelect}
                 s.Status_name AS status_name,
                 s.Status_name AS status,
-                c.Registered_at AS registered_at
+                c.Registered_at AS registered_at,
+                u.Username AS username,
+                u.Email AS user_email,
+                u.updated_at AS updated_at,
+                u.Created_at AS user_created_at,
+                u.Role_id AS role_id,
+                r.Role_name AS role_name
          FROM client c
          {$civilStatusJoin}
          LEFT JOIN status s ON s.Status_id = c.Status_id
+         LEFT JOIN user u ON u.User_id = c.User_id
+         LEFT JOIN role r ON r.Role_id = u.Role_id
          {$actionByJoin}
          WHERE c.Client_ID = :id"
     );
@@ -1447,6 +1456,18 @@ try {
                 ':client_id' => $clientId,
             ]);
 
+            $updUserImage = $conn->prepare(
+                'UPDATE user u
+                 INNER JOIN client c ON c.User_id = u.User_id
+                 SET u.Profile_Image = :profile_image,
+                     u.updated_at = NOW()
+                 WHERE c.Client_ID = :client_id'
+            );
+            $updUserImage->execute([
+                ':profile_image' => $newProfileImage,
+                ':client_id' => $clientId,
+            ]);
+
             $client = fetchClientRow($conn, $clientId);
             $business = fetchLatestBusiness($conn, $clientId);
             $conn->commit();
@@ -1567,6 +1588,12 @@ try {
             respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
         }
 
+        $currentClientEmail = strtolower(trim((string)($currentClient['email'] ?? '')));
+        $requestedClientEmail = strtolower(trim((string)($email ?? '')));
+        if (!$staffCanManageClient && $requestedClientEmail !== '' && $requestedClientEmail !== $currentClientEmail) {
+            respond(403, ['success' => false, 'message' => 'Use Change Gmail to update your Gmail address.']);
+        }
+
         $conn->beginTransaction();
         $updateSql = 'UPDATE client
              SET First_name = :fn,
@@ -1630,6 +1657,14 @@ try {
                 ':client_id' => $clientId,
             ]);
         }
+
+        $touchUserProfileUpdate = $conn->prepare(
+            'UPDATE user u
+             INNER JOIN client c ON c.User_id = u.User_id
+             SET u.updated_at = NOW()
+             WHERE c.Client_ID = :client_id'
+        );
+        $touchUserProfileUpdate->execute([':client_id' => $clientId]);
 
         $bd = isset($data['business_details']) && is_array($data['business_details']) ? $data['business_details'] : [];
         saveBusinessDetails($conn, $clientId, $bd, null);

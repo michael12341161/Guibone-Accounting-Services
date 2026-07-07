@@ -153,6 +153,151 @@ function sendSystemTestEmail(array $settings, string $recipientEmail): array {
     }
 }
 
+function normalizeGmailChangeEmail($value): string {
+    return strtolower(trim((string)($value ?? '')));
+}
+
+function clearGmailChangeSessionEntry(int $userId): void {
+    $key = (string)$userId;
+    if (isset($_SESSION['gmail_change'][$key])) {
+        unset($_SESSION['gmail_change'][$key]);
+    }
+}
+
+function sendGmailChangeConfirmationEmail(PDO $conn, string $recipientEmail, string $previousEmail = ''): array {
+    $email = trim($recipientEmail);
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return [
+            'attempted' => false,
+            'sent' => false,
+            'message' => 'No valid Gmail address was found, so no confirmation email was sent.',
+        ];
+    }
+
+    $smtp = monitoring_get_system_smtp_settings($conn);
+    $smtpUser = trim((string)($smtp['user'] ?? ''));
+    $smtpPass = trim((string)($smtp['pass'] ?? ''));
+    $smtpHost = trim((string)($smtp['host'] ?? 'smtp.gmail.com'));
+    $smtpPort = (int)($smtp['port'] ?? 587);
+    $companyName = monitoring_get_system_company_name($conn);
+    $supportEmail = monitoring_get_system_support_email($conn);
+
+    if ($smtpUser === '' || $smtpPass === '') {
+        return [
+            'attempted' => false,
+            'sent' => false,
+            'message' => 'Gmail changed, but the email service is not configured.',
+        ];
+    }
+
+    $safeCompanyName = htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8');
+    $safeEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
+    $previousEmail = trim($previousEmail);
+    $safePreviousEmail = htmlspecialchars($previousEmail, ENT_QUOTES, 'UTF-8');
+    $previousHtml = $previousEmail !== ''
+        ? '          <p style="margin:0 0 14px;"><strong>Previous Gmail:</strong> ' . $safePreviousEmail . '</p>'
+        : '';
+    $previousText = $previousEmail !== ''
+        ? "Previous Gmail: {$previousEmail}\n"
+        : '';
+
+    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+
+    try {
+        $mail->isSMTP();
+        $mail->Host = $smtpHost !== '' ? $smtpHost : 'smtp.gmail.com';
+        $mail->SMTPAuth = true;
+        $mail->Username = $smtpUser;
+        $mail->Password = $smtpPass;
+        $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+        $mail->Port = $smtpPort > 0 ? $smtpPort : 587;
+
+        $mail->setFrom($smtpUser, $companyName);
+        if ($supportEmail !== '') {
+            $mail->addReplyTo($supportEmail, $companyName . ' Support');
+        }
+        $mail->addAddress($email);
+        $mail->Subject = $companyName . ' Gmail Changed Successfully';
+        $mail->isHTML(true);
+
+        $mail->Body = '<!doctype html>'
+            . '<html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>'
+            . '<body style="margin:0;padding:0;background:#f8fafc;">'
+            . '  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">'
+            . '    <tr><td align="center">'
+            . '      <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #ccfbf1;border-radius:16px;overflow:hidden;">'
+            . '        <tr><td style="padding:18px 20px;background:#0f766e;color:#ffffff;">'
+            . '          <div style="font-size:14px;opacity:0.9;">' . $safeCompanyName . '</div>'
+            . '          <div style="margin-top:6px;font-size:22px;line-height:1.2;font-weight:700;">Gmail Changed Successfully</div>'
+            . '        </td></tr>'
+            . '        <tr><td style="padding:24px 20px;color:#0f172a;font-size:14px;line-height:1.7;">'
+            . '          <p style="margin:0 0 14px;">Hello,</p>'
+            . '          <p style="margin:0 0 14px;">This confirms that the Gmail address for your ' . $safeCompanyName . ' account was changed successfully.</p>'
+            . '          <p style="margin:0 0 14px;"><strong>New Gmail:</strong> ' . $safeEmail . '</p>'
+            . $previousHtml
+            . '          <p style="margin:0 0 14px;">If you did not make this change, please contact support immediately.</p>'
+            . '          <p style="margin:0;">Thank you,<br />' . $safeCompanyName . '</p>'
+            . '        </td></tr>'
+            . '      </table>'
+            . '    </td></tr>'
+            . '  </table>'
+            . '</body></html>';
+
+        $mail->AltBody = "Hello,\n\n"
+            . "This confirms that the Gmail address for your {$companyName} account was changed successfully.\n\n"
+            . "New Gmail: {$email}\n"
+            . $previousText
+            . "\nIf you did not make this change, please contact support immediately.\n\n"
+            . "Thank you,\n"
+            . $companyName;
+
+        $mail->send();
+        return [
+            'attempted' => true,
+            'sent' => true,
+            'message' => 'Confirmation email sent to ' . $email . '.',
+        ];
+    } catch (Throwable $error) {
+        $mailError = trim((string)($mail->ErrorInfo ?? ''));
+        $details = $mailError !== '' ? $mailError : $error->getMessage();
+        error_log('Gmail change confirmation email failed for ' . $email . ': ' . $details);
+        return [
+            'attempted' => true,
+            'sent' => false,
+            'message' => 'Gmail changed, but the confirmation email could not be sent.',
+        ];
+    }
+}
+
+function ensureGmailChangeNewEmailCanBeUsed(PDO $conn, array $rowCurrent, int $id, string $newEmail, string $currentEmail): bool {
+    if ($newEmail === '' || !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+        respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
+    }
+
+    if ($currentEmail !== '' && strcasecmp($newEmail, $currentEmail) === 0) {
+        respond(422, ['success' => false, 'message' => 'New Gmail must be different from your current Gmail.']);
+    }
+
+    $checkEmail = $conn->prepare('SELECT 1 FROM user WHERE Email = :email AND User_id <> :id LIMIT 1');
+    $checkEmail->execute([':email' => $newEmail, ':id' => $id]);
+    if ($checkEmail->fetchColumn()) {
+        respond(409, ['success' => false, 'message' => 'Gmail address already exists.']);
+    }
+
+    $isClientRole = (int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT;
+    $shouldSyncUsername = $isClientRole || strcasecmp(trim((string)($rowCurrent['Username'] ?? '')), $currentEmail) === 0;
+
+    if ($shouldSyncUsername) {
+        $checkUsername = $conn->prepare('SELECT 1 FROM user WHERE Username = :username AND User_id <> :id LIMIT 1');
+        $checkUsername->execute([':username' => $newEmail, ':id' => $id]);
+        if ($checkUsername->fetchColumn()) {
+            respond(409, ['success' => false, 'message' => 'Gmail address is already used as a username.']);
+        }
+    }
+
+    return $shouldSyncUsername;
+}
+
 function inferNamesFromUsername(string $username): array {
     $parts = preg_split('/[\s._-]+/', trim($username)) ?: [];
     $parts = array_values(array_filter(array_map('trim', $parts), function ($value) {
@@ -446,6 +591,8 @@ function fetchUserRow(PDO $conn, int $id): ?array {
         'SELECT u.User_id AS id,
                 u.Username AS username,
                 u.Email AS email,
+                u.updated_at AS updated_at,
+                u.Created_at AS created_at,
                 ' . $profileImageSelect . ',
                 u.Role_id AS role_id,
                 u.Employment_status_id AS employment_status_id,
@@ -697,6 +844,7 @@ try {
                 u.Role_id,
                 u.Employment_status_id,
                 c.Client_ID AS Client_id,
+                c.Email AS Client_Email,
                 u.Profile_Image,
                 c.Profile_Image AS Client_Profile_Image
          FROM user u
@@ -710,6 +858,98 @@ try {
         respond(404, ['success' => false, 'message' => 'User not found']);
     }
     $currentProfile = loadEmployeeProfile($conn, $id);
+
+    if ($action === 'request_gmail_change_otp' || $action === 'verify_gmail_change_otp') {
+        clearGmailChangeSessionEntry($id);
+        respond(410, [
+            'success' => false,
+            'message' => 'Gmail changes now use CAPTCHA only. Please reopen Change Gmail and try again.',
+        ]);
+    }
+
+    if ($action === 'change_gmail') {
+        $currentEmail = normalizeGmailChangeEmail($rowCurrent['Email'] ?? '');
+        $newEmail = normalizeGmailChangeEmail($data['new_email'] ?? $data['email'] ?? '');
+        $isClientRole = (int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT;
+        $shouldSyncUsername = ensureGmailChangeNewEmailCanBeUsed($conn, $rowCurrent, $id, $newEmail, $currentEmail);
+
+        $conn->beginTransaction();
+        if ($shouldSyncUsername) {
+            $upd = $conn->prepare(
+                'UPDATE user
+                 SET Username = :username,
+                     Email = :email
+                 WHERE User_id = :id'
+            );
+            $upd->execute([
+                ':username' => $newEmail,
+                ':email' => $newEmail,
+                ':id' => $id,
+            ]);
+        } else {
+            $upd = $conn->prepare(
+                'UPDATE user
+                 SET Email = :email
+                 WHERE User_id = :id'
+            );
+            $upd->execute([
+                ':email' => $newEmail,
+                ':id' => $id,
+            ]);
+        }
+
+        if ($isClientRole) {
+            $updClient = $conn->prepare(
+                'UPDATE client
+                 SET Email = :email
+                 WHERE User_id = :id'
+            );
+            $updClient->execute([
+                ':email' => $newEmail,
+                ':id' => $id,
+            ]);
+        }
+        $conn->commit();
+
+        clearGmailChangeSessionEntry($id);
+
+        $fresh = fetchUserRow($conn, $id);
+        if (!$fresh) {
+            respond(404, ['success' => false, 'message' => 'User not found after Gmail update.']);
+        }
+
+        syncOwnSessionUser($sessionUser, $id, [
+            'username' => $fresh['username'] ?? ($shouldSyncUsername ? $newEmail : ($sessionUser['username'] ?? null)),
+            'email' => $fresh['email'] ?? $newEmail,
+            'profile_image' => $fresh['profile_image'] ?? ($sessionUser['profile_image'] ?? null),
+            'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : ($sessionUser['role_id'] ?? null),
+            'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0
+                ? (int)$fresh['client_id']
+                : ($sessionUser['client_id'] ?? null),
+        ]);
+
+        $emailNotification = sendGmailChangeConfirmationEmail($conn, $newEmail, $currentEmail);
+        $responseMessage = 'Gmail address changed successfully.';
+        if (!empty($emailNotification['sent'])) {
+            $responseMessage .= ' ' . ($emailNotification['message'] ?? 'Confirmation email sent.');
+        } elseif (!empty($emailNotification['message'])) {
+            $responseMessage .= ' ' . $emailNotification['message'];
+        }
+
+        respond(200, [
+            'success' => true,
+            'message' => $responseMessage,
+            'email_notification' => $emailNotification,
+            'user' => [
+                'id' => $id,
+                'username' => $fresh['username'] ?? ($shouldSyncUsername ? $newEmail : ($rowCurrent['Username'] ?? null)),
+                'email' => $fresh['email'] ?? $newEmail,
+                'updated_at' => $fresh['updated_at'] ?? null,
+                'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : null,
+                'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0 ? (int)$fresh['client_id'] : null,
+            ],
+        ]);
+    }
 
     if ($action === 'update_profile_image') {
         if (!isset($_FILES['profile_image'])) {
@@ -781,6 +1021,7 @@ try {
             'user' => [
                 'id' => $id,
                 'profile_image' => $freshImageRow['profile_image'] ?? $newProfileImage,
+                'updated_at' => $freshImageRow['updated_at'] ?? null,
             ],
         ]);
     }
@@ -802,6 +1043,10 @@ try {
 
     if ($username === '' || $email === '') {
         respond(422, ['success' => false, 'message' => 'username and email are required']);
+    }
+
+    if (!$canManageAnyUser && normalizeGmailChangeEmail($email) !== normalizeGmailChangeEmail($rowCurrent['Email'] ?? '')) {
+        respond(403, ['success' => false, 'message' => 'Use Change Gmail to update your Gmail address.']);
     }
 
     if ($passwordValidationMessage !== null) {
@@ -1106,6 +1351,8 @@ try {
         'username' => $fresh['username'],
         'email' => $fresh['email'],
         'profile_image' => $fresh['profile_image'] ?? null,
+        'updated_at' => $fresh['updated_at'] ?? null,
+        'created_at' => $fresh['created_at'] ?? null,
         'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : null,
         'role' => $fresh['role'] ?? $roleName,
         'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0 ? (int)$fresh['client_id'] : null,

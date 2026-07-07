@@ -234,6 +234,8 @@ try {
                    u.User_id AS user_id,
                    u.Username AS username,
                    u.Email AS user_email,
+                   u.updated_at AS updated_at,
+                   u.Created_at AS user_created_at,
                    u.Role_id AS role_id,
                    r.Role_name AS role_name,
                    b.Business_id AS business_id,
