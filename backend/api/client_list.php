@@ -19,22 +19,42 @@ function quoteIdentifier(string $name): string {
 }
 
 function tableExists(PDO $conn, string $table): bool {
+    static $cache = [];
+    $key = strtolower(trim($table));
+    if ($key !== '' && array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+
     try {
         $stmt = $conn->prepare('SHOW TABLES LIKE :table');
         $stmt->execute([':table' => $table]);
-        return (bool)$stmt->fetchColumn();
+        $cache[$key] = (bool)$stmt->fetchColumn();
+        return $cache[$key];
     } catch (Throwable $__) {
+        if ($key !== '') {
+            $cache[$key] = false;
+        }
         return false;
     }
 }
 
 function columnExists(PDO $conn, string $table, string $column): bool {
+    static $cache = [];
+    $key = strtolower(trim($table)) . '.' . strtolower(trim($column));
+    if ($key !== '.' && array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+
     try {
         $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($table) . ' LIKE :column';
         $stmt = $conn->prepare($sql);
         $stmt->execute([':column' => $column]);
-        return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
+        $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
+        return $cache[$key];
     } catch (Throwable $__) {
+        if ($key !== '.') {
+            $cache[$key] = false;
+        }
         return false;
     }
 }

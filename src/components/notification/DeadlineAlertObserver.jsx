@@ -22,6 +22,10 @@ const DEFAULT_DEADLINE_REMINDER_INTERVAL_MS =
     DEFAULT_SYSTEM_CONFIGURATION.taskReminderIntervalMinutes) *
   60 *
   1000;
+const DEADLINE_TASK_LIST_PARAMS = Object.freeze({
+  skip_deadline_monitor: 1,
+  view: "dashboard",
+});
 
 function isNotificationRead(notification) {
   const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
@@ -315,7 +319,11 @@ export default function DeadlineAlertObserver() {
       let overdueCount = fallbackOverdueCount;
 
       try {
-        const response = await api.get("task_list.php", { signal: controller.signal });
+        const response = await api.get("task_list.php", {
+          monitoringChangeResources: ["tasks"],
+          params: DEADLINE_TASK_LIST_PARAMS,
+          signal: controller.signal,
+        });
         if (!active) return;
 
         const tasks = Array.isArray(response?.data?.tasks) ? response.data.tasks : [];
@@ -361,7 +369,11 @@ export default function DeadlineAlertObserver() {
 
     const loadReminderTaskCount = async () => {
       try {
-        const response = await api.get("task_list.php", { signal: controller.signal });
+        const response = await api.get("task_list.php", {
+          monitoringChangeResources: ["tasks"],
+          params: DEADLINE_TASK_LIST_PARAMS,
+          signal: controller.signal,
+        });
         if (!active) return;
 
         const tasks = Array.isArray(response?.data?.tasks) ? response.data.tasks : [];
@@ -411,7 +423,11 @@ export default function DeadlineAlertObserver() {
     const nextReminderAt = baseTimestamp + reminderIntervalMs;
     const showReminder = async () => {
       try {
-        const response = await api.get("task_list.php", { signal: controller.signal });
+        const response = await api.get("task_list.php", {
+          monitoringChangeResources: ["tasks"],
+          params: DEADLINE_TASK_LIST_PARAMS,
+          signal: controller.signal,
+        });
         if (!active) return;
 
         const tasks = Array.isArray(response?.data?.tasks) ? response.data.tasks : [];

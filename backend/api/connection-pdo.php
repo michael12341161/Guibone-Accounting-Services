@@ -27,11 +27,21 @@ monitoring_enforce_rate_limit();
     if (!function_exists('monitoring_schema_table_exists')) {
         function monitoring_schema_table_exists(PDO $conn, string $tableName): bool
         {
+            static $cache = [];
+            $key = strtolower(trim($tableName));
+            if ($key !== '' && array_key_exists($key, $cache)) {
+                return $cache[$key];
+            }
+
             try {
                 $stmt = $conn->prepare('SHOW TABLES LIKE :table_name');
                 $stmt->execute([':table_name' => $tableName]);
-                return (bool)$stmt->fetchColumn();
+                $cache[$key] = (bool)$stmt->fetchColumn();
+                return $cache[$key];
             } catch (Throwable $__) {
+                if ($key !== '') {
+                    $cache[$key] = false;
+                }
                 return false;
             }
         }
@@ -40,13 +50,23 @@ monitoring_enforce_rate_limit();
     if (!function_exists('monitoring_schema_column_exists')) {
         function monitoring_schema_column_exists(PDO $conn, string $tableName, string $columnName): bool
         {
+            static $cache = [];
+            $key = strtolower(trim($tableName)) . '.' . strtolower(trim($columnName));
+            if ($key !== '.' && array_key_exists($key, $cache)) {
+                return $cache[$key];
+            }
+
             try {
                 $stmt = $conn->prepare(
                     'SHOW COLUMNS FROM ' . monitoring_schema_quote_identifier($tableName) . ' LIKE :column_name'
                 );
                 $stmt->execute([':column_name' => $columnName]);
-                return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
+                $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
+                return $cache[$key];
             } catch (Throwable $__) {
+                if ($key !== '.') {
+                    $cache[$key] = false;
+                }
                 return false;
             }
         }
@@ -55,6 +75,12 @@ monitoring_enforce_rate_limit();
     if (!function_exists('monitoring_schema_column_type')) {
         function monitoring_schema_column_type(PDO $conn, string $tableName, string $columnName): ?string
         {
+            static $cache = [];
+            $key = strtolower(trim($tableName)) . '.' . strtolower(trim($columnName));
+            if ($key !== '.' && array_key_exists($key, $cache)) {
+                return $cache[$key];
+            }
+
             try {
                 $stmt = $conn->prepare(
                     'SHOW COLUMNS FROM ' . monitoring_schema_quote_identifier($tableName) . ' LIKE :column_name'
@@ -62,12 +88,19 @@ monitoring_enforce_rate_limit();
                 $stmt->execute([':column_name' => $columnName]);
                 $column = $stmt->fetch(PDO::FETCH_ASSOC);
                 if (!$column) {
+                    if ($key !== '.') {
+                        $cache[$key] = null;
+                    }
                     return null;
                 }
 
                 $type = strtolower(trim((string)($column['Type'] ?? '')));
-                return $type !== '' ? $type : null;
+                $cache[$key] = $type !== '' ? $type : null;
+                return $cache[$key];
             } catch (Throwable $__) {
+                if ($key !== '.') {
+                    $cache[$key] = null;
+                }
                 return null;
             }
         }

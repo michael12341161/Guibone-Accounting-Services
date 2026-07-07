@@ -17,7 +17,7 @@ const RATE_LIMIT_MAX_RETRY_MS = 5 * 60 * 1000;
 const RATE_LIMIT_MAX_RETRY_ATTEMPTS = 3;
 const IDEMPOTENT_METHODS = new Set(["get", "head", "options"]);
 const CHANGE_PROBE_ENDPOINT = "system_changes.php";
-const CHANGE_PROBE_CACHE_TTL_MS = 1200;
+const CHANGE_PROBE_CACHE_TTL_MS = 5000;
 const CHANGE_AWARE_CACHE_MAX_ENTRIES = 80;
 const CHANGE_AWARE_ENDPOINT_RESOURCES = Object.freeze({
   "announcement_list.php": ["announcements"],

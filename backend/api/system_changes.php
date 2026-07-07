@@ -17,15 +17,27 @@ function change_quote_identifier(string $name): string {
 }
 
 function change_table_exists(PDO $conn, string $table): bool {
+    static $cache = [];
+    $key = strtolower(trim($table));
+    if ($key !== '' && array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+
     return function_exists('monitoring_schema_table_exists')
-        ? monitoring_schema_table_exists($conn, $table)
-        : false;
+        ? ($cache[$key] = monitoring_schema_table_exists($conn, $table))
+        : ($cache[$key] = false);
 }
 
 function change_column_exists(PDO $conn, string $table, string $column): bool {
+    static $cache = [];
+    $key = strtolower(trim($table)) . '.' . strtolower(trim($column));
+    if ($key !== '.' && array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+
     return function_exists('monitoring_schema_column_exists')
-        ? monitoring_schema_column_exists($conn, $table, $column)
-        : false;
+        ? ($cache[$key] = monitoring_schema_column_exists($conn, $table, $column))
+        : ($cache[$key] = false);
 }
 
 function change_normalize_resources(string $value): array {

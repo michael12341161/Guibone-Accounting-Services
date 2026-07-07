@@ -192,10 +192,7 @@ function monitoring_rate_limit_database_settings(): array
 
 function monitoring_rate_limit_config(): array
 {
-    $settings = array_merge(
-        monitoring_rate_limit_default_settings(),
-        monitoring_rate_limit_database_settings()
-    );
+    $settings = monitoring_rate_limit_default_settings();
 
     return [
         'enabled' => false,

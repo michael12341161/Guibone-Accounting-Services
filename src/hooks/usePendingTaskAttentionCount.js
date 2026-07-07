@@ -8,6 +8,10 @@ import { countOpenTasks } from "../utils/task_attention";
 
 const TASK_ATTENTION_ROLES = [ROLE_IDS.ADMIN, ROLE_IDS.SECRETARY, ROLE_IDS.ACCOUNTANT];
 const TASK_ATTENTION_REFRESH_MS = AUTO_REFRESH_INTERVAL_MS;
+const TASK_ATTENTION_LIST_PARAMS = Object.freeze({
+  skip_deadline_monitor: 1,
+  view: "dashboard",
+});
 
 export function usePendingTaskAttentionCount() {
   const location = useLocation();
@@ -32,7 +36,11 @@ export function usePendingTaskAttentionCount() {
       activeController = controller;
 
       try {
-        const response = await api.get("task_list.php", { signal: controller.signal });
+        const response = await api.get("task_list.php", {
+          monitoringChangeResources: ["tasks"],
+          params: TASK_ATTENTION_LIST_PARAMS,
+          signal: controller.signal,
+        });
         if (!active) return;
 
         const tasks = Array.isArray(response?.data?.tasks) ? response.data.tasks : [];
