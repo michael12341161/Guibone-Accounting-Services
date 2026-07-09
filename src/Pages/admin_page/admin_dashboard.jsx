@@ -8,6 +8,12 @@ import DashboardHero from "../../components/layout/dashboard_hero";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import PieChart from "../../components/charts/PieChart";
 import Barchart from "../../components/charts/Barchart";
+import {
+  isActiveClientRecord,
+  isActiveEmployeeRecord,
+  isOpenAppointmentRecord,
+  isOpenTaskRecord,
+} from "../../utils/dashboard_counts";
 const fetchDashboardTasks = () =>
   api.get("task_list.php", {
     monitoringChangeResources: ["tasks"],
@@ -80,20 +86,24 @@ export default function AdminDashboard({ user, onLogout }) {
         ? apptRes.data.appointments
         : (Array.isArray(apptRes?.data?.data) ? apptRes.data.data : []);
 
-      const secretaries = users.filter((u) => {
+      const activeClients = clients.filter(isActiveClientRecord);
+      const activeUsers = users.filter(isActiveEmployeeRecord);
+      const openTasks = tasks.filter(isOpenTaskRecord);
+      const openAppointments = appts.filter(isOpenAppointmentRecord);
+      const secretaries = activeUsers.filter((u) => {
         const role = String(u?.role || "").toLowerCase();
         return role === "accountant" || role === "secretary";
       });
 
       setTotals({
-        clients: clients.length,
+        clients: activeClients.length,
         secretaries: secretaries.length,
-        tasks: tasks.length,
-        appointments: appts.length,
+        tasks: openTasks.length,
+        appointments: openAppointments.length,
       });
 
       const roleCounts = { Admin: 0, Secretary: 0, Accountant: 0, Worker: 0, Client: 0, Other: 0 };
-      users.forEach((u) => {
+      activeUsers.forEach((u) => {
         const raw = String(u?.role || u?.Role || u?.role_name || u?.user_type || u?.position || "").toLowerCase();
         if (raw.includes("admin")) roleCounts.Admin += 1;
         else if (raw.includes("secretary")) roleCounts.Secretary += 1;
@@ -125,7 +135,7 @@ export default function AdminDashboard({ user, onLogout }) {
       }
       const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       const monthCounts = new Map(monthList.map((d) => [monthKey(d), 0]));
-      clients.forEach((c) => {
+      activeClients.forEach((c) => {
         const raw = c?.registered_at || c?.registeredAt || c?.created_at || c?.createdAt;
         if (!raw) return;
         const date = new Date(String(raw));
@@ -142,7 +152,7 @@ export default function AdminDashboard({ user, onLogout }) {
       setClientMonthlyBreakdown(monthlyData);
 
       const serviceCounts = new Map();
-      tasks.forEach((t) => {
+      openTasks.forEach((t) => {
         const raw = t?.service_name || t?.service || t?.Service_name || t?.Name || "";
         const name = String(raw).trim() || "Other";
         serviceCounts.set(name, (serviceCounts.get(name) || 0) + 1);
@@ -183,7 +193,7 @@ export default function AdminDashboard({ user, onLogout }) {
         key: "clients",
         label: "Clients",
         value: totals.clients,
-        sub: "Total registered clients",
+        sub: "Active registered clients",
         iconBg: "bg-indigo-50 text-indigo-600",
         icon: (
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -195,7 +205,7 @@ export default function AdminDashboard({ user, onLogout }) {
         key: "secretaries",
         label: "Secretaries / Accountants",
         value: totals.secretaries,
-        sub: "Users with role Accountant/Secretary",
+        sub: "Active Accountant/Secretary users",
         iconBg: "bg-sky-50 text-sky-600",
         icon: (
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -207,7 +217,7 @@ export default function AdminDashboard({ user, onLogout }) {
         key: "tasks",
         label: "Tasks",
         value: totals.tasks,
-        sub: "Total tasks in the system",
+        sub: "Open tasks in the system",
         iconBg: "bg-amber-50 text-amber-600",
         icon: (
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -219,7 +229,7 @@ export default function AdminDashboard({ user, onLogout }) {
         key: "appointments",
         label: "Appointments",
         value: totals.appointments,
-        sub: "Total scheduled appointments",
+        sub: "Open scheduled appointments",
         iconBg: "bg-emerald-50 text-emerald-600",
         icon: (
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">

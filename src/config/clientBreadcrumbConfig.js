@@ -14,39 +14,30 @@ import {
 export const clientBreadcrumbConfig = {
   basePath: "/client",
   hiddenPaths: ["/client"],
-  separator: ">",
   exactPaths: {
     "/client": { label: "Dashboard", icon: LayoutDashboard },
     "/client/appointment": { label: "Appointment", icon: CalendarCheck },
     "/client/businesses": { label: "Business", icon: Building2 },
-    "/client/documents": { label: "Documents", icon: FileText },
-    "/client/payment": {
-      label: "Payment",
-      icon: ReceiptText,
-      trailingItems: [
-        {
-          label: "Payment History",
-          path: "/client/payment/history",
-          icon: Clock3,
-        },
-      ],
+    "/client/documents": {
+      label: "Documents",
+      icon: FileText,
+      parentPath: "/client/businesses",
     },
-    "/client/payment/history": { label: "Payment History", icon: Clock3 },
+    "/client/payment": { label: "Payment", icon: ReceiptText },
+    "/client/payment/history": {
+      label: "Payment History",
+      icon: Clock3,
+      parentPath: "/client/payment",
+    },
     "/client/certificate": { label: "My Certificate", icon: Award },
     "/client/calendar": { label: "Calendar", icon: CalendarDays },
     "/client/messaging": { label: "Messaging", icon: MessageCircleMore },
-    "/client/work-progress": {
-      label: "Work Progress",
-      icon: ListChecks,
-      trailingItems: [
-        {
-          label: "History",
-          path: "/client/work-progress/history",
-          icon: Clock3,
-        },
-      ],
+    "/client/work-progress": { label: "Work Progress", icon: ListChecks },
+    "/client/work-progress/history": {
+      label: "History",
+      icon: Clock3,
+      parentPath: "/client/work-progress",
     },
-    "/client/work-progress/history": { label: "History", icon: Clock3 },
   },
   segmentLabels: {
     client: { label: "Dashboard", icon: LayoutDashboard },

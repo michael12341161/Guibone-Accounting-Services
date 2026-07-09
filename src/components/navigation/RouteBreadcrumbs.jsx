@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
@@ -8,33 +9,6 @@ import { normalizePath } from "../layout/layout_utils";
 
 function classNames(...values) {
   return values.filter(Boolean).join(" ");
-}
-
-function normalizeTrailEntry(entry, context) {
-  if (!entry) return null;
-
-  if (typeof entry === "string") {
-    return null;
-  }
-
-  const label =
-    typeof entry.getLabel === "function"
-      ? entry.getLabel(context)
-      : entry.label;
-  const path =
-    typeof entry.getPath === "function"
-      ? entry.getPath(context)
-      : entry.path || entry.to;
-
-  if (!label || !path) return null;
-
-  return {
-    label,
-    path: normalizePath(path),
-    icon: entry.icon || null,
-    accessKey: entry.accessKey || null,
-    actionKey: entry.actionKey || null,
-  };
 }
 
 function humanizeSegment(segment) {
@@ -50,6 +24,11 @@ function isPathWithinBase(pathname, basePath) {
   return pathname === basePath || pathname.startsWith(`${basePath}/`);
 }
 
+function getLastSegment(pathname) {
+  const segments = normalizePath(pathname).split("/").filter(Boolean);
+  return segments[segments.length - 1] || "";
+}
+
 function normalizeBreadcrumbEntry(entry, context) {
   if (!entry) return null;
 
@@ -61,6 +40,10 @@ function normalizeBreadcrumbEntry(entry, context) {
     typeof entry.getLabel === "function"
       ? entry.getLabel(context)
       : entry.label;
+  const parentPath =
+    typeof entry.getParentPath === "function"
+      ? entry.getParentPath(context)
+      : entry.parentPath;
 
   if (!label) return null;
 
@@ -70,11 +53,7 @@ function normalizeBreadcrumbEntry(entry, context) {
     accessKey: entry.accessKey || null,
     actionKey: entry.actionKey || null,
     hideCurrent: Boolean(entry.hideCurrent),
-    trailingItems: Array.isArray(entry.trailingItems)
-      ? entry.trailingItems
-          .map((item) => normalizeTrailEntry(item, context))
-          .filter(Boolean)
-      : [],
+    parentPath: parentPath ? normalizePath(parentPath) : null,
   };
 }
 
@@ -108,22 +87,8 @@ function resolveBreadcrumbMeta(pathname, segment, config) {
   );
 }
 
-export function buildBreadcrumbItems(pathname, config = {}, canAccessTrailItem = () => true) {
-  const normalizedPath = normalizePath(pathname || "/");
+function buildSegmentBreadcrumbItems(normalizedPath, config, canAccessTrailItem) {
   const basePath = normalizePath(config.basePath || "/");
-  const hiddenPaths = Array.isArray(config.hiddenPaths)
-    ? config.hiddenPaths.map((path) => normalizePath(path))
-    : [];
-
-  if (!isPathWithinBase(normalizedPath, basePath)) {
-    return [];
-  }
-
-  if (hiddenPaths.includes(normalizedPath)) {
-    return [];
-  }
-
-  // Check if current path has skipParentSegments config
   const currentPathMeta = config?.exactPaths?.[normalizedPath];
   const skipParentSegments = Array.isArray(currentPathMeta?.skipParentSegments)
     ? currentPathMeta.skipParentSegments.map((path) => normalizePath(path))
@@ -141,7 +106,6 @@ export function buildBreadcrumbItems(pathname, config = {}, canAccessTrailItem =
       return;
     }
 
-    // Skip segments that are in skipParentSegments
     if (skipParentSegments.includes(itemPath)) {
       return;
     }
@@ -153,21 +117,6 @@ export function buildBreadcrumbItems(pathname, config = {}, canAccessTrailItem =
     }
 
     if (index === segments.length - 1 && meta?.hideCurrent) {
-      if (Array.isArray(meta?.trailingItems)) {
-        meta.trailingItems.forEach((trailItem) => {
-          if (!canAccessTrailItem(trailItem)) {
-            return;
-          }
-
-          items.push({
-            path: trailItem.path,
-            label: trailItem.label,
-            icon: trailItem.icon || null,
-            isCurrent: false,
-          });
-        });
-      }
-
       return;
     }
 
@@ -177,24 +126,64 @@ export function buildBreadcrumbItems(pathname, config = {}, canAccessTrailItem =
       icon: meta?.icon || null,
       isCurrent: index === segments.length - 1,
     });
-
-    if (index === segments.length - 1 && Array.isArray(meta?.trailingItems)) {
-      meta.trailingItems.forEach((trailItem) => {
-        if (!canAccessTrailItem(trailItem)) {
-          return;
-        }
-
-        items.push({
-          path: trailItem.path,
-          label: trailItem.label,
-          icon: trailItem.icon || null,
-          isCurrent: false,
-        });
-      });
-    }
   });
 
   return items;
+}
+
+function buildBreadcrumbItemsInternal(pathname, config, canAccessTrailItem, options = {}) {
+  const normalizedPath = normalizePath(pathname || "/");
+  const basePath = normalizePath(config.basePath || "/");
+  const hiddenPaths = Array.isArray(config.hiddenPaths)
+    ? config.hiddenPaths.map((path) => normalizePath(path))
+    : [];
+
+  if (!isPathWithinBase(normalizedPath, basePath)) {
+    return [];
+  }
+
+  if (!options.includeHiddenCurrent && hiddenPaths.includes(normalizedPath)) {
+    return [];
+  }
+
+  const currentMeta = resolveBreadcrumbMeta(normalizedPath, getLastSegment(normalizedPath), config);
+  const parentPath = currentMeta?.parentPath;
+  const visitedPaths = options.visitedPaths || new Set();
+
+  if (
+    parentPath &&
+    parentPath !== normalizedPath &&
+    isPathWithinBase(parentPath, basePath) &&
+    !visitedPaths.has(parentPath)
+  ) {
+    const nextVisitedPaths = new Set(visitedPaths);
+    nextVisitedPaths.add(normalizedPath);
+
+    const parentItems = buildBreadcrumbItemsInternal(parentPath, config, canAccessTrailItem, {
+      includeHiddenCurrent: true,
+      visitedPaths: nextVisitedPaths,
+    }).map((item) => ({ ...item, isCurrent: false }));
+
+    if ((currentMeta?.accessKey && !canAccessTrailItem(currentMeta)) || currentMeta?.hideCurrent) {
+      return parentItems;
+    }
+
+    return [
+      ...parentItems,
+      {
+        path: normalizedPath,
+        label: currentMeta?.label || humanizeSegment(getLastSegment(normalizedPath)),
+        icon: currentMeta?.icon || null,
+        isCurrent: true,
+      },
+    ];
+  }
+
+  return buildSegmentBreadcrumbItems(normalizedPath, config, canAccessTrailItem);
+}
+
+export function buildBreadcrumbItems(pathname, config = {}, canAccessTrailItem = () => true) {
+  return buildBreadcrumbItemsInternal(pathname, config, canAccessTrailItem);
 }
 
 export default function RouteBreadcrumbs({ config, className }) {
@@ -222,24 +211,22 @@ export default function RouteBreadcrumbs({ config, className }) {
     return null;
   }
 
-  const separator = config?.separator || ">";
-
   return (
     <nav
       aria-label="Breadcrumb"
-      className={classNames("mb-6 w-full overflow-x-auto", className)}
+      className={classNames("mb-5 w-full overflow-x-auto", className)}
     >
-      <ol className="inline-flex min-w-max items-center gap-1 rounded-2xl border border-slate-200/80 bg-white/80 p-2 shadow-sm shadow-slate-200/50 backdrop-blur">
+      <ol className="inline-flex min-w-max items-center gap-1 text-sm">
         {items.map((item, index) => {
           const Icon = item.icon;
 
           const content = (
             <span
               className={classNames(
-                "inline-flex max-w-[14rem] items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition sm:max-w-[18rem]",
+                "inline-flex max-w-[13rem] items-center gap-1.5 rounded-md px-1.5 py-1 font-medium transition sm:max-w-[18rem]",
                 item.isCurrent
-                  ? "bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100"
-                  : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  ? "text-slate-900"
+                  : "text-slate-500 hover:bg-slate-50 hover:text-indigo-700"
               )}
             >
               {Icon ? (
@@ -252,12 +239,7 @@ export default function RouteBreadcrumbs({ config, className }) {
           return (
             <li key={item.path} className="flex min-w-0 shrink-0 items-center gap-1">
               {index > 0 ? (
-                <span
-                  className="px-1 text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
-                  aria-hidden="true"
-                >
-                  {separator}
-                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" strokeWidth={1.8} aria-hidden="true" />
               ) : null}
 
               {item.isCurrent ? (
@@ -279,7 +261,7 @@ export default function RouteBreadcrumbs({ config, className }) {
                     startRouteLoading();
                   }}
                   className={classNames(
-                    "inline-flex rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
+                    "inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
                     routeLoading && "pointer-events-none opacity-60"
                   )}
                   aria-disabled={routeLoading}

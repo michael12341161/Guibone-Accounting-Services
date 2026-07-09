@@ -23,6 +23,11 @@ import {
   parseStepRemarks,
   parseStepRemarkTimestamps,
 } from "../../utils/task_step_metadata";
+import {
+  isOpenAppointmentRecord,
+  isOpenTaskRecord,
+  normalizeDashboardStatus,
+} from "../../utils/dashboard_counts";
 
 const SCHEDULING_CHANGED_EVENT = "client:scheduling:changed";
 const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*(.*)$/i;
@@ -775,26 +780,31 @@ export default function ClientDashboard({ user, onLogout }) {
     return [...announcementEvents, ...holidayEvents, ...consultationEvents, ...taskEvents];
   }, [consultations, announcements, holidays, workProgressRows]);
 
+  const activeWorkProgressRows = useMemo(() => workProgressRows.filter(isOpenTaskRecord), [workProgressRows]);
+
   const scheduleStats = useMemo(() => {
-    const stats = { total: consultations.length, pending: 0, confirmed: 0, declined: 0, completed: 0 };
+    const stats = { total: 0, pending: 0, confirmed: 0, declined: 0, completed: 0 };
     consultations.forEach((c) => {
-      const s = String(c?.status || "Pending").toLowerCase();
-      if (s === "active" || s === "approved" || s === "confirmed") stats.confirmed += 1;
-      else if (s === "declined" || s === "cancelled") stats.declined += 1;
-      else if (s === "completed" || s === "done") stats.completed += 1;
+      const s = normalizeDashboardStatus(c?.status || c?.Status || "Pending");
+      if (["active", "approved", "confirmed", "in progress", "started"].includes(s)) stats.confirmed += 1;
+      else if (["declined", "reject", "rejected", "cancelled", "canceled"].includes(s)) stats.declined += 1;
+      else if (["completed", "done"].includes(s)) stats.completed += 1;
       else stats.pending += 1;
     });
+    stats.total = stats.pending + stats.confirmed;
     return stats;
   }, [consultations]);
 
   const appointmentStats = useMemo(() => {
-    const stats = { total: appointments.length, pending: 0, approved: 0, declined: 0 };
+    const stats = { total: 0, pending: 0, approved: 0, declined: 0, completed: 0 };
     appointments.forEach((a) => {
-      const s = String(normalizeAppointmentStatus(a?.status)).toLowerCase();
+      const s = normalizeDashboardStatus(normalizeAppointmentStatus(a?.status));
       if (s === "approved") stats.approved += 1;
       else if (s === "declined") stats.declined += 1;
+      else if (s === "completed" || s === "done") stats.completed += 1;
       else stats.pending += 1;
     });
+    stats.total = appointments.filter(isOpenAppointmentRecord).length;
     return stats;
   }, [appointments]);
 
@@ -933,8 +943,8 @@ export default function ClientDashboard({ user, onLogout }) {
                   }
                 />
                 <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">0</p>
-                  <CardDescription>Total services</CardDescription>
+                  <p className="text-3xl font-bold text-slate-900">{activeWorkProgressRows.length}</p>
+                  <CardDescription>Open services</CardDescription>
                 </CardContent>
               </Card>
 

@@ -22,58 +22,54 @@ import {
 export const secretaryBreadcrumbConfig = {
   basePath: "/secretary",
   hiddenPaths: ["/secretary"],
-  separator: ">",
   exactPaths: {
     "/secretary": { label: "Dashboard", icon: LayoutDashboard },
     "/secretary/appointments": { label: "Appointments", icon: CalendarCheck },
-    "/secretary/business-status": { label: "Business Status", icon: Building2 },
+    "/secretary/business-status": {
+      label: "Business Status",
+      icon: Building2,
+      parentPath: "/secretary/client-management",
+    },
     "/secretary/calendar": { label: "Calendar", icon: CalendarDays },
     "/secretary/client-management": { label: "Client Management", icon: Users },
     "/secretary/certificate": { label: "Certificate", icon: FilePenLine },
-    "/secretary/certificate/edit": { label: "Edit Certificate", icon: PencilLine },
-    "/secretary/documents": { label: "Documents", icon: FileText },
+    "/secretary/certificate/edit": {
+      label: "Edit Certificate",
+      icon: PencilLine,
+      parentPath: "/secretary/certificate",
+    },
+    "/secretary/documents": {
+      label: "Documents",
+      icon: FileText,
+      parentPath: "/secretary/client-management",
+    },
     "/secretary/messaging": { label: "Messaging", icon: MessageCircleMore },
-    "/secretary/new-client-management": { label: "New Client", icon: UserPlus },
+    "/secretary/new-client-management": {
+      label: "New Client",
+      icon: UserPlus,
+      parentPath: "/secretary/client-management",
+    },
     "/secretary/payment": { label: "Client Payments", icon: ReceiptText },
     "/secretary/payment/methods": {
       label: "Payment Methods",
       icon: PlusSquare,
-      skipParentSegments: ["/secretary/payment"],
+      parentPath: "/secretary/payment",
     },
     "/secretary/reports": { label: "Reports", icon: BarChart3, accessKey: "reports" },
     "/secretary/scheduling": { label: "Consultation", icon: CalendarClock },
-    "/secretary/tasks": {
-      label: "Task Management",
-      icon: ClipboardList,
-      trailingItems: [
-        {
-          label: "Client Appointments",
-          path: "/secretary/tasks/client-appointments",
-          icon: CalendarCheck,
-          accessKey: "tasks",
-          actionKey: "client-appointments",
-        },
-      ],
-    },
+    "/secretary/tasks": { label: "Task Management", icon: ClipboardList },
     "/secretary/tasks/client-appointments": {
       label: "Client Appointments",
       icon: CalendarCheck,
+      parentPath: "/secretary/tasks",
     },
-    "/secretary/users": { label: "Users", icon: UserCog },
-    "/secretary/work-update": {
-      label: "My Tasks",
-      icon: ListTodo,
-      trailingItems: [
-        {
-          label: "History",
-          path: "/secretary/work-update/history",
-          icon: Clock3,
-          accessKey: "work-update",
-          actionKey: "history",
-        },
-      ],
+    "/secretary/users": { label: "User Management", icon: UserCog },
+    "/secretary/work-update": { label: "My Tasks", icon: ListTodo },
+    "/secretary/work-update/history": {
+      label: "History",
+      icon: Clock3,
+      parentPath: "/secretary/work-update",
     },
-    "/secretary/work-update/history": { label: "History", icon: Clock3 },
   },
   segmentLabels: {
     secretary: { label: "Dashboard", icon: LayoutDashboard },

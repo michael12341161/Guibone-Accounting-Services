@@ -21,8 +21,10 @@ const CLIENT_APPROVAL_COLORS = {
 
 const TASK_STATUS_COLORS = {
   Completed: "#10b981",
+  Done: "#10b981",
   "In Progress": "#0ea5e9",
   "Not Started": "#f59e0b",
+  Pending: "#f59e0b",
   Incomplete: "#f97316",
   Overdue: "#f43f5e",
   Declined: "#f43f5e",
@@ -47,6 +49,14 @@ const APPOINTMENT_STATUS_COLORS = {
   Other: "#94a3b8",
 };
 
+const PAYMENT_STATUS_COLORS = {
+  Paid: "#10b981",
+  Processing: "#0ea5e9",
+  Penalty: "#f43f5e",
+  Pending: "#f59e0b",
+  Other: "#94a3b8",
+};
+
 const MONTHLY_REGISTRATION_BAR_COLORS = {
   Other: "#4f46e5",
 };
@@ -60,13 +70,63 @@ const RANGE_OPTIONS = [
 
 const REPORT_VIEWS = [
   { value: "works", label: "Total Works" },
+  { value: "doneTasks", label: "Total Done Tasks" },
+  { value: "pendingTasks", label: "Total Pending Tasks" },
   { value: "appointments", label: "Total Appointment" },
   { value: "consultations", label: "Total Consultation" },
   { value: "workload", label: "Accountant Workload" },
+  { value: "pendingPayments", label: "Total Pending Payment" },
+  { value: "penaltyPayments", label: "Total Penalty" },
+  { value: "paidPayments", label: "Total Paid" },
+  { value: "processingPayments", label: "Total Processing Payment" },
   { value: "clients", label: "Total Clients" },
   { value: "employees", label: "Total Employees" },
   { value: "registrations", label: "Total Client Registrations" },
 ];
+
+const TASK_STATUS_REPORTS = {
+  doneTasks: {
+    status: "Completed",
+    displayStatus: "Done",
+    title: "Total Done Tasks",
+    description: "Tasks marked done in the selected report window.",
+    emptyMessage: "No done tasks in the selected range.",
+  },
+  pendingTasks: {
+    status: "Not Started",
+    displayStatus: "Pending",
+    title: "Total Pending Tasks",
+    description: "Tasks still pending in the selected report window.",
+    emptyMessage: "No pending tasks in the selected range.",
+  },
+};
+
+const PAYMENT_STATUS_REPORTS = {
+  pendingPayments: {
+    status: "Pending",
+    title: "Total Pending Payment",
+    description: "Payments still pending in the selected report window.",
+    emptyMessage: "No pending payments in the selected range.",
+  },
+  penaltyPayments: {
+    status: "Penalty",
+    title: "Total Penalty",
+    description: "Payments currently marked as penalty in the selected report window.",
+    emptyMessage: "No penalty payments in the selected range.",
+  },
+  paidPayments: {
+    status: "Paid",
+    title: "Total Paid",
+    description: "Payments marked paid in the selected report window.",
+    emptyMessage: "No paid payments in the selected range.",
+  },
+  processingPayments: {
+    status: "Processing",
+    title: "Total Processing Payment",
+    description: "Payments still processing in the selected report window.",
+    emptyMessage: "No processing payments in the selected range.",
+  },
+};
 
 const WORK_STATUS_OPTIONS = [
   { value: ALL_WORK_STATUSES, label: "All statuses" },
@@ -186,6 +246,21 @@ function normalizeAppointmentStatus(statusRaw) {
   if (status === "pending" || status === "") return "Pending";
 
   return statusRaw ? String(statusRaw) : "Other";
+}
+
+function normalizePaymentStatus(statusRaw) {
+  const raw = String(statusRaw || "").trim();
+  const status = raw.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+
+  if (status === "paid") return "Paid";
+  if (status === "processing") return "Processing";
+  if (status === "penalty") return "Penalty";
+  if (status === "due today" || status === "duetoday") return "Due Today";
+  if (status === "last day extension" || status === "lastdayextension") return "Last Day Extension";
+  if (status === "reject" || status === "rejected" || status === "declined") return "Reject";
+  if (status === "pending" || status === "not started" || status === "") return "Pending";
+
+  return raw || "Other";
 }
 
 function isTaskClosed(task) {
@@ -333,6 +408,66 @@ function resolveTaskEmployeeFilterValue(task) {
   return `name:${name.toLowerCase()}`;
 }
 
+function buildTaskReportRows(taskList, employeeNameById = new Map(), statusLabelByTask = null) {
+  return taskList.map((task, idx) => ({
+    id: String(task?.id ?? task?.task_id ?? `task-${idx}`),
+    task: task?.title || task?.name || "-",
+    client: task?.client_name || "-",
+    service: task?.service_name || task?.service || "-",
+    status: typeof statusLabelByTask === "function" ? statusLabelByTask(task) : normalizeTaskStatus(task?.status),
+    due: formatDate(task?.due_date || task?.deadline),
+    assignee: resolveTaskAssigneeName(task, employeeNameById),
+  }));
+}
+
+function resolvePaymentStatus(appointment) {
+  const payment = appointment?.payment && typeof appointment.payment === "object" ? appointment.payment : {};
+  return normalizePaymentStatus(
+    firstNonEmptyString(
+      appointment?.payment_status_name,
+      appointment?.payment_status,
+      payment?.status_name,
+      payment?.status
+    )
+  );
+}
+
+function resolvePaymentDate(appointment) {
+  const payment = appointment?.payment && typeof appointment.payment === "object" ? appointment.payment : {};
+  return firstNonEmptyString(
+    appointment?.payment_date,
+    payment?.date,
+    appointment?.date,
+    appointment?.Date,
+    appointment?.created_at,
+    appointment?.createdAt
+  );
+}
+
+function buildPaymentReportRows(appointmentsForReport) {
+  return appointmentsForReport.map((appointment, idx) => {
+    const payment = appointment?.payment && typeof appointment.payment === "object" ? appointment.payment : {};
+    const appointmentId = appointment?.Appointment_ID ?? appointment?.appointment_id ?? appointment?.id ?? idx;
+
+    return {
+      id: String(payment?.id ?? `payment-${appointmentId}-${idx}`),
+      client: appointment?.client_name || appointment?.Client_name || "-",
+      service: appointment?.service_name || appointment?.service || appointment?.Name || "Appointment",
+      appointmentDate: formatDate(appointment?.date || appointment?.Date),
+      paymentDate: formatDate(resolvePaymentDate(appointment)),
+      method: normalizeReportValue(
+        firstNonEmptyString(appointment?.payment_method_name, payment?.payment_method_name),
+        "-"
+      ),
+      reference: normalizeReportValue(
+        firstNonEmptyString(appointment?.payment_reference_number, payment?.reference_number),
+        "-"
+      ),
+      status: resolvePaymentStatus(appointment),
+    };
+  });
+}
+
 function safeFilenamePart(value) {
   return String(value || "report")
     .replace(/[/\\?%*:|"<>]/g, "-")
@@ -442,7 +577,7 @@ export default function AdminReports() {
   const [consultations, setConsultations] = useState([]);
   const [users, setUsers] = useState([]);
   const [clients, setClients] = useState([]);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [currentPage, setCurrentPage] = useState(1);
   const workEmployeePickerRef = useRef(null);
 
@@ -474,7 +609,7 @@ export default function AdminReports() {
         setClients([]);
       }
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     void loadReports({ silent: false });
@@ -528,6 +663,12 @@ export default function AdminReports() {
   const filteredAppointments = useMemo(() => {
     return (Array.isArray(appointments) ? appointments : []).filter((appointment) =>
       matchesRange(appointment?.date || appointment?.Date, range)
+    );
+  }, [appointments, range]);
+
+  const filteredPaymentAppointments = useMemo(() => {
+    return (Array.isArray(appointments) ? appointments : []).filter((appointment) =>
+      matchesRange(resolvePaymentDate(appointment), range)
     );
   }, [appointments, range]);
 
@@ -752,6 +893,51 @@ export default function AdminReports() {
   }, [registrationByMonthInRange]);
 
   const reportTable = useMemo(() => {
+    const taskStatusReport = TASK_STATUS_REPORTS[reportView];
+    if (taskStatusReport) {
+      const columns = [
+        { key: "task", header: "Task" },
+        { key: "client", header: "Client" },
+        { key: "service", header: "Service" },
+        { key: "status", header: "Status" },
+        { key: "due", header: "Due Date" },
+        { key: "assignee", header: "Assigned To" },
+      ];
+      const matchingTasks = filteredTasks.filter(
+        (task) => normalizeTaskStatus(task?.status) === taskStatusReport.status
+      );
+      return {
+        title: taskStatusReport.title,
+        description: taskStatusReport.description,
+        columns,
+        rows: buildTaskReportRows(matchingTasks, employeeNameById, () => taskStatusReport.displayStatus),
+        emptyMessage: taskStatusReport.emptyMessage,
+      };
+    }
+
+    const paymentStatusReport = PAYMENT_STATUS_REPORTS[reportView];
+    if (paymentStatusReport) {
+      const columns = [
+        { key: "client", header: "Client" },
+        { key: "service", header: "Service" },
+        { key: "appointmentDate", header: "Appointment Date" },
+        { key: "paymentDate", header: "Payment Date" },
+        { key: "method", header: "Method" },
+        { key: "reference", header: "Reference" },
+        { key: "status", header: "Payment Status" },
+      ];
+      const matchingPayments = filteredPaymentAppointments.filter(
+        (appointment) => resolvePaymentStatus(appointment) === paymentStatusReport.status
+      );
+      return {
+        title: paymentStatusReport.title,
+        description: paymentStatusReport.description,
+        columns,
+        rows: buildPaymentReportRows(matchingPayments),
+        emptyMessage: paymentStatusReport.emptyMessage,
+      };
+    }
+
     if (reportView === "works") {
       const columns = [
         { key: "task", header: "Task" },
@@ -1016,7 +1202,9 @@ export default function AdminReports() {
     reportView,
     workReportTasks,
     employeeNameById,
+    filteredTasks,
     filteredAppointments,
+    filteredPaymentAppointments,
     filteredConsultations,
     openTasks,
     clients,
@@ -1060,6 +1248,26 @@ export default function AdminReports() {
   const canNext = currentPage < totalPages;
 
   const chartConfig = useMemo(() => {
+    const taskStatusReport = TASK_STATUS_REPORTS[reportView];
+    if (taskStatusReport) {
+      return {
+        kind: "pie",
+        data: [{ name: taskStatusReport.displayStatus, value: reportRowCount }],
+        colors: TASK_STATUS_COLORS,
+        emptyLabel: taskStatusReport.emptyMessage,
+      };
+    }
+
+    const paymentStatusReport = PAYMENT_STATUS_REPORTS[reportView];
+    if (paymentStatusReport) {
+      return {
+        kind: "pie",
+        data: [{ name: paymentStatusReport.status, value: reportRowCount }],
+        colors: PAYMENT_STATUS_COLORS,
+        emptyLabel: paymentStatusReport.emptyMessage,
+      };
+    }
+
     if (reportView === "works") {
       return {
         kind: "pie",
@@ -1116,6 +1324,7 @@ export default function AdminReports() {
     };
   }, [
     reportView,
+    reportRowCount,
     taskStatusBreakdown,
     appointmentStatusBreakdown,
     consultationStatusBreakdown,

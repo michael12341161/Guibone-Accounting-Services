@@ -12,6 +12,13 @@ import PieChart from "../../components/charts/PieChart";
 import Barchart from "../../components/charts/Barchart";
 import { hasModuleAccess } from "../../utils/module_permissions";
 import { useErrorToastState } from "../../utils/feedback";
+import {
+  isActiveClientRecord,
+  isOpenAppointmentRecord,
+  isOpenTaskRecord,
+  isSameDashboardDate,
+  normalizeDashboardStatus,
+} from "../../utils/dashboard_counts";
 
 const fetchDashboardTasks = () =>
   api.get("task_list.php", {
@@ -44,6 +51,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
   const { permissions } = useModulePermissions();
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
+  const [appointments, setAppointments] = useState([]);
   const [taskAddOpen, setTaskAddOpen] = useState(false);
   const [tLoading, setTLoading] = useState(false);
   const [tError, setTError] = useErrorToastState("");
@@ -58,6 +66,43 @@ export default function SecretaryDashboard({ user, onLogout }) {
   );
   const canViewDashboard = hasModuleAccess(user, "dashboard", permissions);
 
+  const openTasks = useMemo(() => tasks.filter(isOpenTaskRecord), [tasks]);
+  const activeClients = useMemo(() => clients.filter(isActiveClientRecord), [clients]);
+
+  const todaysAppointmentStats = useMemo(() => {
+    const stats = { total: 0, pending: 0, approved: 0, declined: 0, completed: 0 };
+    appointments
+      .filter((appointment) =>
+        isSameDashboardDate(
+          appointment?.date || appointment?.Date || appointment?.appointment_date || appointment?.Appointment_date
+        )
+      )
+      .forEach((appointment) => {
+        const status = normalizeDashboardStatus(
+          appointment?.status || appointment?.Status || appointment?.appointment_status || appointment?.Status_name
+        );
+
+        if (["approved", "active", "confirmed", "in progress", "started"].includes(status)) {
+          stats.approved += 1;
+        } else if (["declined", "reject", "rejected", "cancelled", "canceled"].includes(status)) {
+          stats.declined += 1;
+        } else if (["completed", "done"].includes(status)) {
+          stats.completed += 1;
+        } else {
+          stats.pending += 1;
+        }
+      });
+
+    stats.total = appointments
+      .filter((appointment) =>
+        isSameDashboardDate(
+          appointment?.date || appointment?.Date || appointment?.appointment_date || appointment?.Appointment_date
+        )
+      )
+      .filter(isOpenAppointmentRecord).length;
+    return stats;
+  }, [appointments]);
+
   const tasksByWindow = useMemo(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -70,7 +115,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
     let todayCount = 0;
     let weekCount = 0;
 
-    tasks.forEach((task) => {
+    openTasks.forEach((task) => {
       const raw = task?.due_date || task?.deadline || task?.Date || task?.date || "";
       if (!raw) return;
       const date = new Date(String(raw));
@@ -87,11 +132,11 @@ export default function SecretaryDashboard({ user, onLogout }) {
       { name: "Today", value: todayCount },
       { name: "This Week", value: weekCount },
     ];
-  }, [tasks]);
+  }, [openTasks]);
 
   const clientsPerService = useMemo(() => {
     const serviceMap = new Map();
-    tasks.forEach((task) => {
+    openTasks.forEach((task) => {
       const rawService = task?.service_name || task?.service || task?.Service_name || task?.Name || "";
       const service = String(rawService).trim() || "Other";
       const clientKey = task?.client_id ?? task?.client_name ?? task?.client ?? "Unknown";
@@ -105,7 +150,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
     return Array.from(serviceMap.entries())
       .map(([name, set]) => ({ name, value: set.size }))
       .sort((a, b) => b.value - a.value);
-  }, [tasks]);
+  }, [openTasks]);
 
   const serviceTypeColors = useMemo(() => {
     const colors = {};
@@ -126,20 +171,36 @@ export default function SecretaryDashboard({ user, onLogout }) {
     let stop = false;
     (async () => {
       try {
-        const [c, t] = await Promise.all([
+        const [c, t, a] = await Promise.all([
           api.get("client_list.php"),
           fetchDashboardTasks(),
+          api.get("appointment_list.php"),
         ]);
         if (!stop) {
           if (Array.isArray(c.data?.clients)) setClients(c.data.clients);
           if (Array.isArray(t.data?.tasks)) setTasks(t.data.tasks);
+          const appointmentRows = Array.isArray(a.data?.appointments)
+            ? a.data.appointments
+            : (Array.isArray(a.data?.data) ? a.data.data : []);
+          setAppointments(appointmentRows);
         }
       } catch (_) {}
     })();
     const intv = window.setInterval(async () => {
       try {
-        const t = await fetchDashboardTasks();
-        if (!stop && Array.isArray(t.data?.tasks)) setTasks(t.data.tasks);
+        const [c, t, a] = await Promise.all([
+          api.get("client_list.php"),
+          fetchDashboardTasks(),
+          api.get("appointment_list.php"),
+        ]);
+        if (!stop) {
+          if (Array.isArray(c.data?.clients)) setClients(c.data.clients);
+          if (Array.isArray(t.data?.tasks)) setTasks(t.data.tasks);
+          const appointmentRows = Array.isArray(a.data?.appointments)
+            ? a.data.appointments
+            : (Array.isArray(a.data?.data) ? a.data.data : []);
+          setAppointments(appointmentRows);
+        }
       } catch (_) {}
     }, AUTO_REFRESH_INTERVAL_MS);
     return () => {
@@ -259,11 +320,11 @@ export default function SecretaryDashboard({ user, onLogout }) {
                   }
                 />
                 <CardContent className="space-y-2">
-                  <p className="text-3xl font-bold text-slate-900">0</p>
+                  <p className="text-3xl font-bold text-slate-900">{todaysAppointmentStats.total}</p>
                   <div className="flex flex-wrap gap-1 text-[11px]">
-                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">Pending</span>
-                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">Approved</span>
-                    <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">Declined</span>
+                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">Pending {todaysAppointmentStats.pending}</span>
+                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">Approved {todaysAppointmentStats.approved}</span>
+                    <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">Declined {todaysAppointmentStats.declined}</span>
                   </div>
                 </CardContent>
               </Card>
@@ -280,8 +341,8 @@ export default function SecretaryDashboard({ user, onLogout }) {
                   }
                 />
                 <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{clients.length}</p>
-                  <CardDescription>Total clients</CardDescription>
+                  <p className="text-3xl font-bold text-slate-900">{activeClients.length}</p>
+                  <CardDescription>Active clients</CardDescription>
                 </CardContent>
               </Card>
 
@@ -297,8 +358,8 @@ export default function SecretaryDashboard({ user, onLogout }) {
                   }
                 />
                 <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{tasks.length}</p>
-                  <CardDescription>Assigned tasks</CardDescription>
+                  <p className="text-3xl font-bold text-slate-900">{openTasks.length}</p>
+                  <CardDescription>Open tasks</CardDescription>
                 </CardContent>
               </Card>
             </div>

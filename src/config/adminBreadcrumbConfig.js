@@ -25,87 +25,85 @@ import {
 export const adminBreadcrumbConfig = {
   basePath: "/admin",
   hiddenPaths: ["/admin"],
-  separator: ">",
   exactPaths: {
     "/admin": { label: "Dashboard", icon: LayoutDashboard },
     "/admin/appointments": { label: "Appointments", icon: CalendarCheck },
     "/admin/calendar": { label: "Calendar", icon: CalendarDays },
-    "/admin/client-management": {
-      label: "Client Management",
+    "/admin/client-management": { label: "Client Management", icon: Users },
+    "/admin/client-management/inactive-users": {
+      label: "Inactive User",
       icon: Users,
-      trailingItems: [
-        {
-          label: "Inactive User",
-          path: "/admin/client-management/inactive-users",
-          icon: Users,
-          accessKey: "client-management",
-        },
-      ],
+      parentPath: "/admin/client-management",
     },
-    "/admin/client-management/inactive-users": { label: "Inactive User", icon: Users },
     "/admin/certificate": { label: "Certificate", icon: FilePenLine },
-    "/admin/certificate/edit": { label: "Edit Certificate", icon: PencilLine, skipParentSegments: ["/admin/certificate"] },
-    "/admin/documents": { label: "Documents", icon: FileText },
-    "/admin/business-status": { label: "Business Status", icon: Building2 },
+    "/admin/certificate/edit": {
+      label: "Edit Certificate",
+      icon: PencilLine,
+      parentPath: "/admin/certificate",
+    },
+    "/admin/documents": {
+      label: "Documents",
+      icon: FileText,
+      parentPath: "/admin/client-management",
+    },
+    "/admin/business-status": {
+      label: "Business Status",
+      icon: Building2,
+      parentPath: "/admin/client-management",
+    },
     "/admin/messaging": { label: "Messaging", icon: MessageCircleMore },
-    "/admin/new-client-management": { label: "New Client", icon: UserPlus },
+    "/admin/new-client-management": {
+      label: "New Client",
+      icon: UserPlus,
+      parentPath: "/admin/client-management",
+    },
     "/admin/payment": { label: "Client Payments", icon: ReceiptText },
     "/admin/payment/methods": {
       label: "Payment Methods",
       icon: PlusSquare,
-      skipParentSegments: ["/admin/payment"],
+      parentPath: "/admin/payment",
     },
-    "/admin/new-role": { label: "New Role", icon: PlusSquare },
-    "/admin/permissions": { label: "Permissions", icon: ShieldCheck },
+    "/admin/new-role": {
+      label: "New Role",
+      icon: PlusSquare,
+      parentPath: "/admin/users",
+    },
+    "/admin/permissions": {
+      label: "Permissions",
+      icon: ShieldCheck,
+      parentPath: "/admin/users",
+    },
     "/admin/reports": { label: "Reports", icon: BarChart3 },
     "/admin/scheduling": { label: "Consultation", icon: CalendarClock },
     "/admin/settings": { label: "Settings", icon: Settings },
-    "/admin/new-specialization": { label: "New Specialization", icon: PlusSquare },
-    "/admin/tasks": {
-      label: "Task Management",
-      icon: ClipboardList,
-      trailingItems: [
-        {
-          label: "Client Appointments",
-          path: "/admin/tasks/client-appointments",
-          icon: CalendarCheck,
-          accessKey: "tasks",
-          actionKey: "client-appointments",
-        },
-      ],
+    "/admin/new-specialization": {
+      label: "New Specialization",
+      icon: PlusSquare,
+      parentPath: "/admin/users",
     },
+    "/admin/tasks": { label: "Task Management", icon: ClipboardList },
     "/admin/tasks/client-appointments": {
       label: "Client Appointments",
       icon: CalendarCheck,
+      parentPath: "/admin/tasks",
     },
-    "/admin/new-services": { label: "New Services", icon: PlusSquare },
-    "/admin/users": {
-      label: "User Management",
-      icon: UserCog,
-      trailingItems: [
-        {
-          label: "Inactive User",
-          path: "/admin/users/inactive-users",
-          icon: Users,
-          accessKey: "user-management",
-        },
-      ],
+    "/admin/new-services": {
+      label: "New Services",
+      icon: PlusSquare,
+      parentPath: "/admin/tasks",
     },
-    "/admin/users/inactive-users": { label: "Inactive User", icon: Users },
-    "/admin/work-update": {
-      label: "My Tasks",
-      icon: ListTodo,
-      trailingItems: [
-        {
-          label: "History",
-          path: "/admin/work-update/history",
-          icon: Clock3,
-          accessKey: "work-update",
-          actionKey: "history",
-        },
-      ],
+    "/admin/users": { label: "User Management", icon: UserCog },
+    "/admin/users/inactive-users": {
+      label: "Inactive User",
+      icon: Users,
+      parentPath: "/admin/users",
     },
-    "/admin/work-update/history": { label: "History", icon: Clock3 },
+    "/admin/work-update": { label: "My Tasks", icon: ListTodo },
+    "/admin/work-update/history": {
+      label: "History",
+      icon: Clock3,
+      parentPath: "/admin/work-update",
+    },
   },
   segmentLabels: {
     admin: { label: "Dashboard", icon: LayoutDashboard },

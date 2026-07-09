@@ -165,8 +165,17 @@ export const secretaryNavItems = [
         key: "tasks",
         label: "Tasks",
         to: "/secretary/tasks",
+        end: true,
         icon: <ClipboardList {...sidebarIconProps} />,
         accessKey: "tasks",
+      },
+      {
+        key: "client-appointments",
+        label: "Client Appointments",
+        to: "/secretary/tasks/client-appointments",
+        icon: <CalendarCheck {...sidebarIconProps} />,
+        accessKey: "tasks",
+        actionKey: "client-appointments",
       },
       {
         key: "work-update",

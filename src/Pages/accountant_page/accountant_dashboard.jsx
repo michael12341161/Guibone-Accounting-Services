@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import PieChart from "../../components/charts/PieChart";
 import Barchart from "../../components/charts/Barchart";
 import { hasModuleAccess } from "../../utils/module_permissions";
+import { isOpenTaskRecord } from "../../utils/dashboard_counts";
 
 const fetchDashboardTasks = () =>
   api.get("task_list.php", {
@@ -66,12 +67,12 @@ export default function AccountantDashboard({ user, onLogout }) {
   })();
   const effectiveUser = user ?? persistedUser;
   const userId = effectiveUser?.id;
-  const isVisibleToCurrentAccountant = (task) => {
+  const isVisibleToCurrentAccountant = useCallback((task) => {
     if (!userId) return true;
     const assigneeId = Number(task?.accountant_id || task?.user_id || task?.User_ID || 0);
     const partnerId = Number(task?.partner_id || 0);
     return assigneeId === Number(userId) || partnerId === Number(userId);
-  };
+  }, [userId]);
   const location = useLocation();
   const currentKey = useMemo(
     () => resolveNavKey(location.pathname, accountantNavItems, "/accountant"),
@@ -114,14 +115,16 @@ export default function AccountantDashboard({ user, onLogout }) {
       stop = true;
       window.clearInterval(intv);
     };
-  }, [canViewDashboard, userId]);
+  }, [canViewDashboard, isVisibleToCurrentAccountant, userId]);
 
-  const totalWorks = tasks.length;
-  const totalNotDoneWorks = tasks.filter((task) => {
+  const openTasks = useMemo(() => tasks.filter(isOpenTaskRecord), [tasks]);
+  const totalWorks = openTasks.length;
+  const totalNotDoneWorks = openTasks.length;
+  const completedWorks = tasks.filter((task) => {
     const status = String(task?.status || "pending").toLowerCase();
-    return !["completed", "done"].includes(status);
+    return ["completed", "done"].includes(status);
   }).length;
-  const completionRate = totalWorks > 0 ? Math.round(((totalWorks - totalNotDoneWorks) / totalWorks) * 100) : 0;
+  const completionRate = tasks.length > 0 ? Math.round((completedWorks / tasks.length) * 100) : 0;
 
   const statusBreakdown = useMemo(() => {
     const counts = { Pending: 0, "In Progress": 0, Incomplete: 0, Completed: 0, Declined: 0 };
@@ -141,7 +144,7 @@ export default function AccountantDashboard({ user, onLogout }) {
 
   const priorityBreakdown = useMemo(() => {
     const counts = { High: 0, Medium: 0, Low: 0, Other: 0 };
-    tasks.forEach((task) => {
+    openTasks.forEach((task) => {
       const meta = extractMetaFromDescription(task?.description);
       const raw = task?.priority || task?.task_priority || task?.level || meta.priority;
       const label = priorityMeta(raw).label;
@@ -151,7 +154,7 @@ export default function AccountantDashboard({ user, onLogout }) {
       else counts.Other += 1;
     });
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
-  }, [tasks]);
+  }, [openTasks]);
 
   return (
     <AccountantLayout user={user} onLogout={onLogout}>
@@ -211,7 +214,7 @@ export default function AccountantDashboard({ user, onLogout }) {
                 />
                 <CardContent className="space-y-1">
                   <p className="text-3xl font-bold text-slate-900">{totalWorks}</p>
-                  <CardDescription>All assigned works</CardDescription>
+                  <CardDescription>Open assigned works</CardDescription>
                 </CardContent>
               </Card>
 
@@ -228,7 +231,7 @@ export default function AccountantDashboard({ user, onLogout }) {
                 />
                 <CardContent className="space-y-1">
                   <p className="text-3xl font-bold text-slate-900">{totalNotDoneWorks}</p>
-                  <CardDescription>Pending or not started</CardDescription>
+                  <CardDescription>Not completed or closed yet</CardDescription>
                 </CardContent>
               </Card>
 
