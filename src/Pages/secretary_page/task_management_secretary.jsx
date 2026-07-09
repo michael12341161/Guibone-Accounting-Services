@@ -471,6 +471,19 @@ function getClientSecondaryLabel(client) {
   ).trim();
 }
 
+function hasUploadedBusinessPermit(client) {
+  const value = client?.has_business_permit;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value > 0;
+
+  const normalized = String(value ?? "").trim().toLowerCase();
+  return ["1", "true", "yes", "y"].includes(normalized);
+}
+
+function hasMissingBusinessPermit(client) {
+  return !hasUploadedBusinessPermit(client);
+}
+
 function isActiveClient(client) {
   const statusText = String(client?.status || "").trim().toLowerCase();
   const statusId = Number(client?.status_id || 0);
@@ -550,7 +563,8 @@ function ClientPicker({ clients, value, onChange }) {
       const displayName = getClientDisplayName(client);
       const secondary = getClientSecondaryLabel(client);
       const phone = String(client?.phone || "");
-      return `${displayName} ${secondary} ${phone} ${getClientId(client)}`.toLowerCase().includes(query);
+      const permitSearchText = hasMissingBusinessPermit(client) ? "no business permit no permit" : "";
+      return `${displayName} ${secondary} ${phone} ${getClientId(client)} ${permitSearchText}`.toLowerCase().includes(query);
     });
   }, [clients, search]);
 
@@ -570,6 +584,7 @@ function ClientPicker({ clients, value, onChange }) {
   const buttonMeta = selectedClient
     ? getClientSecondaryLabel(selectedClient)
     : "For face-to-face tasks. Use Client Appointments for approved requests.";
+  const selectedClientMissingPermit = selectedClient ? hasMissingBusinessPermit(selectedClient) : false;
 
   return (
     <>
@@ -577,13 +592,17 @@ function ClientPicker({ clients, value, onChange }) {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition focus:ring-2 focus:ring-indigo-500/20 ${
-          value ? "border-slate-300 bg-white text-slate-900" : "border-slate-300 bg-white text-slate-500"
+          selectedClientMissingPermit
+            ? "border-amber-300 bg-amber-50 text-amber-950"
+            : value
+              ? "border-slate-300 bg-white text-slate-900"
+              : "border-slate-300 bg-white text-slate-500"
         }`}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${selectedClientMissingPermit ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M15 19a7 7 0 1 0-6 0" />
               <path d="M12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
@@ -592,8 +611,11 @@ function ClientPicker({ clients, value, onChange }) {
           </span>
 
           <span className="min-w-0">
-            <span className={`block truncate font-medium ${value ? "text-slate-800" : "text-slate-500"}`}>{buttonLabel}</span>
-            <span className="block truncate text-xs text-slate-500">{buttonMeta}</span>
+            <span className={`block truncate font-medium ${selectedClientMissingPermit ? "text-amber-950" : value ? "text-slate-800" : "text-slate-500"}`}>{buttonLabel}</span>
+            <span className={`block truncate text-xs ${selectedClientMissingPermit ? "text-amber-800" : "text-slate-500"}`}>{buttonMeta}</span>
+            {selectedClientMissingPermit ? (
+              <span className="mt-0.5 block truncate text-xs font-medium text-amber-700">No business permit</span>
+            ) : null}
           </span>
         </span>
 
@@ -648,6 +670,7 @@ function ClientPicker({ clients, value, onChange }) {
                 const isSelected = matchesClientId(client, value);
                 const name = getClientDisplayName(client);
                 const secondary = getClientSecondaryLabel(client);
+                const missingBusinessPermit = hasMissingBusinessPermit(client);
 
                 return (
                   <button
@@ -658,14 +681,19 @@ function ClientPicker({ clients, value, onChange }) {
                       setOpen(false);
                     }}
                     className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
-                      isSelected
-                        ? "border-indigo-200 bg-indigo-50 text-indigo-900"
-                        : "border-transparent bg-white text-slate-700 hover:border-slate-200 hover:bg-slate-50"
+                      missingBusinessPermit
+                        ? "border-amber-200 bg-amber-50 text-amber-950 hover:border-amber-300 hover:bg-amber-100/70"
+                        : isSelected
+                          ? "border-indigo-200 bg-indigo-50 text-indigo-900"
+                          : "border-transparent bg-white text-slate-700 hover:border-slate-200 hover:bg-slate-50"
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">{name}</div>
-                      <div className="truncate text-xs text-slate-500">{secondary}</div>
+                      <div className={`truncate text-sm font-medium ${missingBusinessPermit ? "text-amber-950" : ""}`}>{name}</div>
+                      <div className={`truncate text-xs ${missingBusinessPermit ? "text-amber-800" : "text-slate-500"}`}>{secondary}</div>
+                      {missingBusinessPermit ? (
+                        <div className="mt-0.5 truncate text-xs font-medium text-amber-700">No business permit</div>
+                      ) : null}
                     </div>
 
                     {isSelected && (

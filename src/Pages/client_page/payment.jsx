@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  History,
   ImageUp,
   ReceiptText,
   ShieldCheck,
@@ -963,13 +964,23 @@ export default function PaymentPage() {
       ) : selectedAppointment ? (
         <>
           <section className="rounded-[28px] border border-slate-200 bg-white px-5 py-5 sm:px-6 sm:py-6">
-            <div className="space-y-1">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold text-slate-950">Payment method</h2>
                 <p className="text-sm text-slate-500">
                   Choose from the payment methods currently stored in the database.
                 </p>
               </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => navigate("/client/payment/history")}
+                className="w-fit rounded-full px-4"
+              >
+                <History className="h-4 w-4" strokeWidth={1.8} />
+                History
+              </Button>
             </div>
 
             <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.95fr)]">

@@ -1,7 +1,7 @@
-import React from "react";
+import React, { memo } from "react";
 import { cn } from "../../lib/utils";
 
-export default function InputField({
+function InputField({
   id,
   label,
   name,
@@ -70,3 +70,5 @@ export default function InputField({
     </div>
   );
 }
+
+export default memo(InputField);

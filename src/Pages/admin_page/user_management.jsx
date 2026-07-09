@@ -1,4 +1,6 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { UserX, Users } from "lucide-react";
 import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
 import PasswordRequirementsPanel from "../../components/auth/PasswordRequirementsPanel";
 import { Button, IconButton } from "../../components/UI/buttons";
@@ -831,15 +833,23 @@ export default function UserManagement({
   showAddUserButton = true,
 }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { permissions } = useModulePermissions();
   const canViewUsers = hasFeatureActionAccess(user, "user-management", "view", permissions);
   const canEditUsers = hasFeatureActionAccess(user, "user-management", "edit", permissions);
   const canSetUserAccountStatus = hasFeatureActionAccess(user, "user-management", "account-status", permissions);
   const canAddUsers = hasFeatureActionAccess(user, "user-management", "add-user", permissions);
   const canManageUsers = canEditUsers || canAddUsers;
+  const isInactiveUserView = String(userStatusFilter || "").trim().toLowerCase() === "inactive";
+  const routePrefix = useMemo(() => {
+    const firstSegment = String(pathname || "").split("/").filter(Boolean)[0];
+    return firstSegment ? `/${firstSegment}` : "/admin";
+  }, [pathname]);
+  const canUseInactiveUserRoute = !["/secretary", "/accountant"].includes(routePrefix);
   const defaultPageDescription = canManageUsers
-    ? `Manage ${String(userStatusFilter).trim().toLowerCase() === "inactive" ? "inactive" : "active"} staff accounts from the admin dashboard.`
-    : `View ${String(userStatusFilter).trim().toLowerCase() === "inactive" ? "inactive" : "active"} staff accounts in read-only mode.`;
+    ? `Manage ${isInactiveUserView ? "inactive" : "active"} staff accounts from the admin dashboard.`
+    : `View ${isInactiveUserView ? "inactive" : "active"} staff accounts in read-only mode.`;
   const userManagementDescription = pageDescription || defaultPageDescription;
   const [users, setUsers] = useState([]);
   const [tableLoading, setTableLoading] = useState(false);
@@ -1443,29 +1453,52 @@ export default function UserManagement({
     ]
   );
 
+  const userStatusNavLabel = isInactiveUserView ? "Active Users" : "Inactive Users";
+  const userStatusNavPath = isInactiveUserView ? `${routePrefix}/users` : `${routePrefix}/users/inactive-users`;
+  const showUserStatusNavButton = canViewUsers && canUseInactiveUserRoute;
+  const showUserAddButton = canManageUsers && showAddUserButton;
+  const showFilteredViewBadge = !showUserStatusNavButton && canManageUsers && !showAddUserButton;
+  const showReadOnlyBadge = !showUserStatusNavButton && !canManageUsers;
+  const showUserHeaderActions = showUserStatusNavButton || showUserAddButton || showFilteredViewBadge || showReadOnlyBadge;
+
   return (
     <div className="space-y-4">
       <Card compact>
         <CardHeader
           action={
-            canManageUsers ? (
-              showAddUserButton ? (
-                <Button variant="success" size="sm" onClick={openAddModal} disabled={!canAddUsers}>
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 6a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 12 6z" />
-                  </svg>
-                  Add User
-                </Button>
-              ) : (
-                <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-500">
-                  Filtered view
-                </span>
-              )
-            ) : (
-              <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-500">
-                Read-only view
-              </span>
-            )
+            showUserHeaderActions ? (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {showUserStatusNavButton ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate(userStatusNavPath)}
+                    title={userStatusNavLabel}
+                  >
+                    {isInactiveUserView ? <Users className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
+                    {userStatusNavLabel}
+                  </Button>
+                ) : null}
+                {showUserAddButton ? (
+                  <Button variant="success" size="sm" onClick={openAddModal} disabled={!canAddUsers}>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 6a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 12 6z" />
+                    </svg>
+                    Add User
+                  </Button>
+                ) : null}
+                {showFilteredViewBadge ? (
+                  <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-500">
+                    Filtered view
+                  </span>
+                ) : null}
+                {showReadOnlyBadge ? (
+                  <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-500">
+                    Read-only view
+                  </span>
+                ) : null}
+              </div>
+            ) : null
           }
         >
           <CardTitle>{pageTitle}</CardTitle>

@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Jul 06, 2026 at 11:14 PM
+-- Generation Time: Jul 09, 2026 at 08:10 AM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -88,7 +88,21 @@ INSERT INTO `audit_logs` (`audit_logs_ID`, `user_id`, `action`, `ip_address`, `l
 (115, 24, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:10:37'),
 (116, 35, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:10:53'),
 (117, 36, 'Failed login attempt', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:11:13'),
-(118, 36, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:11:18');
+(118, 36, 'Login successful', '2001:fd8:4528:4a00:7c38:1757:62dd:1f87', 'Taguig, Metro Manila, Philippines', 'Desktop', 'Chrome 149.0.0.0', 'Windows 11', '2026-07-06 21:11:18'),
+(119, 1, 'Login successful', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 05:20:07'),
+(120, 24, 'Failed login attempt', '202.61.110.211', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 05:25:38'),
+(121, 24, 'Login successful', '202.61.110.211', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 05:25:43'),
+(122, 36, 'Failed login attempt', '202.61.110.212', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 05:51:04'),
+(123, 36, 'Login successful', '202.61.110.212', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 05:51:08'),
+(124, 1, 'Module permissions updated', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:06:57'),
+(125, 24, 'Logged out', '202.61.110.211', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:08:47'),
+(126, 24, 'Failed login attempt', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:08:50'),
+(127, 24, 'Failed login attempt', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:08:54'),
+(128, 24, 'Failed login attempt', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:08:55'),
+(129, 24, 'Failed login attempt', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:09:05'),
+(130, 24, 'Account locked after failed login attempts', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:09:07'),
+(131, 24, 'Blocked login attempt on locked account', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:09:39'),
+(132, 24, 'Blocked login attempt on locked account', '202.61.110.217', 'Cagayan de Oro, Northern Mindanao, Philippines', 'Desktop', 'Chrome 150.0.0.0', 'Windows 11', '2026-07-09 06:09:46');
 
 -- --------------------------------------------------------
 
@@ -432,6 +446,28 @@ CREATE TABLE `notifications` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+--
+-- Dumping data for table `notifications`
+--
+
+INSERT INTO `notifications` (`notifications_ID`, `user_id`, `sender_id`, `type`, `message`, `is_read`, `created_at`) VALUES
+(58, 35, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(59, 36, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(60, 37, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(61, 38, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(62, 23, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(63, 24, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(64, 25, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(65, 26, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(66, 27, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(67, 28, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(68, 29, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(69, 30, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(70, 31, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(71, 32, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(72, 33, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57'),
+(73, 34, 1, 'module_permission_granted', 'Messaging Access Granted: Admin admin granted you access to Messaging.', 0, '2026-07-09 06:06:57');
+
 -- --------------------------------------------------------
 
 --
@@ -555,7 +591,11 @@ INSERT INTO `permissions` (`permission_id`, `module_key`, `action_key`, `permiss
 (111, 'reports', '', 'reports', 1),
 (112, 'client-account', '', 'client-account', 1),
 (113, 'payment', '', 'payment', 1),
-(114, 'payment-methods', '', 'payment-methods', 1);
+(114, 'payment-methods', '', 'payment-methods', 1),
+(115, 'messaging', 'contact-admin', 'messaging.contact-admin', 1),
+(116, 'messaging', 'contact-secretary', 'messaging.contact-secretary', 1),
+(117, 'messaging', 'contact-accountant', 'messaging.contact-accountant', 1),
+(118, 'messaging', 'contact-client', 'messaging.contact-client', 1);
 
 -- --------------------------------------------------------
 
@@ -574,10 +614,10 @@ CREATE TABLE `role` (
 --
 
 INSERT INTO `role` (`Role_id`, `Role_name`, `Permission_page_status_id`) VALUES
-(1, 'Admin', 24),
-(2, 'Secretary', 24),
-(3, 'Accountant', 24),
-(4, 'Client', 24);
+(1, 'Admin', 25),
+(2, 'Secretary', 25),
+(3, 'Accountant', 25),
+(4, 'Client', 25);
 
 -- --------------------------------------------------------
 
@@ -824,7 +864,23 @@ INSERT INTO `role_permissions` (`role_permissions_ID`, `Role_id`, `permission_id
 (449, 1, 114, 1),
 (450, 2, 114, 0),
 (451, 3, 114, 0),
-(452, 4, 114, 0);
+(452, 4, 114, 0),
+(453, 1, 115, 1),
+(454, 2, 115, 1),
+(455, 3, 115, 1),
+(456, 4, 115, 1),
+(457, 1, 116, 1),
+(458, 2, 116, 1),
+(459, 3, 116, 1),
+(460, 4, 116, 1),
+(461, 1, 117, 1),
+(462, 2, 117, 1),
+(463, 3, 117, 1),
+(464, 4, 117, 1),
+(465, 1, 118, 1),
+(466, 2, 118, 1),
+(467, 3, 118, 1),
+(468, 4, 118, 0);
 
 -- --------------------------------------------------------
 
@@ -894,7 +950,9 @@ INSERT INTO `settings` (`Settings_ID`, `setting_key`, `setting_value`) VALUES
 (1137, 'rate_limit_message', 'Too many requests. Please wait a moment and try again.'),
 (1138, 'rate_limit_login_message', 'Too many login attempts. Please wait a moment and try again.'),
 (1139, 'feature_options', '[]'),
-(2779, 'user_specialization_assignments', '{\"users\":{\"35\":[4],\"36\":[2]}}');
+(2779, 'user_specialization_assignments', '{\"users\":{\"35\":[4],\"36\":[2],\"37\":[1],\"38\":[3]}}'),
+(3198, 'specialization_management_settings', '{\"specializations\":{\"1\":{\"disabled\":false,\"service_ids\":[1,2]},\"2\":{\"disabled\":false,\"service_ids\":[3]},\"3\":{\"disabled\":false,\"service_ids\":[4]},\"4\":{\"disabled\":false,\"service_ids\":[1,2,3,4,5]}}}'),
+(3441, 'role_management_settings', '{\"roles\":{\"4\":{\"disabled\":false},\"3\":{\"disabled\":false},\"2\":{\"disabled\":false},\"1\":{\"disabled\":false}}}');
 
 -- --------------------------------------------------------
 
@@ -1004,7 +1062,7 @@ CREATE TABLE `user` (
 INSERT INTO `user` (`User_id`, `Username`, `Password`, `Password_changed_at`, `Failed_login_attempts`, `Locked_until`, `Force_password_reset`, `Role_id`, `Employment_status_id`, `Email`, `first_name`, `middle_name`, `last_name`, `Profile_Image`, `date_of_birth`, `phone_number`, `specialization_type_ID`, `sss_account_number`, `pagibig_account_number`, `philhealth_account_number`, `Created_at`, `updated_at`) VALUES
 (1, 'admin', '$2y$10$sPF40Xh86GN9Ic6XJlYeGeXxzxQclnonkd9Wl.V3IxhIKZH7vJW36', '2026-05-13 01:18:12', 0, NULL, 0, 1, 3, 'admin@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-02-14 01:18:12', '2026-05-29 05:32:42'),
 (23, 'nacaya.michael123@gmail.com', 'd8c9cf11fad21a9b4ad008bec3d28f23af9eac11ad6fc772a72e9da2b0fbb311', '2026-03-20 21:25:13', 0, NULL, 0, 4, NULL, 'nacaya.michael123@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-03-20 13:25:13', '2026-03-20 13:25:13'),
-(24, 'michaelnacaya86@gmail.com', '$2y$10$fRq2oDys7T/vTqkmtP260.Qs.4KOVEMvgGkVqJ/VBgf.EHkO013za', '2026-05-08 22:22:53', 0, NULL, 0, 4, NULL, 'michaelnacaya86@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-03-20 14:22:53', '2026-07-06 21:10:21'),
+(24, 'michaelnacaya86@gmail.com', '$2y$10$fRq2oDys7T/vTqkmtP260.Qs.4KOVEMvgGkVqJ/VBgf.EHkO013za', '2026-05-08 22:22:53', 5, '2026-07-09 08:24:07', 0, 4, NULL, 'michaelnacaya86@gmail.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-03-20 14:22:53', '2026-07-09 06:09:07'),
 (25, 'elaine.santos@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-21 08:10:00', 0, NULL, 0, 4, NULL, 'elaine.santos@example.com', 'Elaine', 'M.', 'Santos', NULL, '1994-05-12', '09170000001', NULL, NULL, NULL, NULL, '2026-03-21 08:10:00', '2026-03-21 08:10:00'),
 (26, 'jose.castro@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-21 08:25:00', 0, NULL, 0, 4, NULL, 'jose.castro@example.com', 'Jose', 'P.', 'Castro', NULL, '1990-09-21', '09170000002', NULL, NULL, NULL, NULL, '2026-03-21 08:25:00', '2026-03-21 08:25:00'),
 (27, 'maria.reyes@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-21 08:40:00', 0, NULL, 0, 4, NULL, 'maria.reyes@example.com', 'Maria', 'L.', 'Reyes', NULL, '1996-02-14', '09170000003', NULL, NULL, NULL, NULL, '2026-03-21 08:40:00', '2026-03-21 08:40:00'),
@@ -1015,8 +1073,10 @@ INSERT INTO `user` (`User_id`, `Username`, `Password`, `Password_changed_at`, `F
 (32, 'daniel.garcia@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-23 09:55:00', 0, NULL, 0, 4, NULL, 'daniel.garcia@example.com', 'Daniel', 'T.', 'Garcia', NULL, '1991-06-26', '09170000008', NULL, NULL, NULL, NULL, '2026-03-23 09:55:00', '2026-03-23 09:55:00'),
 (33, 'camille.torres@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-23 10:10:00', 0, NULL, 0, 4, NULL, 'camille.torres@example.com', 'Camille', 'R.', 'Torres', NULL, '1997-01-19', '09170000009', NULL, NULL, NULL, NULL, '2026-03-23 10:10:00', '2026-03-23 10:10:00'),
 (34, 'adrian.navarro@example.com', 'ba6b9cf408a3bc5568cc18317077a3d5fc81849c1b84128180240ab9680d0dd7', '2026-03-23 10:25:00', 0, NULL, 0, 4, NULL, 'adrian.navarro@example.com', 'Adrian', 'V.', 'Navarro', NULL, '1987-10-11', '09170000010', NULL, NULL, NULL, NULL, '2026-03-23 10:25:00', '2026-03-23 10:25:00'),
-(35, 'dong', '$2y$10$aGPL1eUp8Qa8zt0mEnzuvOafz5bg3/BOue8yrMCpGu1NXhE0VY8bW', '2026-04-25 06:49:07', 0, NULL, 0, 2, NULL, 'wintaxpaasa@gmail.com', 'Domingo', 'E.', 'Ancog', NULL, '2004-02-01', '09354786152', 4, NULL, '1234567890', NULL, '2026-04-24 22:49:07', '2026-04-24 22:49:07'),
-(36, 'roberth', '$2y$10$gXgVnMgqOurf5iYkoF7yjOATOjBjxHWgMOw3FxpJ5XFc7oN83.1oi', '2026-04-25 06:49:50', 0, NULL, 0, 3, NULL, 'roberth@gmail.com', 'Roberth', NULL, 'Namoc', NULL, '2004-02-22', NULL, 2, NULL, '1234567890', NULL, '2026-04-24 22:49:50', '2026-07-06 21:11:17');
+(35, 'dong', '$2y$10$aGPL1eUp8Qa8zt0mEnzuvOafz5bg3/BOue8yrMCpGu1NXhE0VY8bW', '2026-04-25 06:49:07', 0, NULL, 0, 2, 3, 'wintaxpaasa@gmail.com', 'Domingo', 'E.', 'Ancog', NULL, '2004-02-01', '09354786152', 4, NULL, '1234567890', NULL, '2026-04-24 22:49:07', '2026-07-09 06:07:33'),
+(36, 'roberth', '$2y$10$gXgVnMgqOurf5iYkoF7yjOATOjBjxHWgMOw3FxpJ5XFc7oN83.1oi', '2026-04-25 06:49:50', 0, NULL, 0, 3, NULL, 'roberth@gmail.com', 'Roberth', NULL, 'Namoc', NULL, '2004-02-22', NULL, 2, NULL, '1234567890', NULL, '2026-04-24 22:49:50', '2026-07-09 05:51:08'),
+(37, 'shahanie', '$2y$10$f2toYHW2Qhj7gF7VYBlqq.jDXAEA/4BuEkynG2M5eteZrkFnxfYaO', '2026-07-09 13:22:11', 0, NULL, 1, 3, NULL, 'michaelnacaya2@gmail.com', 'Shahanie', 'Y.', 'Nanale', NULL, '2004-06-09', '+639354786152', 1, '23213213', NULL, NULL, '2026-07-09 05:22:11', '2026-07-09 05:22:11'),
+(38, 'francis', '$2y$10$oJGSRTA40Koemz9qZk4zU.924DuokL/Jv03eKCMcZ1uAOOHeKNiuy', '2026-07-09 13:23:44', 0, NULL, 1, 3, NULL, 'nacayamjay@gmail.com', 'Francis', 'G.', 'Alaba', NULL, '2005-06-16', '+639354786152', 3, NULL, '1234567890', NULL, '2026-07-09 05:23:44', '2026-07-09 05:23:44');
 
 -- --------------------------------------------------------
 
@@ -1037,7 +1097,9 @@ CREATE TABLE `user_specialization` (
 
 INSERT INTO `user_specialization` (`user_specialization_ID`, `User_id`, `specialization_type_ID`, `assigned_at`) VALUES
 (1, 36, 2, '2026-04-30 22:57:43'),
-(2, 35, 4, '2026-04-30 22:57:43');
+(2, 35, 4, '2026-04-30 22:57:43'),
+(4, 37, 1, '2026-07-09 05:22:11'),
+(5, 38, 3, '2026-07-09 05:23:44');
 
 --
 -- Indexes for dumped tables
@@ -1334,7 +1396,7 @@ ALTER TABLE `appointment`
 -- AUTO_INCREMENT for table `audit_logs`
 --
 ALTER TABLE `audit_logs`
-  MODIFY `audit_logs_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=119;
+  MODIFY `audit_logs_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=133;
 
 --
 -- AUTO_INCREMENT for table `bundle_tasks`
@@ -1412,7 +1474,7 @@ ALTER TABLE `messages`
 -- AUTO_INCREMENT for table `notifications`
 --
 ALTER TABLE `notifications`
-  MODIFY `notifications_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=58;
+  MODIFY `notifications_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=74;
 
 --
 -- AUTO_INCREMENT for table `payment`
@@ -1430,7 +1492,7 @@ ALTER TABLE `payment_type`
 -- AUTO_INCREMENT for table `permissions`
 --
 ALTER TABLE `permissions`
-  MODIFY `permission_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=115;
+  MODIFY `permission_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=119;
 
 --
 -- AUTO_INCREMENT for table `role`
@@ -1442,7 +1504,7 @@ ALTER TABLE `role`
 -- AUTO_INCREMENT for table `role_permissions`
 --
 ALTER TABLE `role_permissions`
-  MODIFY `role_permissions_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=453;
+  MODIFY `role_permissions_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=469;
 
 --
 -- AUTO_INCREMENT for table `services_type`
@@ -1454,7 +1516,7 @@ ALTER TABLE `services_type`
 -- AUTO_INCREMENT for table `settings`
 --
 ALTER TABLE `settings`
-  MODIFY `Settings_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2956;
+  MODIFY `Settings_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3486;
 
 --
 -- AUTO_INCREMENT for table `specialization_type`
@@ -1466,19 +1528,19 @@ ALTER TABLE `specialization_type`
 -- AUTO_INCREMENT for table `status`
 --
 ALTER TABLE `status`
-  MODIFY `Status_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=478;
+  MODIFY `Status_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5198;
 
 --
 -- AUTO_INCREMENT for table `user`
 --
 ALTER TABLE `user`
-  MODIFY `User_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=37;
+  MODIFY `User_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=39;
 
 --
 -- AUTO_INCREMENT for table `user_specialization`
 --
 ALTER TABLE `user_specialization`
-  MODIFY `user_specialization_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `user_specialization_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- Constraints for dumped tables

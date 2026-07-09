@@ -472,19 +472,32 @@ export function Sidebar({
                           }}
                           className={({ isActive }) =>
                             classNames(
-                              "group flex h-10 w-full items-center gap-2 rounded-lg border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
+                              "group flex w-full gap-2 rounded-lg border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
+                              child?.helperText ? "min-h-12 items-start py-2" : "h-10 items-center",
                               isActive ? activeNavItemClasses : inactiveNavItemClasses,
                               routeLoading && "pointer-events-none opacity-60"
                             )
                           }
                           aria-disabled={routeLoading}
                           tabIndex={routeLoading ? -1 : 0}
+                          aria-label={getSidebarItemLabel(child)}
+                          title={getSidebarItemLabel(child)}
                         >
                           <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-current">
                             {child.icon || <span className="h-0 w-0" />}
                           </span>
-
-                          <span className="truncate">{child.label}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="truncate">{child.label}</span>
+                              <SidebarTextBadge label={child?.badgeLabel} />
+                              {normalizeBadgeCount(child?.badgeCount) > 0 ? <SidebarBadge count={child.badgeCount} /> : null}
+                            </span>
+                            {child?.helperText ? (
+                              <span className="mt-0.5 block text-left text-[11px] font-normal leading-4 text-slate-500">
+                                {child.helperText}
+                              </span>
+                            ) : null}
+                          </span>
                         </NavLink>
                       ))}
                     </div>

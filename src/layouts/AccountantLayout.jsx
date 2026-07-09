@@ -30,12 +30,16 @@ import RouteBreadcrumbs from "../components/navigation/RouteBreadcrumbs";
 import { accountantBreadcrumbConfig } from "../config/accountantBreadcrumbConfig";
 import { useModulePermissions } from "../context/ModulePermissionsContext";
 import { useAuth } from "../hooks/useAuth";
-import { usePendingTaskAttentionCount } from "../hooks/usePendingTaskAttentionCount";
+import { useTaskManagementAttentionCounts } from "../hooks/useTaskManagementAttentionCounts";
 import ForgotPasswordModal from "../Pages/auth/forgot_password";
 import AccountantProfile from "../Pages/profile/AccountantProfile";
 import { resolveBackendAssetUrl } from "../services/api";
 import { filterNavItemsByAccess } from "../utils/module_permissions";
-import { buildPendingTaskAttentionMessage } from "../utils/task_attention";
+import {
+  buildPendingClientAppointmentTaskMessage,
+  buildPendingMyTaskStepMessage,
+  buildPendingTaskListMessage,
+} from "../utils/task_attention";
 
 const sidebarIconProps = {
   className: "h-5 w-5",
@@ -240,27 +244,74 @@ export default function AccountantLayout({ user, onLogout, children }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const { permissions } = useModulePermissions();
-  const pendingTaskAttentionCount = usePendingTaskAttentionCount();
+  const { taskPendingCount, clientAppointmentPendingCount, myTaskPendingCount } = useTaskManagementAttentionCounts();
   const displayName = useMemo(() => getUserDisplayName(user), [user]);
   const passwordExpiryLabel = useMemo(() => getProfileMenuExpiryLabel(user), [user]);
   const avatarSrc = useMemo(() => resolveBackendAssetUrl(user?.profile_image), [user]);
   const navItems = useMemo(() => {
     const filteredItems = filterNavItemsByAccess(user, accountantNavItems, permissions);
-    if (pendingTaskAttentionCount <= 0) {
-      return filteredItems;
-    }
+    const taskListHelperText =
+      taskPendingCount > 0
+        ? buildPendingTaskListMessage(taskPendingCount)
+        : "";
+    const clientAppointmentTaskHelperText =
+      clientAppointmentPendingCount > 0
+        ? buildPendingClientAppointmentTaskMessage(clientAppointmentPendingCount)
+        : "";
+    const myTaskHelperText =
+      myTaskPendingCount > 0
+        ? buildPendingMyTaskStepMessage(myTaskPendingCount)
+        : "";
 
-    const helperText = buildPendingTaskAttentionMessage(pendingTaskAttentionCount);
-    return filteredItems.map((item) =>
-      item?.key === "task-management"
-        ? {
-            ...item,
-            badgeCount: pendingTaskAttentionCount,
-            helperText,
+    return filteredItems.map((item) => {
+      if (item?.key === "task-management") {
+        const children = (Array.isArray(item.children) ? item.children : []).map((child) => {
+          if (child?.key === "tasks" && taskPendingCount > 0) {
+            return {
+              ...child,
+              badgeCount: taskPendingCount,
+              helperText: taskListHelperText,
+            };
           }
-        : item
-    );
-  }, [permissions, pendingTaskAttentionCount, user]);
+
+          if (child?.key === "client-appointments" && clientAppointmentPendingCount > 0) {
+            return {
+              ...child,
+              badgeCount: clientAppointmentPendingCount,
+              helperText: clientAppointmentTaskHelperText,
+            };
+          }
+
+          if (child?.key === "work-update" && myTaskPendingCount > 0) {
+            return {
+              ...child,
+              badgeCount: myTaskPendingCount,
+              helperText: myTaskHelperText,
+            };
+          }
+
+          return child;
+        });
+        const visibleTaskManagementCount = children.reduce((total, child) => {
+          const badgeCount = Math.max(0, Math.trunc(Number(child?.badgeCount) || 0));
+          return total + (badgeCount > 0 ? 1 : 0);
+        }, 0);
+
+        return visibleTaskManagementCount > 0
+          ? {
+              ...item,
+              children,
+              badgeCount: visibleTaskManagementCount,
+            }
+          : {
+              ...item,
+              children,
+            };
+      }
+
+      return item;
+    });
+  }, [clientAppointmentPendingCount, myTaskPendingCount, permissions, taskPendingCount, user]);
   const profileItems = useMemo(() => {
     const items = [
       {

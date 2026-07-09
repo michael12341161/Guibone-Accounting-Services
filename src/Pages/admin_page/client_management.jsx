@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapPin } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { MapPin, UserX, Users } from "lucide-react";
 import Swal from "sweetalert2";
 import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
 import BusinessAddressMapSelector from "../../components/business/BusinessAddressMapSelector";
@@ -181,6 +182,19 @@ function getTradeName(client) {
 
 function getBusinessLocation(client) {
   return buildBusinessAddress(client);
+}
+
+function hasUploadedBusinessPermit(client) {
+  const value = client?.has_business_permit;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value > 0;
+
+  const normalized = String(value ?? "").trim().toLowerCase();
+  return ["1", "true", "yes", "y"].includes(normalized);
+}
+
+function hasMissingBusinessPermit(client) {
+  return !hasUploadedBusinessPermit(client);
 }
 
 function hasBusinessDetails(business) {
@@ -682,6 +696,8 @@ export default function ClientManagement({
   showAddClientButton = true,
 }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { permissions } = useModulePermissions();
   const [clients, setClients] = useState([]);
   const [businessTypes, setBusinessTypes] = useState([]);
@@ -713,6 +729,12 @@ export default function ClientManagement({
   const [requestingAccess, setRequestingAccess] = useState(false);
   const [statusActionClientId, setStatusActionClientId] = useState(null);
   const locationRequestIdRef = useRef(0);
+
+  const isInactiveClientView = String(clientStatusFilter || "").trim().toLowerCase() === "inactive";
+  const routePrefix = useMemo(() => {
+    const firstSegment = String(pathname || "").split("/").filter(Boolean)[0];
+    return firstSegment ? `/${firstSegment}` : "/admin";
+  }, [pathname]);
 
   const canViewClientManagement = hasFeatureActionAccess(user, "client-management", "view", permissions);
   const canEditClientManagement = hasFeatureActionAccess(user, "client-management", "edit", permissions);
@@ -1477,6 +1499,7 @@ export default function ClientManagement({
         key: client.id ?? `${fullName(client)}-${startIndex + idx}`,
         index: startIndex + idx + 1,
         clientName: fullName(client) || "-",
+        missingBusinessPermit: hasMissingBusinessPermit(client),
         tradeName: getTradeName(client) || "-",
         businessType: client.business_type || "-",
         businessLocation: getBusinessLocation(client),
@@ -1489,7 +1512,21 @@ export default function ClientManagement({
   const columns = useMemo(
     () => [
       { key: "index", header: "#", width: "8%" },
-      { key: "clientName", header: "Client Name", width: "16%" },
+      {
+        key: "clientName",
+        header: "Client Name",
+        width: "16%",
+        render: (value, row) => (
+          <div className="min-w-0">
+            <div className={`break-words font-medium ${row.missingBusinessPermit ? "text-amber-900" : "text-slate-800"}`}>
+              {value}
+            </div>
+            {row.missingBusinessPermit ? (
+              <div className="mt-0.5 text-xs font-medium text-amber-700">No business permit</div>
+            ) : null}
+          </div>
+        ),
+      },
       { key: "tradeName", header: "Trade Name", width: "15%" },
       { key: "businessType", header: "Type of Business", width: "15%" },
       {
@@ -1611,23 +1648,46 @@ export default function ClientManagement({
     ]
   );
 
+  const clientStatusNavLabel = isInactiveClientView ? "Active Clients" : "Inactive Clients";
+  const clientStatusNavPath = isInactiveClientView
+    ? `${routePrefix}/client-management`
+    : `${routePrefix}/client-management/inactive-users`;
+  const showClientStatusNavButton = canViewClientManagement;
+  const showClientAddButton = canAddNewClient && showAddClientButton;
+  const showClientHeaderActions = showClientStatusNavButton || showClientAddButton;
+
   return (
     <div className="space-y-4">
       <Card compact>
         <CardHeader
           action={
-            canAddNewClient && showAddClientButton ? (
-              <Button
-                variant="success"
-                size="sm"
-                onClick={onOpenAdd}
-                title="Add Client"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 6a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 12 6z" />
-                </svg>
-                Add Client
-              </Button>
+            showClientHeaderActions ? (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {showClientStatusNavButton ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate(clientStatusNavPath)}
+                    title={clientStatusNavLabel}
+                  >
+                    {isInactiveClientView ? <Users className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
+                    {clientStatusNavLabel}
+                  </Button>
+                ) : null}
+                {showClientAddButton ? (
+                  <Button
+                    variant="success"
+                    size="sm"
+                    onClick={onOpenAdd}
+                    title="Add Client"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 6a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 12 6z" />
+                    </svg>
+                    Add Client
+                  </Button>
+                ) : null}
+              </div>
             ) : null
           }
         >
@@ -1675,6 +1735,7 @@ export default function ClientManagement({
             keyField="key"
             compact
             striped={false}
+            getRowClassName={(row) => (row.missingBusinessPermit ? "!bg-amber-50" : "")}
             emptyMessage={emptyMessage}
             className="shadow-none"
           />

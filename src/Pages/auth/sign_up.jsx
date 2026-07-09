@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { appLogo } from "../../assets/branding";
@@ -80,6 +80,7 @@ const REQUIRED_SIGNUP_DOCUMENT_KEYS = new Set([
 const DUPLICATE_EMAIL_MESSAGE =
   "This email already has an account. Please use a different email or login instead.";
 const EMAIL_CHECK_DEBOUNCE_MS = 400;
+const STEP_CHANGE_SUBMIT_GUARD_MS = 900;
 
 const SIGNUP_STEPS = [
   {
@@ -403,10 +404,12 @@ export default function SignUpPage({ embedded = false, onClose }) {
   const [documentFiles, setDocumentFiles] = useState({});
   const [createdClientId, setCreatedClientId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [emailError, setEmailError] = useErrorToastState("");
   const [checkingEmail, setCheckingEmail] = useState(false);
   const emailCheckRequestRef = useRef(0);
+  const lastStepChangeAtRef = useRef(0);
+  const finalSubmitRequestedRef = useRef(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const signupDocumentTypes = useMemo(
@@ -425,6 +428,13 @@ export default function SignUpPage({ embedded = false, onClose }) {
     () => requiredDocumentTypes.map((document) => formatDocumentTypeLabel(document.name)),
     [requiredDocumentTypes]
   );
+  const handleAddressSelectionChange = useCallback((nextAddress) => {
+    setForm((prev) => ({
+      ...prev,
+      address: nextAddress,
+    }));
+  }, []);
+
   const {
     provinceOptions,
     cityOptions,
@@ -440,11 +450,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
     isBarangayDisabled,
   } = useAddress({
     value: form.address,
-    onChange: (nextAddress) =>
-      setForm((prev) => ({
-        ...prev,
-        address: nextAddress,
-      })),
+    onChange: handleAddressSelectionChange,
   });
   const provinceName = useMemo(
     () => selectedProvince?.name || selectedProvince?.province_name || form.address.province || "",
@@ -476,9 +482,16 @@ export default function SignUpPage({ embedded = false, onClose }) {
   const passwordToggleClassName = embedded
     ? "rounded-md px-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
     : "rounded-lg px-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600";
-  const goToStep = (index) => {
+
+  const goToStep = useCallback((index) => {
+    finalSubmitRequestedRef.current = false;
+    lastStepChangeAtRef.current = Date.now();
     setActiveStepIndex(Math.max(0, Math.min(SIGNUP_STEPS.length - 1, index)));
-  };
+  }, []);
+
+  const requestFinalSubmit = useCallback(() => {
+    finalSubmitRequestedRef.current = true;
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -565,7 +578,26 @@ export default function SignUpPage({ embedded = false, onClose }) {
     };
   }, []);
 
-  const handleChange = (event) => {
+  const businessAddressValue = useMemo(
+    () => ({
+      street: form.business.business_address,
+      barangay: form.business.business_barangay,
+      city: form.business.business_city,
+      province: form.business.business_province,
+      postalCode: form.business.business_postal_code,
+      country: form.business.business_country,
+    }),
+    [
+      form.business.business_address,
+      form.business.business_barangay,
+      form.business.business_city,
+      form.business.business_country,
+      form.business.business_postal_code,
+      form.business.business_province,
+    ]
+  );
+
+  const handleChange = useCallback((event) => {
     const { name, value, type, checked } = event.target;
 
     if (name === "email") {
@@ -577,9 +609,9 @@ export default function SignUpPage({ embedded = false, onClose }) {
       ...prev,
       [name]: type === "checkbox" ? checked : value,
     }));
-  };
+  }, [setEmailError, setError]);
 
-  const handleBusinessChange = (event) => {
+  const handleBusinessChange = useCallback((event) => {
     const { name, value } = event.target;
     setForm((prev) => ({
       ...prev,
@@ -588,9 +620,9 @@ export default function SignUpPage({ embedded = false, onClose }) {
         [name]: value,
       },
     }));
-  };
+  }, []);
 
-  const handleBusinessLocationChange = (nextAddress) => {
+  const handleBusinessLocationChange = useCallback((nextAddress) => {
     setForm((prev) => ({
       ...prev,
       business: {
@@ -603,9 +635,9 @@ export default function SignUpPage({ embedded = false, onClose }) {
         business_country: nextAddress.country || prev.business.business_country || "Philippines",
       },
     }));
-  };
+  }, []);
 
-  const handleAddressChange = (event) => {
+  const handleAddressChange = useCallback((event) => {
     const { name, value } = event.target;
     setForm((prev) => ({
       ...prev,
@@ -614,14 +646,14 @@ export default function SignUpPage({ embedded = false, onClose }) {
         [name]: value,
       },
     }));
-  };
+  }, []);
 
-  const handleDocumentFileChange = (documentId, file) => {
+  const handleDocumentFileChange = useCallback((documentId, file) => {
     setDocumentFiles((prev) => ({
       ...prev,
       [String(documentId)]: file || null,
     }));
-  };
+  }, []);
 
   useEffect(() => {
     if (!systemConfig.allowClientSelfSignup) {
@@ -673,7 +705,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [form.email, systemConfig.allowClientSelfSignup]);
+  }, [form.email, setEmailError, systemConfig.allowClientSelfSignup]);
 
   const uploadClientDocuments = async (clientId) => {
     const uploads = signupDocumentTypes
@@ -848,6 +880,18 @@ export default function SignUpPage({ embedded = false, onClose }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+
+    if (!isLastStep) {
+      finalSubmitRequestedRef.current = false;
+      goToStep(activeStepIndex + 1);
+      return;
+    }
+
+    if (!finalSubmitRequestedRef.current || Date.now() - lastStepChangeAtRef.current < STEP_CHANGE_SUBMIT_GUARD_MS) {
+      finalSubmitRequestedRef.current = false;
+      return;
+    }
+    finalSubmitRequestedRef.current = false;
 
     if (!systemConfig.allowClientSelfSignup) {
       setError(signupDisabledMessage || "Client sign-up is currently unavailable.");
@@ -1312,14 +1356,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
                   />
                   <div className={nestedSectionClassName}>
                     <BusinessAddressMapSelector
-                      value={{
-                        street: form.business.business_address,
-                        barangay: form.business.business_barangay,
-                        city: form.business.business_city,
-                        province: form.business.business_province,
-                        postalCode: form.business.business_postal_code,
-                        country: form.business.business_country,
-                      }}
+                      value={businessAddressValue}
                       onChange={handleBusinessLocationChange}
                       compact={embedded}
                     />
@@ -1419,7 +1456,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                       {!isLastStep ? (
                         <button
                           type="button"
-                          onClick={() => goToStep(activeStepIndex + 1)}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            goToStep(activeStepIndex + 1);
+                          }}
                           disabled={submitting || checkingEmail || Boolean(emailError)}
                           className={`${embedded ? "px-5 py-2 text-[11px]" : "px-6 py-3 text-sm"} inline-flex items-center justify-center rounded-md bg-emerald-600 font-semibold text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-70`}
                         >
@@ -1428,6 +1469,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
                       ) : (
                         <button
                           type="submit"
+                          onClick={requestFinalSubmit}
                           disabled={submitting || checkingEmail || Boolean(emailError) || !systemConfig.allowClientSelfSignup}
                           className={`${embedded ? "px-5 py-2 text-[11px]" : "px-6 py-3 text-sm"} inline-flex items-center justify-center rounded-md bg-emerald-600 font-semibold text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-70`}
                         >

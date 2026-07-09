@@ -171,6 +171,19 @@ function getBusinessLocation(client) {
   return buildBusinessAddress(client);
 }
 
+function hasUploadedBusinessPermit(client) {
+  const value = client?.has_business_permit;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value > 0;
+
+  const normalized = String(value ?? "").trim().toLowerCase();
+  return ["1", "true", "yes", "y"].includes(normalized);
+}
+
+function hasMissingBusinessPermit(client) {
+  return !hasUploadedBusinessPermit(client);
+}
+
 function hasBusinessDetails(business) {
   return [
     business?.trade_name,
@@ -1493,6 +1506,7 @@ export default function ClientManagementSecretary() {
         key: client.id ?? `${fullName(client)}-${startIndex + idx}`,
         index: startIndex + idx + 1,
         clientName: fullName(client) || "-",
+        missingBusinessPermit: hasMissingBusinessPermit(client),
         tradeName: getTradeName(client) || "-",
         businessType: client.business_type || "-",
         businessLocation: getBusinessLocation(client),
@@ -1505,7 +1519,21 @@ export default function ClientManagementSecretary() {
   const columns = useMemo(
     () => [
       { key: "index", header: "#", width: "8%" },
-      { key: "clientName", header: "Client Name", width: "16%" },
+      {
+        key: "clientName",
+        header: "Client Name",
+        width: "16%",
+        render: (value, row) => (
+          <div className="min-w-0">
+            <div className={`break-words font-medium ${row.missingBusinessPermit ? "text-amber-900" : "text-slate-800"}`}>
+              {value}
+            </div>
+            {row.missingBusinessPermit ? (
+              <div className="mt-0.5 text-xs font-medium text-amber-700">No business permit</div>
+            ) : null}
+          </div>
+        ),
+      },
       { key: "tradeName", header: "Trade Name", width: "15%" },
       { key: "businessType", header: "Type of Business", width: "15%" },
       {
@@ -1695,6 +1723,7 @@ export default function ClientManagementSecretary() {
             keyField="key"
             compact
             striped={false}
+            getRowClassName={(row) => (row.missingBusinessPermit ? "!bg-amber-50" : "")}
             emptyMessage="No clients found."
             className="shadow-none"
           />
