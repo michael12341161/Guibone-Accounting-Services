@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { appLogo } from "../../assets/branding";
+import {
+  isLoginBackgroundImagePreloaded,
+  loginBackgroundImage,
+  preloadLoginBackgroundImage,
+} from "../../utils/login_background_preload";
 import { api, DEFAULT_SECURITY_SETTINGS, fetchSecuritySettings } from "../../services/api";
 import { consumeAuthNotice, getHomePathForRole } from "../../context/AuthContext";
 import { useAuth } from "../../hooks/useAuth";
@@ -49,6 +54,7 @@ export default function LoginPage() {
   const [forgotDefaultEmail, setForgotDefaultEmail] = useState("");
   const [forgotPasswordExpiryDaysOverride, setForgotPasswordExpiryDaysOverride] = useState(null);
   const [securitySettings, setSecuritySettings] = useState(DEFAULT_SECURITY_SETTINGS);
+  const [backgroundReady, setBackgroundReady] = useState(() => isLoginBackgroundImagePreloaded());
 
   const clearErrorTimerRef = useRef(null);
   const usernameRef = useRef(null);
@@ -62,6 +68,23 @@ export default function LoginPage() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, []);
+
+  useEffect(() => {
+    if (backgroundReady) {
+      return undefined;
+    }
+
+    let active = true;
+    preloadLoginBackgroundImage().then(() => {
+      if (active) {
+        setBackgroundReady(true);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [backgroundReady]);
 
   useEffect(() => {
     let active = true;
@@ -91,7 +114,7 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthReady) {
+    if (!isAuthReady || !backgroundReady) {
       return;
     }
 
@@ -103,7 +126,7 @@ export default function LoginPage() {
     if (isAuthenticated) {
       navigate(getHomePathForRole(user || role), { replace: true });
     }
-  }, [isAuthReady, isAuthenticated, navigate, role, user]);
+  }, [backgroundReady, isAuthReady, isAuthenticated, navigate, role, user]);
 
   useEffect(() => {
     return () => {
@@ -277,7 +300,7 @@ export default function LoginPage() {
     }
   };
 
-  if (!isAuthReady) {
+  if (!isAuthReady || !backgroundReady) {
     return (
       <div className="mx-auto min-h-screen max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
         <RouteLoadingPanel />
@@ -286,19 +309,29 @@ export default function LoginPage() {
   }
 
   return (
-    <div
-      className={`min-h-screen transition-colors duration-300 ${
-        isDarkMode
-          ? "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.16),_transparent_28%),linear-gradient(180deg,_#020617_0%,_#0f172a_100%)]"
-          : "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.12),_transparent_25%),linear-gradient(180deg,_#f8fafc_0%,_#ecfdf5_100%)]"
-      }`}
-    >
+    <div className="relative min-h-screen bg-slate-950 transition-colors duration-300">
+      <img
+        src={loginBackgroundImage}
+        alt=""
+        aria-hidden="true"
+        loading="eager"
+        decoding="sync"
+        fetchPriority="high"
+        className="absolute inset-0 h-full w-full object-cover"
+      />
+      <div
+        className={`absolute inset-0 ${
+          isDarkMode
+            ? "bg-[linear-gradient(90deg,_rgba(2,6,23,0.86)_0%,_rgba(2,6,23,0.52)_48%,_rgba(2,6,23,0.74)_100%)]"
+            : "bg-[linear-gradient(90deg,_rgba(15,23,42,0.62)_0%,_rgba(15,23,42,0.18)_48%,_rgba(248,250,252,0.72)_100%)]"
+        }`}
+      />
       <style>{loginAnimStyles}</style>
 
-      <div className="grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]">
+      <div className="relative z-10 grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]">
         <LoginVisualPanel />
 
-        <div className="flex items-center justify-center p-4 sm:p-6 lg:p-8">
+        <div className="flex items-center justify-center bg-white/72 p-4 backdrop-blur-[2px] sm:p-6 lg:bg-white/58 lg:p-8 lg:backdrop-blur-sm">
           <div className="login-fade-up w-full max-w-sm">
             <div className="mb-4 flex items-center justify-start">
               <Link
@@ -354,12 +387,12 @@ export default function LoginPage() {
             />
             <SignUpModal open={signupOpen} onClose={() => setSignupOpen(false)} />
 
-            <p className="mt-4 text-center text-[11px] text-slate-500">
-              By continuing, you agree to our <span className="text-slate-600">Terms</span> and{" "}
-              <span className="text-slate-600">Privacy Policy</span>.
+            <p className="mt-4 text-center text-[11px] text-white">
+              By continuing, you agree to our <span className="text-white">Terms</span> and{" "}
+              <span className="text-white">Privacy Policy</span>.
             </p>
 
-            <p className="mt-2 text-center text-[11px] text-slate-500">
+            <p className="mt-2 text-center text-[11px] text-white">
               Client accounts sign in using the email address submitted during registration.
             </p>
           </div>

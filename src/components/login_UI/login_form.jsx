@@ -77,8 +77,6 @@ export default function LoginForm({
 
   return (
     <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-white shadow-[0_22px_70px_-54px_rgba(15,23,42,0.65)]">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.14),_transparent_38%),radial-gradient(circle_at_bottom_right,_rgba(59,130,246,0.10),_transparent_40%)]" />
-
       <div className="relative border-b border-slate-200 p-4 sm:p-5">
         <h1 className="text-lg font-semibold tracking-tight text-slate-900">Welcome back</h1>
         <p className="mt-0.5 text-[11px] text-slate-500">Sign in to continue to your account.</p>

@@ -1,7 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { LoaderCircle, MapPin } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  CalendarCheck,
+  CheckCircle2,
+  ClipboardList,
+  FileText,
+  LoaderCircle,
+  LockKeyhole,
+  Mail,
+  MapPin,
+  Menu,
+  Phone,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -17,6 +33,10 @@ import { getHomePathForRole } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../services/api";
+import {
+  loginBackgroundImage,
+  preloadLoginBackgroundImage,
+} from "../../utils/login_background_preload";
 import { showErrorToast, showSuccessToast } from "../../utils/feedback";
 import { DEFAULT_MAP_ZOOM, geocodeBusinessAddress } from "../../utils/business_location";
 import { getUserRole } from "../../utils/helpers";
@@ -87,41 +107,50 @@ const serviceItems = [
   {
     title: "DTI / SEC Registration",
     description: "Guide new businesses through complete registration steps, submissions, and approval tracking.",
+    icon: Building2,
   },
   {
     title: "BIR Registration",
     description: "Monitor BIR compliance requirements, deadlines, and filing milestones with clear status updates.",
+    icon: FileText,
   },
   {
     title: "SSS, PhilHealth & Pag-IBIG Registration",
     description: "Track agency registrations, supporting requirements, and filing progress for employer compliance.",
+    icon: Users,
   },
   {
     title: "Tax Consultation",
     description: "Track consultations, notes, and next actions for smarter tax planning and compliance.",
+    icon: ClipboardList,
   },
   {
     title: "Audit Services",
     description: "Organize audit requests, working papers, and progress monitoring across stakeholders.",
+    icon: CheckCircle2,
   },
   {
     title: "Client Record Management",
     description: "Keep client profiles, business data, documents, and requests secured and easy to retrieve.",
+    icon: LockKeyhole,
   },
 ];
 
 const aboutHighlights = [
   {
     title: "Role-based workflows",
-    description: "Admins, accountants, secretaries, and clients see only what they need—nothing more.",
+    description: "Admins, accountants, secretaries, and clients see only what they need.",
+    icon: ShieldCheck,
   },
   {
     title: "Clear progress monitoring",
     description: "Track tasks, requirements, and service steps from intake to completion in one timeline.",
+    icon: ClipboardList,
   },
   {
-    title: "Scheduling & follow-ups",
+    title: "Scheduling and follow-ups",
     description: "Coordinate appointments and reminders so no filing deadline is missed.",
+    icon: CalendarCheck,
   },
 ];
 
@@ -131,18 +160,27 @@ const contactItems = [
     value: "nacaya.michael123@gmail.com",
     href: "mailto:nacaya.michael123@gmail.com",
     description: "For account access, onboarding support, and general client concerns.",
+    icon: Mail,
   },
   {
     label: "Phone",
     value: "+63 935 478 6152",
     href: "tel:+639354786152",
     description: "Reach the office for appointment coordination and follow-up questions.",
+    icon: Phone,
   },
   {
     label: "Address",
     value: OFFICE_ADDRESS,
     description: "Visit for in-person consultations, document submission, and assistance.",
+    icon: MapPin,
   },
+];
+
+const workflowSteps = [
+  { step: "1", title: "Submit", desc: "Upload requirements and provide client details." },
+  { step: "2", title: "Track", desc: "See real-time updates across tasks and appointments." },
+  { step: "3", title: "Complete", desc: "Get notified when the service is finished." },
 ];
 
 const initialContactForm = {
@@ -156,7 +194,7 @@ function cx(...classes) {
 }
 
 function Container({ className, children }) {
-  return <div className={cx("mx-auto w-full max-w-6xl px-4 sm:px-5 lg:px-6", className)}>{children}</div>;
+  return <div className={cx("mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", className)}>{children}</div>;
 }
 
 function NavLink({ href, children, active, onClick, isDarkMode }) {
@@ -166,15 +204,14 @@ function NavLink({ href, children, active, onClick, isDarkMode }) {
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={cx(
-        "relative inline-flex h-9 items-center justify-center px-1 text-xs font-semibold transition-colors duration-300",
-        "after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:origin-left after:scale-x-0 after:rounded-full after:transition-transform after:duration-300",
+        "inline-flex h-10 items-center justify-center rounded-lg px-3 text-xs font-medium transition-colors duration-200",
         active
           ? isDarkMode
-            ? "text-emerald-200 after:scale-x-100 after:bg-emerald-300"
-            : "text-emerald-800 after:scale-x-100 after:bg-emerald-600"
+            ? "bg-emerald-900 text-emerald-100"
+            : "bg-emerald-50 text-emerald-800"
           : isDarkMode
-            ? "text-slate-200/90 after:bg-emerald-300 hover:text-white hover:after:scale-x-100"
-            : "text-slate-700 after:bg-emerald-600 hover:text-emerald-700 hover:after:scale-x-100"
+            ? "text-slate-300 hover:bg-slate-900 hover:text-white"
+            : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
       )}
     >
       {children}
@@ -183,34 +220,22 @@ function NavLink({ href, children, active, onClick, isDarkMode }) {
 }
 
 function MobileMenuButton({ open, onClick, isDarkMode }) {
+  const Icon = open ? X : Menu;
+
   return (
     <button
       type="button"
       onClick={onClick}
       className={cx(
-        "inline-flex items-center justify-center rounded-xl border p-2 shadow-sm transition lg:hidden",
+        "inline-flex h-10 w-10 items-center justify-center rounded-lg border shadow-sm transition-colors duration-200 lg:hidden",
         isDarkMode
-          ? "border-slate-800 bg-slate-950/60 text-slate-100 hover:bg-slate-900/70"
+          ? "border-slate-800 bg-slate-950 text-slate-100 hover:bg-slate-900"
           : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
       )}
       aria-expanded={open}
       aria-label="Toggle navigation"
     >
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-        {open ? (
-          <path
-            fillRule="evenodd"
-            d="M5.47 5.47a.75.75 0 0 1 1.06 0L12 10.94l5.47-5.47a.75.75 0 1 1 1.06 1.06L13.06 12l5.47 5.47a.75.75 0 1 1-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 1 1-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 0 1 0-1.06Z"
-            clipRule="evenodd"
-          />
-        ) : (
-          <path
-            fillRule="evenodd"
-            d="M3.75 5.25A.75.75 0 0 1 4.5 4.5h15a.75.75 0 0 1 0 1.5h-15a.75.75 0 0 1-.75-.75Zm0 6.75a.75.75 0 0 1 .75-.75h15a.75.75 0 0 1 0 1.5h-15a.75.75 0 0 1-.75-.75Zm0 6.75a.75.75 0 0 1 .75-.75h15a.75.75 0 0 1 0 1.5h-15a.75.75 0 0 1-.75-.75Z"
-            clipRule="evenodd"
-          />
-        )}
-      </svg>
+      <Icon className="h-5 w-5" strokeWidth={1.8} />
     </button>
   );
 }
@@ -218,25 +243,20 @@ function MobileMenuButton({ open, onClick, isDarkMode }) {
 function SectionHeader({ eyebrow, title, description, align = "left", isDarkMode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.6 }}
-      className={cx("max-w-2xl", align === "center" && "mx-auto text-center")}
+      transition={{ duration: 0.45 }}
+      className={cx("max-w-3xl", align === "center" && "mx-auto text-center")}
     >
-      <p
-        className={cx(
-          "text-[0.65rem] font-semibold uppercase tracking-[0.18em]",
-          isDarkMode ? "text-emerald-300" : "text-emerald-700"
-        )}
-      >
+      <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
         {eyebrow}
       </p>
-      <h2 className={cx("mt-3 text-2xl font-semibold tracking-tight sm:text-3xl", isDarkMode ? "text-white" : "text-slate-900")}>
+      <h2 className={cx("mt-3 text-xs font-semibold sm:text-sm", isDarkMode ? "text-white" : "text-slate-950")}>
         {title}
       </h2>
       {description ? (
-        <p className={cx("mt-3 text-sm leading-6", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+        <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
           {description}
         </p>
       ) : null}
@@ -248,113 +268,91 @@ function StatPill({ label, value, isDarkMode }) {
   return (
     <div
       className={cx(
-        "rounded-lg border px-3 py-2",
-        isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-white"
+        "h-full rounded-lg border p-4 shadow-sm",
+        isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
       )}
     >
-      <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-slate-300" : "text-slate-500")}>
-        {label}
-      </p>
-      <p className={cx("mt-1.5 text-base font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>
-        {value}
-      </p>
+      <p className={cx("text-[0.68rem] font-medium", isDarkMode ? "text-slate-400" : "text-slate-500")}>{label}</p>
+      <p className={cx("mt-2 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{value}</p>
     </div>
   );
 }
 
-function FeatureCard({ title, description, icon, isDarkMode }) {
+function FeatureCard({ title, description, icon: Icon, isDarkMode }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
+    <motion.article
+      initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.5 }}
-      whileHover={{ y: -5 }}
+      transition={{ duration: 0.4 }}
+      whileHover={{ y: -4 }}
       className={cx(
-        "group rounded-lg border p-4 transition-all duration-300 hover:shadow-lg",
+        "group h-full rounded-lg border p-5 shadow-sm transition-all duration-200 hover:shadow-md",
         isDarkMode
-          ? "border-slate-800 bg-slate-950/40 hover:bg-slate-950/70 hover:border-emerald-500/30"
-          : "border-slate-200 bg-white/80 hover:bg-white hover:border-emerald-200"
+          ? "border-slate-800 bg-slate-900 hover:border-emerald-700"
+          : "border-slate-200 bg-white hover:border-emerald-200"
       )}
     >
       <div
         className={cx(
-          "flex h-9 w-9 items-center justify-center rounded-lg ring-1 ring-inset transition-transform duration-300 group-hover:scale-105",
-          isDarkMode ? "bg-emerald-500/10 text-emerald-200 ring-emerald-400/20" : "bg-emerald-50 text-emerald-700 ring-emerald-200"
+          "flex h-10 w-10 items-center justify-center rounded-lg transition-transform duration-200 group-hover:-translate-y-0.5",
+          isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700"
         )}
       >
-        {icon}
+        <Icon className="h-5 w-5" strokeWidth={1.8} />
       </div>
-      <h3 className={cx("mt-3 text-sm font-semibold tracking-tight", isDarkMode ? "text-white" : "text-slate-900")}>{title}</h3>
-      <p className={cx("mt-1.5 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
-      <div className={cx("mt-4 h-px w-full", isDarkMode ? "bg-white/5" : "bg-slate-100")} />
-      <p className={cx("mt-3 text-xs font-semibold transition-colors duration-300", isDarkMode ? "text-emerald-200 group-hover:text-emerald-400" : "text-emerald-700 group-hover:text-emerald-600")}>
-        Organized. Trackable. Secure.
-      </p>
-    </motion.div>
+      <h3 className={cx("mt-4 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{title}</h3>
+      <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
+    </motion.article>
   );
 }
 
-function ServiceCard({ title, description, isDarkMode }) {
+function ServiceCard({ title, description, icon: Icon, isDarkMode }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
+    <motion.article
+      initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.5 }}
-      whileHover={{ y: -5 }}
+      transition={{ duration: 0.4 }}
+      whileHover={{ y: -4 }}
       className={cx(
-        "group rounded-lg border p-4 shadow-sm transition-all duration-300 hover:shadow-lg",
+        "group flex h-full flex-col rounded-lg border p-5 shadow-sm transition-all duration-200 hover:shadow-md",
         isDarkMode
-          ? "border-slate-800 bg-slate-950/35 hover:bg-slate-950/60 hover:border-emerald-500/30"
-          : "border-slate-200 bg-white/80 hover:bg-white hover:border-emerald-200"
+          ? "border-slate-800 bg-slate-900 hover:border-emerald-700"
+          : "border-slate-200 bg-white hover:border-emerald-200"
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-4">
         <div
           className={cx(
-            "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-300 group-hover:scale-105",
-            isDarkMode ? "bg-emerald-500/10 text-emerald-200" : "bg-emerald-50 text-emerald-700"
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:-translate-y-0.5",
+            isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700"
           )}
         >
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path
-              d="M9 12l2 2 4-5"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.4"
-            />
-          </svg>
+          <Icon className="h-5 w-5" strokeWidth={1.8} />
         </div>
         <div className="min-w-0">
-          <h3 className={cx("text-sm font-semibold tracking-tight", isDarkMode ? "text-white" : "text-slate-900")}>{title}</h3>
-          <p className={cx("mt-1.5 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
+          <h3 className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{title}</h3>
+          <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
         </div>
       </div>
-    </motion.div>
+    </motion.article>
   );
 }
 
 function ContactInput({ label, name, value, onChange, type = "text", placeholder, multiline = false, isDarkMode }) {
   const sharedClassName = cx(
-    "w-full rounded-lg border px-3 py-2.5 text-xs shadow-sm outline-none transition focus:ring-2",
+    "w-full rounded-lg border px-4 py-3 text-xs shadow-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-emerald-500",
     isDarkMode
-      ? "border-slate-800 bg-slate-950/40 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:ring-emerald-400/15"
-      : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-emerald-500/15"
+      ? "border-slate-800 bg-slate-950 text-white placeholder:text-slate-500 focus:border-emerald-500"
+      : "border-slate-300 bg-white text-slate-950 placeholder:text-slate-400 focus:border-emerald-500"
   );
 
   return (
     <label className="block">
-      <span className={cx("mb-1.5 block text-xs font-semibold", isDarkMode ? "text-slate-200" : "text-slate-700")}>{label}</span>
+      <span className={cx("mb-2 block text-xs font-semibold", isDarkMode ? "text-slate-200" : "text-slate-700")}>
+        {label}
+      </span>
       {multiline ? (
         <textarea
           name={name}
@@ -362,7 +360,7 @@ function ContactInput({ label, name, value, onChange, type = "text", placeholder
           onChange={onChange}
           placeholder={placeholder}
           rows={5}
-          className={cx(sharedClassName, "min-h-[120px] resize-y")}
+          className={cx(sharedClassName, "min-h-[140px] resize-y")}
           required
         />
       ) : (
@@ -380,44 +378,48 @@ function ContactInput({ label, name, value, onChange, type = "text", placeholder
   );
 }
 
-function ContactInfoItem({ label, value, description, href, isDarkMode }) {
+function ContactInfoItem({ label, value, description, href, icon: Icon, isDarkMode }) {
   const valueContent = href ? (
     <a
       href={href}
-      className={cx("text-sm font-semibold transition break-words", isDarkMode ? "text-white hover:text-emerald-200" : "text-slate-900 hover:text-emerald-700")}
+      className={cx(
+        "text-xs font-semibold transition-colors duration-200 break-words",
+        isDarkMode ? "text-white hover:text-emerald-200" : "text-slate-950 hover:text-emerald-700"
+      )}
     >
       {value}
     </a>
   ) : (
-    <p className={cx("text-sm font-semibold break-words", isDarkMode ? "text-white" : "text-slate-900")}>{value}</p>
+    <p className={cx("text-xs font-semibold break-words", isDarkMode ? "text-white" : "text-slate-950")}>{value}</p>
   );
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: -20 }}
-      whileInView={{ opacity: 1, x: 0 }}
+    <motion.article
+      initial={{ opacity: 0, y: 16 }}
+      whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.5 }}
-      whileHover={{ scale: 1.02 }}
+      transition={{ duration: 0.4 }}
       className={cx(
-        "flex items-start gap-3 rounded-lg border p-4 transition-all duration-300 hover:shadow-md",
-        isDarkMode ? "border-slate-800 bg-slate-950/35 hover:bg-slate-950/50 hover:border-emerald-500/30" : "border-slate-200 bg-white/80 hover:bg-white hover:border-emerald-200"
+        "flex h-full items-start gap-4 rounded-lg border p-5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md",
+        isDarkMode
+          ? "border-slate-800 bg-slate-900 hover:border-emerald-700"
+          : "border-slate-200 bg-white hover:border-emerald-200"
       )}
     >
       <div
         className={cx(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold",
-          isDarkMode ? "bg-emerald-500/10 text-emerald-200" : "bg-emerald-50 text-emerald-700"
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
+          isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700"
         )}
       >
-        {label.charAt(0)}
+        <Icon className="h-5 w-5" strokeWidth={1.8} />
       </div>
       <div className="min-w-0">
-        <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>{label}</p>
-        <div className="mt-1.5">{valueContent}</div>
-        <p className={cx("mt-1.5 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
+        <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-slate-400" : "text-slate-500")}>{label}</p>
+        <div className="mt-2">{valueContent}</div>
+        <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
       </div>
-    </motion.div>
+    </motion.article>
   );
 }
 
@@ -468,100 +470,122 @@ function OfficeMapCard({ isDarkMode }) {
     : OFFICE_MAP_SEARCH_URL;
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.45 }}
       className={cx(
-        "mt-6 rounded-lg border p-4 sm:p-5",
-        isDarkMode ? "border-slate-800 bg-slate-950/35" : "border-slate-200 bg-white"
+        "rounded-lg border p-4 shadow-sm sm:p-5 lg:p-6",
+        isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
       )}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
+        <div className="overflow-hidden rounded-lg">
+          <img
+            src={loginBackgroundImage}
+            alt="Guibone Accounting Services office"
+            className="h-auto w-full rounded-lg object-contain shadow-sm"
+          />
+        </div>
+
         <div className="min-w-0">
-          <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-emerald-200" : "text-emerald-700")}>
-            Office location
-          </p>
-          <p className={cx("mt-2 text-base font-semibold tracking-tight", isDarkMode ? "text-white" : "text-slate-900")}>
-            {OFFICE_ADDRESS}
-          </p>
-          <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-            {OFFICE_ADDRESS_DESCRIPTION}
-          </p>
-        </div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
+                Office location
+              </p>
+              <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
+                {OFFICE_NAME}
+              </h3>
+              <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                {OFFICE_ADDRESS}
+              </p>
+              <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                {OFFICE_ADDRESS_DESCRIPTION}
+              </p>
+            </div>
 
-        <a
-          href={openStreetMapHref}
-          target="_blank"
-          rel="noreferrer"
-          className={cx(
-            "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition",
-            isDarkMode
-              ? "border-slate-700 bg-slate-950/50 text-slate-100 hover:border-emerald-400 hover:text-emerald-200"
-              : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
-          )}
-        >
-          <MapPin className="h-3.5 w-3.5" strokeWidth={1.8} />
-          Open map
-        </a>
-      </div>
-
-      <div
-        className={cx(
-          "mt-4 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[0.7rem] font-medium",
-          isDarkMode ? "border-white/10 bg-white/5 text-slate-200" : "border-slate-200 bg-slate-50 text-slate-600"
-        )}
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-        <span>{OFFICE_HOURS}</span>
-      </div>
-
-      {mapLoading ? (
-        <div
-          className={cx(
-            "mt-4 flex items-center gap-2 rounded-lg border px-3 py-3 text-xs",
-            isDarkMode ? "border-slate-800 bg-slate-950/50 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600"
-          )}
-        >
-          <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-          <span>Loading the office map...</span>
-        </div>
-      ) : mapError ? (
-        <div
-          className={cx(
-            "mt-4 rounded-lg border px-3 py-3 text-xs",
-            isDarkMode ? "border-rose-500/30 bg-rose-500/10 text-rose-200" : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
-          {mapError}
-        </div>
-      ) : mapLocation ? (
-        <div className="mt-4 space-y-2">
-          <div className="leaflet-map-surface overflow-hidden rounded-lg border border-slate-200">
-            <MapContainer
-              center={[mapLocation.lat, mapLocation.lng]}
-              zoom={DEFAULT_MAP_ZOOM}
-              scrollWheelZoom={false}
-              className="h-[14rem] w-full"
+            <a
+              href={openStreetMapHref}
+              target="_blank"
+              rel="noreferrer"
+              className={cx(
+                "inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border px-4 text-xs font-semibold shadow-sm transition-colors duration-200",
+                isDarkMode
+                  ? "border-slate-700 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
+                  : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
+              )}
             >
-              <LandingMapSizeController watchKey={mapLocation?.label || `${mapLocation.lat}:${mapLocation.lng}`} />
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              <Marker position={[mapLocation.lat, mapLocation.lng]} icon={LANDING_MARKER_ICON}>
-                <Popup>
-                  <div className="max-w-[14rem] text-xs">
-                    <div className="font-semibold text-slate-900">{OFFICE_NAME}</div>
-                    <div className="mt-1 text-[0.7rem] text-slate-600">{mapLocation.label}</div>
-                  </div>
-                </Popup>
-              </Marker>
-            </MapContainer>
+              <MapPin className="h-4 w-4" strokeWidth={1.8} />
+              Open map
+            </a>
           </div>
-          <p className={cx("text-[0.7rem]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-            Map preview based on the office address above.
-          </p>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <div className={cx("rounded-lg border p-4", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
+              <p className={cx("text-[0.68rem] font-medium", isDarkMode ? "text-slate-400" : "text-slate-500")}>Office hours</p>
+              <p className={cx("mt-2 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{OFFICE_HOURS}</p>
+            </div>
+            <div className={cx("rounded-lg border p-4", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
+              <p className={cx("text-[0.68rem] font-medium", isDarkMode ? "text-slate-400" : "text-slate-500")}>On-site support</p>
+              <p className={cx("mt-2 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
+                Consultations and document submissions
+              </p>
+            </div>
+          </div>
+
+          {mapLoading ? (
+            <div
+              className={cx(
+                "mt-5 flex items-center gap-3 rounded-lg border px-4 py-4 text-xs",
+                isDarkMode ? "border-slate-800 bg-slate-950 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600"
+              )}
+            >
+              <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+              <span>Loading the office map...</span>
+            </div>
+          ) : mapError ? (
+            <div
+              className={cx(
+                "mt-5 rounded-lg border px-4 py-4 text-xs",
+                isDarkMode ? "border-rose-800 bg-rose-950 text-rose-100" : "border-rose-200 bg-rose-50 text-rose-700"
+              )}
+            >
+              {mapError}
+            </div>
+          ) : mapLocation ? (
+            <div className="mt-5 space-y-3">
+              <div className={cx("leaflet-map-surface overflow-hidden rounded-lg border", isDarkMode ? "border-slate-800" : "border-slate-200")}>
+                <MapContainer
+                  center={[mapLocation.lat, mapLocation.lng]}
+                  zoom={DEFAULT_MAP_ZOOM}
+                  scrollWheelZoom={false}
+                  className="h-[18rem] w-full"
+                >
+                  <LandingMapSizeController watchKey={mapLocation?.label || `${mapLocation.lat}:${mapLocation.lng}`} />
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  <Marker position={[mapLocation.lat, mapLocation.lng]} icon={LANDING_MARKER_ICON}>
+                    <Popup>
+                      <div className="max-w-[14rem] text-xs">
+                        <div className="font-semibold text-slate-900">{OFFICE_NAME}</div>
+                        <div className="mt-1 text-[0.7rem] text-slate-600">{mapLocation.label}</div>
+                      </div>
+                    </Popup>
+                  </Marker>
+                </MapContainer>
+              </div>
+              <p className={cx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
+                Map preview based on the office address above.
+              </p>
+            </div>
+          ) : null}
         </div>
-      ) : null}
-    </div>
+      </div>
+    </motion.div>
   );
 }
 
@@ -589,9 +613,14 @@ export default function LandingPage() {
   };
 
   const handleAuthLinkClick = () => {
+    void preloadLoginBackgroundImage();
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     closeMenu();
   };
+
+  useEffect(() => {
+    void preloadLoginBackgroundImage();
+  }, []);
 
   useEffect(() => {
     const updateActiveSection = () => {
@@ -695,44 +724,34 @@ export default function LandingPage() {
   }
 
   return (
-    <div
-      className={cx(
-        "min-h-screen transition-colors duration-300",
-        isDarkMode
-          ? "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.16),_transparent_36%),radial-gradient(circle_at_bottom_right,_rgba(59,130,246,0.16),_transparent_36%),linear-gradient(180deg,_#020617_0%,_#0b1224_100%)]"
-          : "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.12),_transparent_38%),radial-gradient(circle_at_bottom_right,_rgba(251,191,36,0.12),_transparent_38%),linear-gradient(180deg,_#f8fafc_0%,_#ecfdf5_100%)]"
-      )}
-    >
-      {/* Header / Navbar */}
+    <div className={cx("min-h-screen transition-colors duration-300", isDarkMode ? "bg-slate-950" : "bg-slate-50")}>
       <header
         className={cx(
-          "fixed inset-x-0 top-0 z-50 border-b backdrop-blur-2xl transition-all duration-500",
-          isDarkMode ? "border-slate-900/60 bg-slate-950/60" : "border-white/40 bg-white/60"
+          "fixed inset-x-0 top-0 z-50 border-b shadow-sm transition-colors duration-300",
+          isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-white"
         )}
       >
         <Container className="py-3">
           <div className="flex items-center justify-between gap-3">
-            <a href="#home" onClick={() => handleNavClick("#home")} className="flex min-w-0 items-center gap-2.5">
+            <a href="#home" onClick={() => handleNavClick("#home")} className="flex min-w-0 items-center gap-3">
               <img
                 src={appLogo}
                 alt="Monitoring System"
                 className={cx(
-                  "h-9 w-9 rounded-lg border object-contain p-1 shadow-sm sm:h-10 sm:w-10",
-                  isDarkMode ? "border-slate-800 bg-slate-950" : "border-emerald-200 bg-white"
+                  "h-10 w-10 rounded-lg border object-contain p-1 shadow-sm",
+                  isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
                 )}
               />
               <div className="min-w-0">
-                <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-emerald-200" : "text-emerald-700")}>
-                  Guibone
-                </p>
-                <p className={cx("truncate text-xs font-semibold tracking-tight sm:text-sm", isDarkMode ? "text-white" : "text-slate-900")}>
+                <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>Guibone</p>
+                <p className={cx("truncate text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
                   Guibone Accounting Services
                 </p>
               </div>
             </a>
 
-            <div className="hidden items-center gap-3 lg:flex">
-              <nav className="flex items-center gap-1">
+            <div className="hidden items-center gap-4 lg:flex">
+              <nav className="flex items-center gap-1" aria-label="Primary navigation">
                 {sectionLinks.map((item) => (
                   <NavLink
                     key={item.href}
@@ -746,18 +765,18 @@ export default function LandingPage() {
                 ))}
               </nav>
 
-              <div className={cx("h-6 w-px", isDarkMode ? "bg-slate-800" : "bg-slate-200")} />
+              <div className={cx("h-7 w-px", isDarkMode ? "bg-slate-800" : "bg-slate-200")} />
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <DarkModeToggle />
                 <Link
                   to="/login"
                   onClick={handleAuthLinkClick}
                   className={cx(
-                    "inline-flex h-9 items-center justify-center rounded-full border px-3 text-xs font-semibold transition-all duration-300 hover:scale-105",
+                    "inline-flex h-10 items-center justify-center rounded-lg border px-4 text-xs font-semibold shadow-sm transition-colors duration-200",
                     isDarkMode
-                      ? "border-slate-800 text-slate-100 hover:border-emerald-400 hover:text-emerald-200"
-                      : "border-slate-300 text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
+                      ? "border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
+                      : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
                   )}
                 >
                   Sign in
@@ -765,7 +784,7 @@ export default function LandingPage() {
                 <button
                   type="button"
                   onClick={openSignupModal}
-                  className="inline-flex h-9 items-center justify-center rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-md shadow-emerald-600/20 transition-all duration-300 hover:bg-emerald-700 hover:scale-105 hover:shadow-emerald-600/35"
+                  className="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-emerald-800"
                 >
                   Sign up
                 </button>
@@ -782,25 +801,25 @@ export default function LandingPage() {
             <div
               className={cx(
                 "mt-3 rounded-lg border p-3 shadow-lg lg:hidden",
-                isDarkMode ? "border-slate-800 bg-slate-950/90" : "border-slate-200 bg-white"
+                isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
               )}
             >
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
-                  <p className={cx("text-xs font-semibold", isDarkMode ? "text-slate-100" : "text-slate-900")}>Menu</p>
+                  <p className={cx("text-xs font-semibold", isDarkMode ? "text-slate-100" : "text-slate-950")}>Menu</p>
                   <button
                     type="button"
                     onClick={closeMenu}
                     className={cx(
-                      "rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
-                      isDarkMode ? "text-slate-200 hover:bg-white/5" : "text-slate-700 hover:bg-slate-100"
+                      "rounded-lg px-3 py-2 text-xs font-semibold transition-colors duration-200",
+                      isDarkMode ? "text-slate-200 hover:bg-slate-800" : "text-slate-700 hover:bg-slate-100"
                     )}
                   >
                     Close
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
+                <nav className="grid gap-1" aria-label="Mobile navigation">
                   {sectionLinks.map((item) => (
                     <NavLink
                       key={item.href}
@@ -812,17 +831,19 @@ export default function LandingPage() {
                       {item.label}
                     </NavLink>
                   ))}
-                </div>
+                </nav>
 
-                <div className={cx("mt-2 h-px", isDarkMode ? "bg-slate-800" : "bg-slate-200")} />
+                <div className={cx("h-px", isDarkMode ? "bg-slate-800" : "bg-slate-200")} />
 
                 <div className="grid gap-2">
                   <Link
                     to="/login"
                     onClick={handleAuthLinkClick}
                     className={cx(
-                      "rounded-lg border px-3 py-2.5 text-center text-xs font-semibold transition",
-                      isDarkMode ? "border-slate-800 text-slate-100" : "border-slate-300 text-slate-700"
+                      "rounded-lg border px-4 py-3 text-center text-xs font-semibold transition-colors duration-200",
+                      isDarkMode
+                        ? "border-slate-800 text-slate-100 hover:bg-slate-950"
+                        : "border-slate-300 text-slate-700 hover:bg-slate-50"
                     )}
                   >
                     Sign in
@@ -830,7 +851,7 @@ export default function LandingPage() {
                   <button
                     type="button"
                     onClick={openSignupModal}
-                    className="rounded-lg bg-emerald-600 px-3 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-emerald-700"
+                    className="rounded-lg bg-emerald-700 px-4 py-3 text-center text-xs font-semibold text-white transition-colors duration-200 hover:bg-emerald-800"
                   >
                     Sign up
                   </button>
@@ -842,65 +863,63 @@ export default function LandingPage() {
       </header>
 
       <main className="pt-16">
-        {/* Hero */}
-        <section id="home" className="scroll-mt-24">
-          <Container className="pt-6 pb-12 md:pt-8 md:pb-14 lg:pt-10 lg:pb-16">
-            <div className="grid items-center gap-8 lg:grid-cols-2">
+        <section id="home" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
+          <Container className="py-12 sm:py-16 lg:py-20">
+            <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
               <div>
                 <div
                   className={cx(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm",
-                    isDarkMode
-                      ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
-                      : "border-emerald-200 bg-white/70 text-emerald-700"
+                    "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm",
+                    isDarkMode ? "border-emerald-800 bg-slate-900 text-emerald-200" : "border-emerald-200 bg-white text-emerald-800"
                   )}
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Welcome to Guibone Accounting Services
+                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                  Professional accounting workflow support
                 </div>
 
                 <motion.h1
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6 }}
-                  className={cx("mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl", isDarkMode ? "text-white" : "text-slate-900")}
+                  transition={{ duration: 0.45 }}
+                  className={cx("mt-5 max-w-3xl text-lg font-bold sm:text-xl lg:text-2xl", isDarkMode ? "text-white" : "text-slate-950")}
                 >
                   Guibone Accounting Services
-                  <span className={cx("mt-1.5 block", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-                    for Accounting & Business Registration
+                  <span className={cx("block", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
+                    Monitoring System
                   </span>
                 </motion.h1>
 
                 <motion.p
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.1 }}
-                  className={cx("mt-4 text-sm leading-6 tracking-tight sm:text-base sm:leading-7", isDarkMode ? "text-slate-300" : "text-slate-600")}
+                  transition={{ duration: 0.45, delay: 0.08 }}
+                  className={cx("mt-5 max-w-2xl text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}
                 >
-                  A centralized platform to manage client records, tasks, documents, and appointments—designed for clear progress visibility and role-based access.
+                  A centralized platform to manage client records, tasks, documents, and appointments for business registration and accounting services.
                 </motion.p>
 
                 <motion.div
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.2 }}
-                  className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center"
+                  transition={{ duration: 0.45, delay: 0.16 }}
+                  className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center"
                 >
                   <Link
                     to="/login"
                     onClick={handleAuthLinkClick}
-                    className="inline-flex items-center justify-center rounded-full bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white shadow-md shadow-emerald-600/20 transition-all duration-300 hover:bg-emerald-700 hover:scale-105 hover:shadow-emerald-600/40"
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 text-xs font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-emerald-800"
                   >
                     Go to Sign in
+                    <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
                   </Link>
                   <button
                     type="button"
                     onClick={openSignupModal}
                     className={cx(
-                      "inline-flex items-center justify-center rounded-full border px-5 py-2.5 text-xs font-semibold transition-all duration-300 hover:scale-[1.03]",
+                      "inline-flex h-11 items-center justify-center rounded-lg border px-5 text-xs font-semibold shadow-sm transition-colors duration-200",
                       isDarkMode
-                        ? "border-slate-800 bg-slate-950/30 text-slate-100 hover:border-emerald-400 hover:bg-slate-900"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700 hover:bg-slate-50"
+                        ? "border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
+                        : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
                     )}
                   >
                     Create Client Account
@@ -909,110 +928,84 @@ export default function LandingPage() {
                     href="#services"
                     onClick={() => handleNavClick("#services")}
                     className={cx(
-                      "inline-flex items-center justify-center rounded-full px-5 py-2.5 text-xs font-semibold transition-all duration-300 hover:scale-[1.03]",
-                      isDarkMode ? "text-slate-200 hover:bg-white/5" : "text-slate-700 hover:bg-slate-100"
+                      "inline-flex h-11 items-center justify-center rounded-lg px-4 text-xs font-semibold transition-colors duration-200",
+                      isDarkMode ? "text-slate-200 hover:bg-slate-900" : "text-slate-700 hover:bg-slate-100"
                     )}
                   >
                     Explore services
                   </a>
                 </motion.div>
 
-                <div className="mt-7 grid gap-2 sm:grid-cols-3">
+                <div className="mt-8 grid auto-rows-fr gap-3 sm:grid-cols-3">
                   <StatPill label="Workflow" value="Role-based" isDarkMode={isDarkMode} />
                   <StatPill label="Tracking" value="Real-time" isDarkMode={isDarkMode} />
                   <StatPill label="Access" value="Secure" isDarkMode={isDarkMode} />
                 </div>
               </div>
 
-              <div className="relative">
-                <div className={cx("absolute -top-8 left-6 h-36 w-36 rounded-full blur-3xl", isDarkMode ? "bg-emerald-500/15" : "bg-emerald-200/70")} />
-                <div className={cx("absolute -bottom-8 right-0 h-44 w-44 rounded-full blur-3xl", isDarkMode ? "bg-blue-500/15" : "bg-amber-200/70")} />
-
-                <div
+              <div className="grid gap-4">
+                <motion.article
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, delay: 0.12 }}
                   className={cx(
-                    "relative overflow-hidden rounded-lg border p-4 shadow-[0_28px_70px_-50px_rgba(15,23,42,0.7)] sm:p-5",
-                    isDarkMode ? "border-slate-800 bg-slate-950/40" : "border-slate-200 bg-white/70"
+                    "rounded-lg border p-5 shadow-md sm:p-6",
+                    isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
                   )}
                 >
-                  <div
-                    className={cx(
-                      "absolute inset-0 opacity-80",
-                      isDarkMode
-                        ? "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.22),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(59,130,246,0.18),_transparent_42%)]"
-                        : "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.14),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(251,191,36,0.12),_transparent_42%)]"
-                    )}
+                  <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
+                    What you can do
+                  </p>
+                  <h2 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
+                    Track clients, tasks, and appointments from one dashboard.
+                  </h2>
+                  <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                    Keep work organized with clear ownership, status visibility, and document follow-ups.
+                  </p>
+                </motion.article>
+
+                <div className="grid auto-rows-fr gap-4 sm:grid-cols-2">
+                  <FeatureCard
+                    isDarkMode={isDarkMode}
+                    title="Client records"
+                    description="Store profiles, requirements, and business details in a secure workspace."
+                    icon={Users}
                   />
-
-                  <div className="relative space-y-3">
-                    <div
-                      className={cx(
-                        "rounded-lg border p-4",
-                        isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-white"
-                      )}
-                    >
-                      <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-emerald-200" : "text-emerald-700")}>
-                        What you can do
-                      </p>
-                      <p className={cx("mt-2 text-lg font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>
-                        Track clients, tasks, and appointments from one dashboard.
-                      </p>
-                      <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                        Keep work organized with clear ownership, status visibility, and document follow-ups.
-                      </p>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <FeatureCard
-                        isDarkMode={isDarkMode}
-                        title="Client records"
-                        description="Store profiles, requirements, and business details in a secure workspace."
-                        icon={
-                          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                            <path d="M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                          </svg>
-                        }
-                      />
-                      <FeatureCard
-                        isDarkMode={isDarkMode}
-                        title="Task monitoring"
-                        description="Follow processing stages with updates and accountability across roles."
-                        icon={
-                          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M9 11l3 3L22 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.55" />
-                          </svg>
-                        }
-                      />
-                    </div>
-
-                    <div
-                      className={cx(
-                        "rounded-lg border p-4",
-                        isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-white"
-                      )}
-                    >
-                      <p className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>
-                        Included workflows
-                      </p>
-                      <ul className={cx("mt-2.5 grid gap-2 text-xs sm:grid-cols-2", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                        <li className={cx("rounded-lg border px-3 py-2", isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-slate-50")}>Document tracking</li>
-                        <li className={cx("rounded-lg border px-3 py-2", isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-slate-50")}>Appointment scheduling</li>
-                        <li className={cx("rounded-lg border px-3 py-2", isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-slate-50")}>Status updates</li>
-                        <li className={cx("rounded-lg border px-3 py-2", isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-slate-50")}>Role-based access</li>
-                      </ul>
-                    </div>
-
-                  </div>
+                  <FeatureCard
+                    isDarkMode={isDarkMode}
+                    title="Task monitoring"
+                    description="Follow processing stages with updates and accountability across roles."
+                    icon={ClipboardList}
+                  />
                 </div>
+
+                <motion.article
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.4 }}
+                  className={cx(
+                    "rounded-lg border p-5 shadow-sm",
+                    isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
+                  )}
+                >
+                  <p className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>Included workflows</p>
+                  <ul className={cx("mt-4 grid gap-3 text-xs sm:grid-cols-2", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                    {["Document tracking", "Appointment scheduling", "Status updates", "Role-based access"].map((item) => (
+                      <li key={item} className="flex items-center gap-2">
+                        <CheckCircle2 className={cx("h-4 w-4 shrink-0", isDarkMode ? "text-emerald-300" : "text-emerald-700")} strokeWidth={1.8} />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </motion.article>
               </div>
             </div>
           </Container>
         </section>
 
-        {/* Services */}
-        <section id="services" className="scroll-mt-24">
-          <Container className="py-12 lg:py-16">
+        <section id="services" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white")}>
+          <Container className="py-14 sm:py-16 lg:py-20">
             <SectionHeader
               eyebrow="Services"
               title="Everything you need to track registration and accounting work"
@@ -1020,60 +1013,58 @@ export default function LandingPage() {
               isDarkMode={isDarkMode}
             />
 
-            <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-8 grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {serviceItems.map((item) => (
-                <ServiceCard key={item.title} title={item.title} description={item.description} isDarkMode={isDarkMode} />
+                <ServiceCard key={item.title} title={item.title} description={item.description} icon={item.icon} isDarkMode={isDarkMode} />
               ))}
             </div>
 
-            <div
-              className={cx(
-                "mt-7 grid gap-3 rounded-lg border p-4 sm:p-5 lg:grid-cols-3",
-                isDarkMode ? "border-slate-800 bg-slate-950/35" : "border-slate-200 bg-white/70"
-              )}
-            >
-              <div className="lg:col-span-1">
-                <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-emerald-200" : "text-emerald-700")}>
-                  How it works
-                </p>
-                <p className={cx("mt-2 text-lg font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>
+            <div className="mt-10 grid gap-5 lg:grid-cols-[0.9fr_1.6fr] lg:items-stretch">
+              <div
+                className={cx(
+                  "rounded-lg border p-5 shadow-sm sm:p-6",
+                  isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50"
+                )}
+              >
+                <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>How it works</p>
+                <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
                   Simple steps. Clear outcomes.
-                </p>
-                <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                </h3>
+                <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
                   Submit requirements, monitor progress, and receive confirmation once processing is complete.
                 </p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-3 lg:col-span-2">
-                {[
-                  { step: "1", title: "Submit", desc: "Upload requirements and provide client details." },
-                  { step: "2", title: "Track", desc: "See real-time updates across tasks and appointments." },
-                  { step: "3", title: "Complete", desc: "Get notified when the service is finished." },
-                ].map((s) => (
-                  <div
-                    key={s.step}
+
+              <div className="grid auto-rows-fr gap-4 sm:grid-cols-3">
+                {workflowSteps.map((item) => (
+                  <motion.article
+                    key={item.step}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.4 }}
                     className={cx(
-                      "rounded-lg border p-4",
-                      isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-white"
+                      "rounded-lg border p-5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md",
+                      isDarkMode
+                        ? "border-slate-800 bg-slate-950 hover:border-emerald-700"
+                        : "border-slate-200 bg-slate-50 hover:border-emerald-200"
                     )}
                   >
-                    <div className="flex items-center justify-between">
-                      <p className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>{s.title}</p>
-                      <span className={cx("inline-flex h-7 w-7 items-center justify-center rounded-lg text-xs font-semibold", isDarkMode ? "bg-emerald-500/10 text-emerald-200" : "bg-emerald-50 text-emerald-700")}>
-                        {s.step}
-                      </span>
-                    </div>
-                    <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{s.desc}</p>
-                  </div>
+                    <span className={cx("inline-flex h-9 w-9 items-center justify-center rounded-lg text-xs font-semibold", isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700")}>
+                      {item.step}
+                    </span>
+                    <h4 className={cx("mt-4 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{item.title}</h4>
+                    <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{item.desc}</p>
+                  </motion.article>
                 ))}
               </div>
             </div>
           </Container>
         </section>
 
-        {/* About */}
-        <section id="about" className="scroll-mt-24">
-          <Container className="py-12 lg:py-16">
-            <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
+        <section id="about" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
+          <Container className="py-14 sm:py-16 lg:py-20">
+            <div className="grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
               <div>
                 <SectionHeader
                   eyebrow="About"
@@ -1082,14 +1073,14 @@ export default function LandingPage() {
                   isDarkMode={isDarkMode}
                 />
 
-                <div className="mt-6 flex flex-col gap-2.5">
+                <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
                   <Link
                     to="/login"
                     onClick={handleAuthLinkClick}
                     className={cx(
-                      "inline-flex w-full items-center justify-center rounded-full border px-5 py-2.5 text-xs font-semibold transition sm:w-fit",
+                      "inline-flex h-11 items-center justify-center rounded-lg border px-5 text-xs font-semibold shadow-sm transition-colors duration-200",
                       isDarkMode
-                        ? "border-slate-800 bg-slate-950/30 text-slate-100 hover:border-emerald-400"
+                        ? "border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
                         : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
                     )}
                   >
@@ -1101,49 +1092,48 @@ export default function LandingPage() {
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid auto-rows-fr gap-4 sm:grid-cols-2">
                 {aboutHighlights.map((item) => (
-                  <div
+                  <FeatureCard
                     key={item.title}
-                    className={cx(
-                      "rounded-lg border p-4",
-                      isDarkMode ? "border-slate-800 bg-slate-950/35" : "border-slate-200 bg-white/70"
-                    )}
-                  >
-                    <p className={cx("text-sm font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>{item.title}</p>
-                    <p className={cx("mt-1.5 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{item.description}</p>
-                  </div>
+                    title={item.title}
+                    description={item.description}
+                    icon={item.icon}
+                    isDarkMode={isDarkMode}
+                  />
                 ))}
-
-                <div
-                  className={cx(
-                    "sm:col-span-2 rounded-lg border p-4",
-                    isDarkMode ? "border-slate-800 bg-slate-950/35" : "border-slate-200 bg-white/70"
-                  )}
-                >
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {[
-                      { label: "Clients", value: "Organized" },
-                      { label: "Tasks", value: "Trackable" },
-                      { label: "Appointments", value: "Scheduled" },
-                    ].map((stat) => (
-                      <div key={stat.label} className={cx("rounded-lg border p-3", isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-white")}>
-                        <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-                          {stat.label}
-                        </p>
-                        <p className={cx("mt-1.5 text-base font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>{stat.value}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
               </div>
+            </div>
+
+            <div className="mt-10 grid auto-rows-fr gap-4 sm:grid-cols-3">
+              {[
+                { label: "Clients", value: "Organized" },
+                { label: "Tasks", value: "Trackable" },
+                { label: "Appointments", value: "Scheduled" },
+              ].map((stat) => (
+                <StatPill key={stat.label} label={stat.label} value={stat.value} isDarkMode={isDarkMode} />
+              ))}
             </div>
           </Container>
         </section>
 
-        {/* Contact */}
-        <section id="contact" className="scroll-mt-24">
-          <Container className="py-12 lg:py-16">
+        <section id="office-location" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white")}>
+          <Container className="py-14 sm:py-16 lg:py-20">
+            <SectionHeader
+              eyebrow="Office location"
+              title="Visit the accounting firm's office"
+              description="Find the office location, business hours, and map preview for in-person consultations and document submissions."
+              isDarkMode={isDarkMode}
+            />
+
+            <div className="mt-8">
+              <OfficeMapCard isDarkMode={isDarkMode} />
+            </div>
+          </Container>
+        </section>
+
+        <section id="contact" className={cx("scroll-mt-24", isDarkMode ? "bg-slate-950" : "bg-slate-50")}>
+          <Container className="py-14 sm:py-16 lg:py-20">
             <SectionHeader
               eyebrow="Contact"
               title="Talk to the team"
@@ -1152,25 +1142,25 @@ export default function LandingPage() {
               isDarkMode={isDarkMode}
             />
 
-            <div className="mt-7 grid gap-4 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+            <div className="mt-8 grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
               <div
                 className={cx(
-                  "rounded-lg border p-4 shadow-[0_22px_60px_-50px_rgba(15,23,42,0.6)] sm:p-5",
-                  isDarkMode ? "border-slate-800 bg-slate-950/40" : "border-slate-200 bg-white/75"
+                  "rounded-lg border p-5 shadow-sm sm:p-6",
+                  isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
                 )}
               >
-                <div className="border-b border-slate-200/60 pb-4">
-                  <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-emerald-200" : "text-emerald-700")}>
+                <div className={cx("border-b pb-5", isDarkMode ? "border-slate-800" : "border-slate-200")}>
+                  <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
                     Send a message
                   </p>
-                  <p className={cx("mt-2 text-lg font-semibold tracking-tight", isDarkMode ? "text-white" : "text-slate-900")}>
+                  <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
                     We will direct your concern properly.
-                  </p>
-                  <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                  </h3>
+                  <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
                     This form sends your message directly to our team for support, follow-up, and account assistance.
                   </p>
                 </div>
-                <form onSubmit={handleContactSubmit} className="mt-4 space-y-4">
+                <form onSubmit={handleContactSubmit} className="mt-5 space-y-5">
                   <ContactInput
                     label="Name"
                     name="name"
@@ -1203,19 +1193,19 @@ export default function LandingPage() {
                       type="submit"
                       disabled={submitting}
                       className={cx(
-                        "inline-flex w-full items-center justify-center rounded-full px-6 py-2.5 text-xs font-semibold shadow-md transition-all duration-300 sm:w-auto",
+                        "inline-flex h-11 w-full items-center justify-center rounded-lg px-6 text-xs font-semibold shadow-sm transition-colors duration-200 sm:w-auto",
                         submitting
-                          ? "cursor-not-allowed bg-emerald-500 text-white/70 shadow-emerald-500/20"
-                          : "bg-emerald-600 text-white shadow-emerald-600/20 hover:bg-emerald-700 hover:scale-105 hover:shadow-emerald-600/40"
+                          ? "cursor-not-allowed bg-emerald-600 text-emerald-100"
+                          : "bg-emerald-700 text-white hover:bg-emerald-800"
                       )}
                     >
                       {submitting ? (
                         <>
-                          <LoaderCircle className="mr-2 h-3.5 w-3.5 animate-spin" />
+                          <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
                           Sending...
                         </>
                       ) : (
-                        'Send Message'
+                        "Send Message"
                       )}
                     </button>
                     <p className={cx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
@@ -1225,40 +1215,31 @@ export default function LandingPage() {
                 </form>
               </div>
 
-              <div
-                className={cx(
-                  "rounded-lg border p-4 sm:p-5",
-                  isDarkMode ? "border-slate-800 bg-slate-950/40" : "border-slate-200 bg-white/75"
-                )}
-              >
-                <p className={cx("text-[0.65rem] font-semibold uppercase tracking-[0.18em]", isDarkMode ? "text-emerald-200" : "text-emerald-700")}>
-                  Contact information
-                </p>
-                <p className={cx("mt-2 text-lg font-semibold tracking-tight", isDarkMode ? "text-white" : "text-slate-900")}>
-                  Choose the best way to reach us.
-                </p>
-                <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                  Use these direct contact details for account support, scheduling updates, and office visits, then use the map below to find the office.
-                </p>
+              <div>
+                <div className="mb-5">
+                  <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
+                    Contact information
+                  </p>
+                  <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
+                    Choose the best way to reach us.
+                  </h3>
+                  <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
+                    Use these direct details for account support, scheduling updates, and office visits.
+                  </p>
+                </div>
 
-                <div className="mt-4 grid gap-3">
-                  {contactItems.filter((item) => item.label !== "Address").map((item) => (
+                <div className="grid auto-rows-fr gap-4">
+                  {contactItems.map((item) => (
                     <ContactInfoItem
                       key={item.label}
                       label={item.label}
                       value={item.value}
                       description={item.description}
                       href={item.href}
+                      icon={item.icon}
                       isDarkMode={isDarkMode}
                     />
                   ))}
-                </div>
-
-                <OfficeMapCard isDarkMode={isDarkMode} />
-
-                <div className={cx("hidden rounded-lg border p-4", isDarkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-white")}>
-                  <p className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-900")}>Office hours</p>
-                  <p className={cx("mt-1.5 text-xs", isDarkMode ? "text-slate-300" : "text-slate-600")}>Mon–Fri, 8:00 AM – 5:00 PM</p>
                 </div>
               </div>
             </div>
@@ -1268,7 +1249,6 @@ export default function LandingPage() {
 
       <SignUpModal open={signupModalOpen} onClose={closeSignupModal} />
 
-      {/* Footer */}
       <Footer onOpenSignUp={openSignupModal} />
     </div>
   );

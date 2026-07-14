@@ -7,6 +7,7 @@ require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
 require_once __DIR__ . '/audit_logs_helper.php';
 require_once __DIR__ . '/management_catalog_settings_helper.php';
+require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
@@ -164,6 +165,157 @@ function clearGmailChangeSessionEntry(int $userId): void {
     }
 }
 
+function gmailChangeCodeExpiresInSeconds(): int {
+    return 5 * 60;
+}
+
+function gmailChangeCodeExpiresInMinutes(): int {
+    return (int)max(1, ceil(gmailChangeCodeExpiresInSeconds() / 60));
+}
+
+function enforceGmailChangeCodeRequestLimit(int $userId): void {
+    $key = (string)$userId;
+    $now = time();
+    $windowSeconds = 15 * 60;
+    $maxRequests = 5;
+
+    if (!isset($_SESSION['gmail_change_limit']) || !is_array($_SESSION['gmail_change_limit'])) {
+        $_SESSION['gmail_change_limit'] = [];
+    }
+
+    foreach ($_SESSION['gmail_change_limit'] as $entryKey => $attempts) {
+        if (!is_array($attempts)) {
+            unset($_SESSION['gmail_change_limit'][$entryKey]);
+            continue;
+        }
+
+        $recentAttempts = array_values(array_filter($attempts, static function ($attemptedAt) use ($now, $windowSeconds) {
+            return (int)$attemptedAt >= $now - $windowSeconds;
+        }));
+
+        if (empty($recentAttempts)) {
+            unset($_SESSION['gmail_change_limit'][$entryKey]);
+        } else {
+            $_SESSION['gmail_change_limit'][$entryKey] = $recentAttempts;
+        }
+    }
+
+    $attempts = $_SESSION['gmail_change_limit'][$key] ?? [];
+    if (count($attempts) >= $maxRequests) {
+        respond(429, [
+            'success' => false,
+            'message' => 'Too many Gmail confirmation code requests. Please try again later.',
+        ]);
+    }
+
+    $attempts[] = $now;
+    $_SESSION['gmail_change_limit'][$key] = $attempts;
+}
+
+function sendGmailChangeVerificationEmail(
+    PDO $conn,
+    string $recipientEmail,
+    string $newEmail,
+    string $code,
+    int $expiresInMinutes
+): array {
+    $email = trim($recipientEmail);
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return [
+            'success' => false,
+            'message' => 'Current Gmail is not available for confirmation.',
+        ];
+    }
+
+    $smtp = monitoring_get_system_smtp_settings($conn);
+    $smtpUser = trim((string)($smtp['user'] ?? ''));
+    $smtpPass = trim((string)($smtp['pass'] ?? ''));
+    $smtpHost = trim((string)($smtp['host'] ?? 'smtp.gmail.com'));
+    $smtpPort = (int)($smtp['port'] ?? 587);
+    $companyName = monitoring_get_system_company_name($conn);
+    $supportEmail = monitoring_get_system_support_email($conn);
+
+    if ($smtpUser === '' || $smtpPass === '') {
+        return [
+            'success' => false,
+            'message' => 'Email service is not configured. Please contact the administrator.',
+        ];
+    }
+
+    $safeCompanyName = htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8');
+    $safeCode = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
+    $safeNewEmail = htmlspecialchars($newEmail, ENT_QUOTES, 'UTF-8');
+
+    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+
+    try {
+        $mail->isSMTP();
+        $mail->Host = $smtpHost !== '' ? $smtpHost : 'smtp.gmail.com';
+        $mail->SMTPAuth = true;
+        $mail->Username = $smtpUser;
+        $mail->Password = $smtpPass;
+        $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+        $mail->Port = $smtpPort > 0 ? $smtpPort : 587;
+
+        $mail->setFrom($smtpUser, $companyName);
+        if ($supportEmail !== '') {
+            $mail->addReplyTo($supportEmail, $companyName . ' Support');
+        }
+        $mail->addAddress($email);
+        $mail->Subject = $companyName . ' Gmail Change Confirmation Code';
+        $mail->isHTML(true);
+
+        $mail->Body = '<!doctype html>'
+            . '<html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>'
+            . '<body style="margin:0;padding:0;background:#f8fafc;">'
+            . '  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">'
+            . '    <tr><td align="center">'
+            . '      <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #bfdbfe;border-radius:16px;overflow:hidden;">'
+            . '        <tr><td style="padding:18px 20px;background:#1d4ed8;color:#ffffff;">'
+            . '          <div style="font-size:14px;opacity:0.9;">' . $safeCompanyName . '</div>'
+            . '          <div style="margin-top:6px;font-size:22px;line-height:1.2;font-weight:700;">Gmail Change Confirmation</div>'
+            . '        </td></tr>'
+            . '        <tr><td style="padding:24px 20px;color:#0f172a;font-size:14px;line-height:1.7;">'
+            . '          <p style="margin:0 0 14px;">Hello,</p>'
+            . '          <p style="margin:0 0 14px;">We received a request to change the Gmail address for your ' . $safeCompanyName . ' account.</p>'
+            . '          <p style="margin:0 0 14px;"><strong>New Gmail:</strong> ' . $safeNewEmail . '</p>'
+            . '          <p style="margin:0 0 12px;">Your confirmation code is:</p>'
+            . '          <p style="margin:0 0 20px;text-align:center;font-size:34px;line-height:1.1;font-weight:700;letter-spacing:6px;"><strong>' . $safeCode . '</strong></p>'
+            . '          <p style="margin:0 0 14px;">This code expires in <strong>' . $expiresInMinutes . ' minutes</strong>.</p>'
+            . '          <p style="margin:0 0 14px;">If you did not request this change, ignore this email and keep your current Gmail.</p>'
+            . '          <p style="margin:0;">Thank you,<br />' . $safeCompanyName . '</p>'
+            . '        </td></tr>'
+            . '      </table>'
+            . '    </td></tr>'
+            . '  </table>'
+            . '</body></html>';
+
+        $mail->AltBody = "Hello,\n\n"
+            . "We received a request to change the Gmail address for your {$companyName} account.\n\n"
+            . "New Gmail: {$newEmail}\n\n"
+            . "Your confirmation code is:\n\n"
+            . "{$code}\n\n"
+            . "This code expires in {$expiresInMinutes} minutes.\n\n"
+            . "If you did not request this change, ignore this email and keep your current Gmail.\n\n"
+            . "Thank you,\n"
+            . $companyName;
+
+        $mail->send();
+        return [
+            'success' => true,
+            'message' => 'Confirmation code sent to your current Gmail.',
+        ];
+    } catch (Throwable $error) {
+        $mailError = trim((string)($mail->ErrorInfo ?? ''));
+        $details = $mailError !== '' ? $mailError : $error->getMessage();
+        error_log('Gmail change code email failed for ' . $email . ': ' . $details);
+        return [
+            'success' => false,
+            'message' => 'Failed to send the confirmation code.',
+        ];
+    }
+}
+
 function sendGmailChangeConfirmationEmail(PDO $conn, string $recipientEmail, string $previousEmail = ''): array {
     $email = trim($recipientEmail);
     if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -274,6 +426,10 @@ function ensureGmailChangeNewEmailCanBeUsed(PDO $conn, array $rowCurrent, int $i
         respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
     }
 
+    if (monitoring_email_is_disposable_for_registration($newEmail)) {
+        respond(422, ['success' => false, 'message' => monitoring_temp_mail_blocked_message()]);
+    }
+
     if ($currentEmail !== '' && strcasecmp($newEmail, $currentEmail) === 0) {
         respond(422, ['success' => false, 'message' => 'New Gmail must be different from your current Gmail.']);
     }
@@ -296,6 +452,103 @@ function ensureGmailChangeNewEmailCanBeUsed(PDO $conn, array $rowCurrent, int $i
     }
 
     return $shouldSyncUsername;
+}
+
+function applyVerifiedGmailChange(
+    PDO $conn,
+    array $rowCurrent,
+    int $id,
+    string $newEmail,
+    string $currentEmail,
+    array $sessionUser
+): array {
+    $isClientRole = (int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT;
+    $shouldSyncUsername = ensureGmailChangeNewEmailCanBeUsed($conn, $rowCurrent, $id, $newEmail, $currentEmail);
+
+    try {
+        $conn->beginTransaction();
+        if ($shouldSyncUsername) {
+            $upd = $conn->prepare(
+                'UPDATE user
+                 SET Username = :username,
+                     Email = :email
+                 WHERE User_id = :id'
+            );
+            $upd->execute([
+                ':username' => $newEmail,
+                ':email' => $newEmail,
+                ':id' => $id,
+            ]);
+        } else {
+            $upd = $conn->prepare(
+                'UPDATE user
+                 SET Email = :email
+                 WHERE User_id = :id'
+            );
+            $upd->execute([
+                ':email' => $newEmail,
+                ':id' => $id,
+            ]);
+        }
+
+        if ($isClientRole) {
+            $updClient = $conn->prepare(
+                'UPDATE client
+                 SET Email = :email
+                 WHERE User_id = :id'
+            );
+            $updClient->execute([
+                ':email' => $newEmail,
+                ':id' => $id,
+            ]);
+        }
+        $conn->commit();
+    } catch (Throwable $error) {
+        if ($conn->inTransaction()) {
+            $conn->rollBack();
+        }
+        throw $error;
+    }
+
+    clearGmailChangeSessionEntry($id);
+
+    $fresh = fetchUserRow($conn, $id);
+    if (!$fresh) {
+        respond(404, ['success' => false, 'message' => 'User not found after Gmail update.']);
+    }
+
+    syncOwnSessionUser($sessionUser, $id, [
+        'username' => $fresh['username'] ?? ($shouldSyncUsername ? $newEmail : ($sessionUser['username'] ?? null)),
+        'email' => $fresh['email'] ?? $newEmail,
+        'profile_image' => $fresh['profile_image'] ?? ($sessionUser['profile_image'] ?? null),
+        'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : ($sessionUser['role_id'] ?? null),
+        'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0
+            ? (int)$fresh['client_id']
+            : ($sessionUser['client_id'] ?? null),
+    ]);
+
+    $emailNotification = sendGmailChangeConfirmationEmail($conn, $newEmail, $currentEmail);
+    $responseMessage = 'Gmail address changed successfully.';
+    if (!empty($emailNotification['sent'])) {
+        $responseMessage .= ' ' . ($emailNotification['message'] ?? 'Confirmation email sent.');
+    } elseif (!empty($emailNotification['message'])) {
+        $responseMessage .= ' ' . $emailNotification['message'];
+    }
+
+    monitoring_write_audit_log($conn, (int)($sessionUser['id'] ?? 0), 'Gmail address changed for user #' . $id);
+
+    return [
+        'message' => $responseMessage,
+        'email_notification' => $emailNotification,
+        'user' => [
+            'id' => $id,
+            'username' => $fresh['username'] ?? ($shouldSyncUsername ? $newEmail : ($rowCurrent['Username'] ?? null)),
+            'email' => $fresh['email'] ?? $newEmail,
+            'updated_at' => $fresh['updated_at'] ?? null,
+            'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : null,
+            'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0 ? (int)$fresh['client_id'] : null,
+        ],
+    ];
 }
 
 function inferNamesFromUsername(string $username): array {
@@ -859,98 +1112,114 @@ try {
     }
     $currentProfile = loadEmployeeProfile($conn, $id);
 
-    if ($action === 'request_gmail_change_otp' || $action === 'verify_gmail_change_otp') {
-        clearGmailChangeSessionEntry($id);
-        respond(410, [
-            'success' => false,
-            'message' => 'Gmail changes now use CAPTCHA only. Please reopen Change Gmail and try again.',
-        ]);
-    }
-
-    if ($action === 'change_gmail') {
+    if ($action === 'request_gmail_change_otp') {
         $currentEmail = normalizeGmailChangeEmail($rowCurrent['Email'] ?? '');
         $newEmail = normalizeGmailChangeEmail($data['new_email'] ?? $data['email'] ?? '');
-        $isClientRole = (int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT;
-        $shouldSyncUsername = ensureGmailChangeNewEmailCanBeUsed($conn, $rowCurrent, $id, $newEmail, $currentEmail);
 
-        $conn->beginTransaction();
-        if ($shouldSyncUsername) {
-            $upd = $conn->prepare(
-                'UPDATE user
-                 SET Username = :username,
-                     Email = :email
-                 WHERE User_id = :id'
-            );
-            $upd->execute([
-                ':username' => $newEmail,
-                ':email' => $newEmail,
-                ':id' => $id,
-            ]);
-        } else {
-            $upd = $conn->prepare(
-                'UPDATE user
-                 SET Email = :email
-                 WHERE User_id = :id'
-            );
-            $upd->execute([
-                ':email' => $newEmail,
-                ':id' => $id,
-            ]);
+        if ($currentEmail === '' || !filter_var($currentEmail, FILTER_VALIDATE_EMAIL)) {
+            respond(422, ['success' => false, 'message' => 'Your current Gmail is not available for confirmation.']);
         }
 
-        if ($isClientRole) {
-            $updClient = $conn->prepare(
-                'UPDATE client
-                 SET Email = :email
-                 WHERE User_id = :id'
-            );
-            $updClient->execute([
-                ':email' => $newEmail,
-                ':id' => $id,
+        ensureGmailChangeNewEmailCanBeUsed($conn, $rowCurrent, $id, $newEmail, $currentEmail);
+        enforceGmailChangeCodeRequestLimit($id);
+
+        $code = (string)random_int(100000, 999999);
+        $expiresInSeconds = gmailChangeCodeExpiresInSeconds();
+        $expiresInMinutes = gmailChangeCodeExpiresInMinutes();
+
+        if (!isset($_SESSION['gmail_change']) || !is_array($_SESSION['gmail_change'])) {
+            $_SESSION['gmail_change'] = [];
+        }
+
+        $_SESSION['gmail_change'][(string)$id] = [
+            'user_id' => $id,
+            'current_email' => $currentEmail,
+            'new_email' => $newEmail,
+            'code_hash' => password_hash($code, PASSWORD_DEFAULT),
+            'expires_at' => time() + $expiresInSeconds,
+            'attempts' => 0,
+            'created_at' => time(),
+        ];
+
+        $mailResult = sendGmailChangeVerificationEmail($conn, $currentEmail, $newEmail, $code, $expiresInMinutes);
+        if (empty($mailResult['success'])) {
+            clearGmailChangeSessionEntry($id);
+            respond(500, [
+                'success' => false,
+                'message' => $mailResult['message'] ?? 'Failed to send the confirmation code.',
             ]);
         }
-        $conn->commit();
 
-        clearGmailChangeSessionEntry($id);
-
-        $fresh = fetchUserRow($conn, $id);
-        if (!$fresh) {
-            respond(404, ['success' => false, 'message' => 'User not found after Gmail update.']);
-        }
-
-        syncOwnSessionUser($sessionUser, $id, [
-            'username' => $fresh['username'] ?? ($shouldSyncUsername ? $newEmail : ($sessionUser['username'] ?? null)),
-            'email' => $fresh['email'] ?? $newEmail,
-            'profile_image' => $fresh['profile_image'] ?? ($sessionUser['profile_image'] ?? null),
-            'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : ($sessionUser['role_id'] ?? null),
-            'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0
-                ? (int)$fresh['client_id']
-                : ($sessionUser['client_id'] ?? null),
-        ]);
-
-        $emailNotification = sendGmailChangeConfirmationEmail($conn, $newEmail, $currentEmail);
-        $responseMessage = 'Gmail address changed successfully.';
-        if (!empty($emailNotification['sent'])) {
-            $responseMessage .= ' ' . ($emailNotification['message'] ?? 'Confirmation email sent.');
-        } elseif (!empty($emailNotification['message'])) {
-            $responseMessage .= ' ' . $emailNotification['message'];
-        }
+        monitoring_write_audit_log($conn, (int)($sessionUser['id'] ?? 0), 'Gmail change confirmation code requested for user #' . $id);
 
         respond(200, [
             'success' => true,
-            'message' => $responseMessage,
-            'email_notification' => $emailNotification,
-            'user' => [
-                'id' => $id,
-                'username' => $fresh['username'] ?? ($shouldSyncUsername ? $newEmail : ($rowCurrent['Username'] ?? null)),
-                'email' => $fresh['email'] ?? $newEmail,
-                'updated_at' => $fresh['updated_at'] ?? null,
-                'role_id' => isset($fresh['role_id']) ? (int)$fresh['role_id'] : null,
-                'client_id' => isset($fresh['client_id']) && (int)$fresh['client_id'] > 0 ? (int)$fresh['client_id'] : null,
-            ],
+            'message' => $mailResult['message'] ?? 'Confirmation code sent to your current Gmail.',
+            'code_expires_in_minutes' => $expiresInMinutes,
         ]);
     }
 
+    if ($action === 'verify_gmail_change_otp' || $action === 'change_gmail') {
+        $currentEmail = normalizeGmailChangeEmail($rowCurrent['Email'] ?? '');
+        $submittedNewEmail = normalizeGmailChangeEmail($data['new_email'] ?? $data['email'] ?? '');
+        $code = trim((string)($data['code'] ?? $data['otp'] ?? ''));
+        $key = (string)$id;
+        $entry = isset($_SESSION['gmail_change'][$key]) && is_array($_SESSION['gmail_change'][$key])
+            ? $_SESSION['gmail_change'][$key]
+            : null;
+
+        if ($submittedNewEmail === '' || !filter_var($submittedNewEmail, FILTER_VALIDATE_EMAIL)) {
+            respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
+        }
+
+        if ($code === '' || !preg_match('/^\d{6}$/', $code)) {
+            respond(422, ['success' => false, 'message' => 'Enter the 6-digit confirmation code sent to your current Gmail.']);
+        }
+
+        if (
+            !$entry
+            || empty($entry['current_email'])
+            || empty($entry['new_email'])
+            || empty($entry['code_hash'])
+            || empty($entry['expires_at'])
+        ) {
+            respond(400, ['success' => false, 'message' => 'Request a new Gmail confirmation code first.']);
+        }
+
+        if (!hash_equals((string)$entry['current_email'], $currentEmail)) {
+            clearGmailChangeSessionEntry($id);
+            respond(400, ['success' => false, 'message' => 'Gmail confirmation expired. Please request a new code.']);
+        }
+
+        if (!hash_equals((string)$entry['new_email'], $submittedNewEmail)) {
+            respond(400, ['success' => false, 'message' => 'This code is for a different Gmail address. Please request a new code.']);
+        }
+
+        if (time() > (int)$entry['expires_at']) {
+            clearGmailChangeSessionEntry($id);
+            respond(400, ['success' => false, 'message' => 'Gmail confirmation code expired. Please request a new code.']);
+        }
+
+        if (!password_verify($code, (string)$entry['code_hash'])) {
+            $attempts = (int)($entry['attempts'] ?? 0) + 1;
+            $_SESSION['gmail_change'][$key]['attempts'] = $attempts;
+            if ($attempts >= 5) {
+                clearGmailChangeSessionEntry($id);
+                respond(400, ['success' => false, 'message' => 'Too many incorrect codes. Please request a new Gmail confirmation code.']);
+            }
+
+            respond(400, ['success' => false, 'message' => 'Invalid Gmail confirmation code.']);
+        }
+
+        $result = applyVerifiedGmailChange($conn, $rowCurrent, $id, $submittedNewEmail, $currentEmail, $sessionUser);
+
+        respond(200, [
+            'success' => true,
+            'message' => $result['message'],
+            'email_notification' => $result['email_notification'],
+            'user' => $result['user'],
+        ]);
+    }
     if ($action === 'update_profile_image') {
         if (!isset($_FILES['profile_image'])) {
             respond(400, ['success' => false, 'message' => 'profile_image is required']);

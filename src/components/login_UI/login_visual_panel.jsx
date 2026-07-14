@@ -3,14 +3,9 @@ import { appLogo } from "../../assets/branding";
 
 export default function LoginVisualPanel() {
   return (
-    <div className="relative hidden overflow-hidden bg-gradient-to-br from-slate-950 via-emerald-900 to-teal-600 lg:flex">
-      <div className="login-aurora absolute inset-0 opacity-30 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.30),transparent_45%),radial-gradient(circle_at_80%_30%,rgba(255,255,255,0.20),transparent_50%),radial-gradient(circle_at_40%_85%,rgba(255,255,255,0.18),transparent_55%)]" />
-
-      <div className="absolute inset-0 opacity-20">
-        <div className="login-blob absolute -left-24 -top-24 h-64 w-64 rounded-full bg-white" />
-        <div className="login-blob absolute -right-28 top-1/3 h-80 w-80 rounded-full bg-white" />
-        <div className="login-blob absolute -bottom-24 left-1/4 h-72 w-72 rounded-full bg-white" />
-      </div>
+    <div className="relative hidden overflow-hidden lg:flex">
+      <div className="absolute inset-0 bg-gradient-to-br from-slate-950/70 via-emerald-950/30 to-transparent" />
+      <div className="absolute inset-y-0 right-0 w-px bg-white/20" />
 
       <div className="relative z-10 flex w-full flex-col justify-between p-7">
         <div className="login-fade-up flex items-center gap-2.5">

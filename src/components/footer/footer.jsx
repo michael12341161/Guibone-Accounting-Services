@@ -19,7 +19,7 @@ const contactInfo = [
   {
     label: "Email",
     value: "nacaya.michael123@gmail.com",
-    href: "nacaya.michael123@gmail.com",
+    href: "mailto:nacaya.michael123@gmail.com",
   },
   {
     label: "Phone",
@@ -28,14 +28,14 @@ const contactInfo = [
   },
   {
     label: "Address",
-    value: "Mabini–Tiano St., Brgy. 14, Cagayan de Oro City, Misamis Oriental 9000, Philippines",
+    value: "Tiano Brothers Street, Barangay 8, Poblacion, Cagayan de Oro, Northern Mindanao, 9000, Philippines",
   },
 ];
 
 function FooterSection({ title, children }) {
   return (
-    <section className="space-y-3">
-      <h2 className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-emerald-700">{title}</h2>
+    <section className="space-y-4">
+      <h2 className="text-[0.68rem] font-semibold uppercase text-emerald-700 dark:text-emerald-300">{title}</h2>
       {children}
     </section>
   );
@@ -43,21 +43,19 @@ function FooterSection({ title, children }) {
 
 export default function Footer({ onOpenSignUp }) {
   return (
-    <footer className="relative mt-10 w-full border-t border-slate-200/80 bg-white/85 text-slate-900 backdrop-blur-xl">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.12),_transparent_32%),radial-gradient(circle_at_bottom_right,_rgba(251,191,36,0.12),_transparent_28%)]" />
-
-      <div className="relative mx-auto max-w-6xl px-4 py-10 sm:px-5 lg:px-6">
-        <div className="grid gap-8 border-b border-slate-200/80 pb-8 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1.1fr]">
+    <footer className="w-full border-t border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-white">
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+        <div className="grid gap-8 border-b border-slate-200 pb-8 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1.15fr] dark:border-slate-800">
           <FooterSection title="System Information">
-            <div className="space-y-3">
+            <div className="space-y-4">
               <img
                 src={appLogo}
                 alt="Monitoring System"
-                className="h-10 w-10 rounded-lg border border-emerald-200 bg-white object-contain p-1 shadow-sm"
+                className="h-11 w-11 rounded-lg border border-slate-200 bg-white object-contain p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900"
               />
               <div className="space-y-2">
-                <h3 className="text-lg font-semibold tracking-tight text-slate-900">Guibone Accounting Services</h3>
-                <p className="max-w-sm text-xs leading-5 text-slate-600">
+                <h3 className="text-xs font-semibold text-slate-950 dark:text-white">Guibone Accounting Services</h3>
+                <p className="max-w-sm text-xs leading-5 text-slate-600 dark:text-slate-300">
                   A system that helps manage clients, appointments, and accounting services.
                 </p>
               </div>
@@ -66,12 +64,12 @@ export default function Footer({ onOpenSignUp }) {
 
           <FooterSection title="Quick Links">
             <nav aria-label="Footer quick links">
-              <ul className="space-y-2">
+              <ul className="space-y-3">
                 {quickLinks.map((item) => (
                   <li key={item.label}>
                     <a
                       href={item.href}
-                      className="text-xs font-medium text-slate-600 transition hover:text-emerald-700"
+                      className="text-xs font-medium text-slate-600 transition-colors duration-200 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300"
                     >
                       {item.label}
                     </a>
@@ -83,7 +81,7 @@ export default function Footer({ onOpenSignUp }) {
                       <button
                         type="button"
                         onClick={onOpenSignUp}
-                        className="bg-transparent p-0 text-left text-xs font-medium text-slate-600 transition hover:text-emerald-700"
+                        className="bg-transparent p-0 text-left text-xs font-medium text-slate-600 transition-colors duration-200 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300"
                         aria-haspopup="dialog"
                       >
                         {item.label}
@@ -91,7 +89,7 @@ export default function Footer({ onOpenSignUp }) {
                     ) : (
                       <Link
                         to={item.to}
-                        className="text-xs font-medium text-slate-600 transition hover:text-emerald-700"
+                        className="text-xs font-medium text-slate-600 transition-colors duration-200 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300"
                       >
                         {item.label}
                       </Link>
@@ -103,10 +101,10 @@ export default function Footer({ onOpenSignUp }) {
           </FooterSection>
 
           <FooterSection title="Services">
-            <ul className="space-y-2">
+            <ul className="space-y-3">
               {services.map((service) => (
-                <li key={service} className="flex items-start gap-2 text-xs text-slate-600">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <li key={service} className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
                   <span>{service}</span>
                 </li>
               ))}
@@ -114,19 +112,19 @@ export default function Footer({ onOpenSignUp }) {
           </FooterSection>
 
           <FooterSection title="Contact Info">
-            <ul className="space-y-3">
+            <ul className="space-y-4">
               {contactInfo.map((item) => (
-                <li key={item.label} className="space-y-1">
-                  <p className="text-xs font-semibold text-slate-900">{item.label}</p>
+                <li key={item.label} className="space-y-1.5">
+                  <p className="text-xs font-semibold text-slate-950 dark:text-white">{item.label}</p>
                   {item.href ? (
                     <a
                       href={item.href}
-                      className="text-xs leading-5 text-slate-600 transition hover:text-emerald-700"
+                      className="text-xs leading-5 text-slate-600 transition-colors duration-200 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300"
                     >
                       {item.value}
                     </a>
                   ) : (
-                    <p className="text-xs leading-5 text-slate-600">{item.value}</p>
+                    <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">{item.value}</p>
                   )}
                 </li>
               ))}
@@ -134,7 +132,7 @@ export default function Footer({ onOpenSignUp }) {
           </FooterSection>
         </div>
 
-        <p className="pt-4 text-center text-xs text-slate-500">
+        <p className="pt-5 text-center text-xs text-slate-500 dark:text-slate-400">
           &copy; 2026 Guibone Accounting Services | All Rights Reserved
         </p>
       </div>

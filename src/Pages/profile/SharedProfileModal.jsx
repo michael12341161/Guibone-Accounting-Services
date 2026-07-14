@@ -112,6 +112,10 @@ function createGmailFlowState() {
   return {
     step: "idle",
     newEmail: "",
+    pendingEmail: "",
+    confirmationCode: "",
+    codeExpiresInMinutes: null,
+    notice: "",
     captcha: createCaptcha(),
     captchaAnswer: "",
     captchaError: "",
@@ -624,11 +628,12 @@ export default function SharedProfileModal({
     }));
   };
 
-  const applyGmailChange = async (nextEmail) => {
+  const applyGmailChange = async (nextEmail, confirmationCode) => {
     const res = await api.post("user_update.php", {
-      action: "change_gmail",
+      action: "verify_gmail_change_otp",
       id: activeUserId,
       new_email: nextEmail,
+      code: confirmationCode,
     });
 
     if (!res?.data?.success) {
@@ -683,11 +688,66 @@ export default function SharedProfileModal({
       return;
     }
 
-    setGmailBusy(true, "change-gmail");
-    updateGmailFlow({ error: "", captchaError: "" });
+    setGmailBusy(true, "send-code");
+    updateGmailFlow({ error: "", captchaError: "", notice: "" });
 
     try {
-      await applyGmailChange(nextEmail);
+      const res = await api.post("user_update.php", {
+        action: "request_gmail_change_otp",
+        id: activeUserId,
+        new_email: nextEmail,
+      });
+
+      if (!res?.data?.success) {
+        throw new Error(res?.data?.message || "Unable to send the confirmation code.");
+      }
+
+      setGmailFlow((current) => ({
+        ...current,
+        step: "code",
+        pendingEmail: nextEmail,
+        newEmail: nextEmail,
+        confirmationCode: "",
+        codeExpiresInMinutes: res?.data?.code_expires_in_minutes || null,
+        notice: res?.data?.message || "Confirmation code sent to your current Gmail.",
+        error: "",
+        captchaError: "",
+        loading: false,
+        loadingAction: "",
+      }));
+      showSuccessToast(res?.data?.message || "Confirmation code sent to your current Gmail.");
+    } catch (sendError) {
+      setGmailFlow((current) => ({
+        ...current,
+        error:
+          sendError?.response?.data?.message ||
+          sendError?.message ||
+          "Unable to send the confirmation code right now.",
+        loading: false,
+        loadingAction: "",
+      }));
+    }
+  };
+
+  const handleVerifyGmailChangeCode = async () => {
+    const pendingEmail = String(gmailFlow.pendingEmail || gmailFlow.newEmail || "").trim().toLowerCase();
+    const confirmationCode = String(gmailFlow.confirmationCode || "").trim();
+
+    if (!pendingEmail || !isValidEmailAddress(pendingEmail)) {
+      updateGmailFlow({ error: "Request a new Gmail confirmation code first." });
+      return;
+    }
+
+    if (!/^\d{6}$/.test(confirmationCode)) {
+      updateGmailFlow({ error: "Enter the 6-digit confirmation code." });
+      return;
+    }
+
+    setGmailBusy(true, "verify-code");
+    updateGmailFlow({ error: "" });
+
+    try {
+      await applyGmailChange(pendingEmail, confirmationCode);
     } catch (changeError) {
       setGmailFlow((current) => ({
         ...current,
@@ -894,7 +954,7 @@ export default function SharedProfileModal({
                   className={theme.button}
                 >
                   <ShieldCheck className="h-4 w-4" />
-                  {gmailFlow.loadingAction === "change-gmail" ? "Changing..." : "Change Gmail"}
+                  {gmailFlow.loadingAction === "send-code" ? "Sending..." : gmailFlow.loadingAction === "verify-code" ? "Verifying..." : "Change Gmail"}
                 </Button>
               ) : null}
             </div>
@@ -911,6 +971,10 @@ export default function SharedProfileModal({
                     onChange={(event) =>
                       updateGmailFlow({
                         newEmail: event.target.value,
+                        pendingEmail: "",
+                        confirmationCode: "",
+                        codeExpiresInMinutes: null,
+                        notice: "",
                         error: "",
                         captchaError: "",
                       })
@@ -950,12 +1014,79 @@ export default function SharedProfileModal({
                   </Button>
                   <Button onClick={handleConfirmGmailChange} disabled={gmailFlow.loading} className={theme.button}>
                     <Mail className="h-4 w-4" />
-                    {gmailFlow.loadingAction === "change-gmail" ? "Changing..." : "Change Gmail"}
+                    {gmailFlow.loadingAction === "send-code" ? "Sending..." : "Send Code"}
                   </Button>
                 </div>
               </div>
             ) : null}
 
+            {gmailFlow.step === "code" ? (
+              <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-4">
+                {gmailFlow.notice ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                    {gmailFlow.notice}
+                    {gmailFlow.codeExpiresInMinutes ? ` Expires in ${gmailFlow.codeExpiresInMinutes} minutes.` : ""}
+                  </div>
+                ) : null}
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    Confirmation Code
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={gmailFlow.confirmationCode}
+                    onChange={(event) =>
+                      updateGmailFlow({
+                        confirmationCode: event.target.value.replace(/\D/g, "").slice(0, 6),
+                        error: "",
+                      })
+                    }
+                    className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:ring-4 ${theme.focus}`}
+                    placeholder="6-digit code"
+                  />
+                </label>
+
+                <div className="text-xs text-slate-500">
+                  Pending Gmail: <span className="break-all font-semibold text-slate-700">{gmailFlow.pendingEmail || gmailFlow.newEmail}</span>
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() =>
+                      updateGmailFlow({
+                        step: "new-email",
+                        pendingEmail: "",
+                        confirmationCode: "",
+                        codeExpiresInMinutes: null,
+                        notice: "",
+                        error: "",
+                        captcha: createCaptcha(),
+                        captchaAnswer: "",
+                        captchaError: "",
+                      })
+                    }
+                    disabled={gmailFlow.loading}
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setGmailFlow(createGmailFlowState())}
+                    disabled={gmailFlow.loading}
+                  >
+                    Cancel
+                  </Button>
+                  <Button onClick={handleVerifyGmailChangeCode} disabled={gmailFlow.loading} className={theme.button}>
+                    <ShieldCheck className="h-4 w-4" />
+                    {gmailFlow.loadingAction === "verify-code" ? "Verifying..." : "Verify and Change"}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {gmailFlow.error ? (
               <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {gmailFlow.error}
