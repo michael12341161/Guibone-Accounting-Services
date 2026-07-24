@@ -631,8 +631,42 @@ function monitoring_payment_deadline_client_email(array $context): string
     return '';
 }
 
+function monitoring_payment_deadline_is_paid_status(string $statusName): bool
+{
+    return monitoring_status_matches($statusName, ['Paid', 'Approved', 'Complete', 'Completed']);
+}
+
+function monitoring_payment_deadline_is_rejected_status(string $statusName): bool
+{
+    return monitoring_status_matches($statusName, ['Reject', 'Rejected', 'Declined', 'Decline']);
+}
+
+function monitoring_payment_deadline_is_review_result_status(string $statusName): bool
+{
+    return monitoring_payment_deadline_is_paid_status($statusName)
+        || monitoring_payment_deadline_is_rejected_status($statusName);
+}
+
+function monitoring_payment_deadline_email_action_note(string $statusName): string
+{
+    if (monitoring_payment_deadline_is_paid_status($statusName)) {
+        return 'No further action is needed for this payment.';
+    }
+    if (monitoring_payment_deadline_is_rejected_status($statusName)) {
+        return 'Please upload a valid payment proof from your client dashboard or contact support if you need assistance.';
+    }
+
+    return '';
+}
+
 function monitoring_payment_deadline_status_intro(string $statusName): string
 {
+    if (monitoring_payment_deadline_is_paid_status($statusName)) {
+        return 'Your payment receipt has been approved and marked as Paid.';
+    }
+    if (monitoring_payment_deadline_is_rejected_status($statusName)) {
+        return 'Your payment receipt was rejected after review.';
+    }
     if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
         return 'Our records show the payment for this service is due today.';
     }
@@ -648,6 +682,12 @@ function monitoring_payment_deadline_status_intro(string $statusName): string
 
 function monitoring_payment_deadline_email_title(string $statusName): string
 {
+    if (monitoring_payment_deadline_is_paid_status($statusName)) {
+        return 'Payment approved';
+    }
+    if (monitoring_payment_deadline_is_rejected_status($statusName)) {
+        return 'Payment rejected';
+    }
     if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
         return 'Payment reminder';
     }
@@ -669,6 +709,12 @@ function monitoring_payment_deadline_email_subject(string $companyName, string $
 
 function monitoring_payment_deadline_email_intro(string $statusName): string
 {
+    if (monitoring_payment_deadline_is_paid_status($statusName)) {
+        return 'Your payment receipt has been reviewed and approved. This payment is now marked as paid.';
+    }
+    if (monitoring_payment_deadline_is_rejected_status($statusName)) {
+        return 'Your payment receipt has been reviewed and could not be approved.';
+    }
     if (monitoring_status_matches($statusName, [MONITORING_PAYMENT_STATUS_DUE_TODAY])) {
         return 'Our records show the payment for this service is due today.';
     }
@@ -942,7 +988,7 @@ function monitoring_payment_deadline_insert_notification(
 
     return true;
 }
-function monitoring_payment_deadline_send_client_email(PDO $conn, array $context, string $statusName, array $deadlineInfo = []): array
+function monitoring_payment_deadline_send_client_email(PDO $conn, array $context, string $statusName, array $deadlineInfo = [], string $reviewNote = ''): array
 {
     $email = monitoring_payment_deadline_client_email($context);
     if ($email === '') {
@@ -972,8 +1018,16 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
     $serviceLabel = monitoring_payment_deadline_service_label($context);
     $dateKey = monitoring_payment_deadline_notification_date_key($context, $deadlineInfo);
     $dueDateLabel = $dateKey !== 'none' ? monitoring_payment_deadline_format_date_label($dateKey) : 'not set';
+    if (monitoring_payment_deadline_is_review_result_status($statusName) && strtolower($dueDateLabel) === 'not set') {
+        $dueDateLabel = 'Not applicable';
+    }
     $emailTitle = monitoring_payment_deadline_email_title($statusName);
     $emailIntro = monitoring_payment_deadline_email_intro($statusName);
+    $emailActionNote = monitoring_payment_deadline_email_action_note($statusName);
+    $reviewNote = monitoring_payment_deadline_is_rejected_status($statusName)
+        ? trim(str_replace(["\r\n", "\r"], "\n", (string)$reviewNote))
+        : '';
+    $reviewNote = preg_replace('/\n{3,}/', "\n\n", (string)$reviewNote);
 
     $senderEmail = $smtpUser;
     $senderName = $companyName !== '' ? $companyName : 'Guibone Accounting Services (GAS)';
@@ -989,6 +1043,8 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
     $safeDueDateLabel = htmlspecialchars($dueDateLabel, ENT_QUOTES, 'UTF-8');
     $safeEmailTitle = htmlspecialchars($emailTitle, ENT_QUOTES, 'UTF-8');
     $safeEmailIntro = htmlspecialchars($emailIntro, ENT_QUOTES, 'UTF-8');
+    $safeEmailActionNote = htmlspecialchars($emailActionNote, ENT_QUOTES, 'UTF-8');
+    $safeReviewNote = nl2br(htmlspecialchars($reviewNote, ENT_QUOTES, 'UTF-8'), false);
 
     $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
 
@@ -1050,6 +1106,15 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
             . '                  <td style="padding:9px 12px;color:#111827;font-weight:600;vertical-align:top;">' . $safeDueDateLabel . '</td>'
             . '                </tr>'
             . '              </table>'
+            . ($safeReviewNote !== ''
+                ? '              <div style="margin:0 0 16px;padding:12px;border:1px solid #fecaca;background:#fff1f2;border-radius:8px;">'
+                    . '<div style="margin:0 0 6px;color:#991b1b;font-size:12px;font-weight:700;">Reason for rejection</div>'
+                    . '<div style="color:#111827;font-size:13px;line-height:1.55;">' . $safeReviewNote . '</div>'
+                    . '</div>'
+                : '')
+            . ($safeEmailActionNote !== ''
+                ? '              <p style="margin:0 0 14px;color:#374151;">' . $safeEmailActionNote . '</p>'
+                : '')
             . '              <p style="margin:0 0 14px;color:#374151;">Please review your client dashboard for the latest payment information. If this has already been settled, contact support for confirmation.</p>'
             . '              <p style="margin:0 0 16px;color:#111827;">Thank you,<br />' . $safeCompanyName . '</p>'
             . '              <p style="margin:0;padding-top:14px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:1.5;">This is an automated account notice from ' . $safeCompanyName . '.</p>'
@@ -1067,6 +1132,8 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
             . "Service: {$serviceLabel}\n"
             . "Status: {$statusName}\n"
             . "Due date: {$dueDateLabel}\n\n"
+            . ($reviewNote !== '' ? "Reason for rejection: {$reviewNote}\n\n" : '')
+            . ($emailActionNote !== '' ? $emailActionNote . "\n\n" : '')
             . "Please review your client dashboard for the latest payment information. If this has already been settled, you may contact support for confirmation.\n\n"
             . "Thank you,\n{$senderName}";
 
@@ -1086,6 +1153,30 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
         ];
     }
 }
+
+function monitoring_payment_deadline_send_review_status_email(PDO $conn, int $paymentId, string $statusName, string $reviewNote = ''): array
+{
+    if ($paymentId <= 0 || !monitoring_payment_deadline_is_review_result_status($statusName)) {
+        return [
+            'attempted' => false,
+            'sent' => false,
+            'message' => '',
+        ];
+    }
+
+    $context = monitoring_payment_deadline_fetch_notification_context($conn, $paymentId);
+    if (!is_array($context)) {
+        return [
+            'attempted' => false,
+            'sent' => false,
+            'message' => 'Payment email could not be prepared.',
+        ];
+    }
+
+    $deadlineInfo = monitoring_payment_deadline_context_deadline_info($conn, $context);
+    return monitoring_payment_deadline_send_client_email($conn, $context, $statusName, $deadlineInfo, $reviewNote);
+}
+
 function monitoring_payment_deadline_fetch_appointment_notification_context(PDO $conn, int $appointmentId): ?array
 {
     if ($appointmentId <= 0) {

@@ -23,6 +23,9 @@ function normalizePaymentStatusKey(status) {
   if (value === "last day extension" || value === "lastdayextension") {
     return "last_day_extension";
   }
+  if (value === "approved" || value === "complete" || value === "completed") {
+    return "paid";
+  }
   if (value === "rejected" || value === "declined") {
     return "reject";
   }
@@ -127,6 +130,10 @@ export default function AdminClientPaymentPage() {
   const [activePaymentRow, setActivePaymentRow] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [updatingPaymentId, setUpdatingPaymentId] = useState(null);
+  const [updatingPaymentAction, setUpdatingPaymentAction] = useState("");
+  const [rejectReasonVisible, setRejectReasonVisible] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectReasonError, setRejectReasonError] = useState("");
 
   const loadClientPayments = async ({ silent } = { silent: false }) => {
     try {
@@ -150,6 +157,10 @@ export default function AdminClientPaymentPage() {
 
       setRows(nextRows);
     } catch (requestError) {
+      const currentPayment = requestError?.response?.data?.payment || null;
+      if (currentPayment) {
+        syncUpdatedPayment(currentPayment);
+      }
       setError(
         requestError?.response?.data?.message ||
           requestError?.message ||
@@ -238,12 +249,18 @@ export default function AdminClientPaymentPage() {
 
   const openPaymentScreenshot = (row) => {
     setActivePaymentRow(row);
+    setRejectReasonVisible(false);
+    setRejectReason("");
+    setRejectReasonError("");
     setPreviewOpen(true);
   };
 
   const closePaymentScreenshot = () => {
     setPreviewOpen(false);
     setActivePaymentRow(null);
+    setRejectReasonVisible(false);
+    setRejectReason("");
+    setRejectReasonError("");
   };
 
   const syncUpdatedPayment = (payment) => {
@@ -281,19 +298,30 @@ export default function AdminClientPaymentPage() {
     setActivePaymentRow((currentRow) => (currentRow ? applyUpdate(currentRow) : currentRow));
   };
 
-  const handlePaymentStatusUpdate = async (row, status) => {
+  const handlePaymentStatusUpdate = async (row, status, options = {}) => {
     if (!row?.paymentId) {
       setError("Payment record could not be resolved for this receipt.");
       return;
     }
 
+    const statusKey = normalizePaymentStatusKey(status);
+    const rejectionReason = String(options?.rejectionReason || "").trim();
+    if (statusKey === "reject" && !rejectionReason) {
+      setRejectReasonVisible(true);
+      setRejectReasonError("Enter the reason before rejecting this payment.");
+      return;
+    }
+
     try {
       setUpdatingPaymentId(row.paymentId);
+      setUpdatingPaymentAction(statusKey);
       setError("");
+      setRejectReasonError("");
 
       const response = await updatePaymentStatus({
         payment_id: row.paymentId,
         status,
+        ...(statusKey === "reject" ? { rejection_reason: rejectionReason } : {}),
       });
 
       const nextPayment = response?.data?.payment || null;
@@ -302,7 +330,15 @@ export default function AdminClientPaymentPage() {
       }
 
       showSuccessToast(response?.data?.message || "Payment status updated successfully.");
+      if (statusKey === "reject") {
+        setRejectReasonVisible(false);
+        setRejectReason("");
+      }
     } catch (requestError) {
+      const currentPayment = requestError?.response?.data?.payment || null;
+      if (currentPayment) {
+        syncUpdatedPayment(currentPayment);
+      }
       setError(
         requestError?.response?.data?.message ||
           requestError?.message ||
@@ -310,7 +346,24 @@ export default function AdminClientPaymentPage() {
       );
     } finally {
       setUpdatingPaymentId(null);
+      setUpdatingPaymentAction("");
     }
+  };
+
+  const handleRejectPaymentClick = () => {
+    if (!activePaymentRow) {
+      return;
+    }
+
+    if (!rejectReasonVisible) {
+      setRejectReasonVisible(true);
+      setRejectReasonError("");
+      return;
+    }
+
+    void handlePaymentStatusUpdate(activePaymentRow, "Reject", {
+      rejectionReason: rejectReason,
+    });
   };
 
   const columns = [
@@ -369,6 +422,8 @@ export default function AdminClientPaymentPage() {
   ];
 
   const activePaymentStatusKey = normalizePaymentStatusKey(activePaymentRow?.paymentStatus);
+  const activePaymentIsFinal =
+    activePaymentStatusKey === "paid" || activePaymentStatusKey === "reject";
   const isUpdatingActivePayment =
     Boolean(activePaymentRow?.paymentId) &&
     String(updatingPaymentId || "") === String(activePaymentRow?.paymentId || "");
@@ -413,6 +468,7 @@ export default function AdminClientPaymentPage() {
               <option value="last_day_extension">Last Day Extension</option>
               <option value="penalty">Penalty</option>
               <option value="paid">Paid</option>
+              <option value="reject">Rejected</option>
             </select>
           </div>
 
@@ -484,20 +540,19 @@ export default function AdminClientPaymentPage() {
             <Button
               type="button"
               variant="danger"
-              onClick={() => {
-                if (activePaymentRow) {
-                  void handlePaymentStatusUpdate(activePaymentRow, "Reject");
-                }
-              }}
+              onClick={handleRejectPaymentClick}
               disabled={
                 !activePaymentRow?.paymentId ||
                 isUpdatingActivePayment ||
-                activePaymentStatusKey === "reject" ||
-                activePaymentStatusKey === "paid"
+                activePaymentIsFinal
               }
             >
               <XCircle className="h-4 w-4" strokeWidth={1.8} />
-              {isUpdatingActivePayment && activePaymentStatusKey !== "paid" ? "Updating..." : "Reject Payment"}
+              {isUpdatingActivePayment && updatingPaymentAction === "reject"
+                ? "Updating..."
+                : rejectReasonVisible
+                  ? "Send Rejection"
+                  : "Reject Payment"}
             </Button>
             <Button
               type="button"
@@ -507,10 +562,10 @@ export default function AdminClientPaymentPage() {
                   void handlePaymentStatusUpdate(activePaymentRow, "Paid");
                 }
               }}
-              disabled={!activePaymentRow?.paymentId || isUpdatingActivePayment || activePaymentStatusKey === "paid"}
+              disabled={!activePaymentRow?.paymentId || isUpdatingActivePayment || activePaymentIsFinal}
             >
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.8} />
-              {isUpdatingActivePayment && activePaymentStatusKey !== "reject" ? "Updating..." : "Mark as Paid"}
+              {isUpdatingActivePayment && updatingPaymentAction === "paid" ? "Updating..." : "Mark as Paid"}
             </Button>
             {activePaymentRow?.screenshotUrl ? (
               <a
@@ -556,7 +611,34 @@ export default function AdminClientPaymentPage() {
               </div>
             </div>
           </div>
-
+          {rejectReasonVisible && !activePaymentIsFinal ? (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3">
+              <label htmlFor="payment-reject-reason" className="block text-xs font-semibold text-rose-800">
+                Reason for rejection
+              </label>
+              <textarea
+                id="payment-reject-reason"
+                autoFocus
+                value={rejectReason}
+                onChange={(event) => {
+                  setRejectReason(event.target.value);
+                  if (rejectReasonError) {
+                    setRejectReasonError("");
+                  }
+                }}
+                maxLength={1000}
+                rows={4}
+                placeholder="Tell the client why this payment proof was rejected."
+                className="mt-2 w-full resize-y rounded-md border border-rose-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-500/15"
+              />
+              <div className="mt-1 flex items-center justify-between gap-3 text-xs">
+                <span className={rejectReasonError ? "font-medium text-rose-700" : "text-rose-700"}>
+                  {rejectReasonError || "This note will be included in the client email."}
+                </span>
+                <span className="shrink-0 text-slate-500">{rejectReason.length}/1000</span>
+              </div>
+            </div>
+          ) : null}
           {activePaymentRow?.screenshotUrl ? (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
               <img

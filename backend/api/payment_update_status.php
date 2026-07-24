@@ -36,6 +36,21 @@ function normalizePaymentStatusInput(string $value): string
     return trim((string)$normalized);
 }
 
+function normalizePaymentReviewNote($value): string
+{
+    $note = str_replace("\0", '', (string)$value);
+    $note = str_replace(["\r\n", "\r"], "\n", $note);
+    $note = preg_replace('/[ \t]+/', ' ', $note);
+    $note = preg_replace('/\n{3,}/', "\n\n", (string)$note);
+    $note = trim((string)$note);
+
+    if (strlen($note) > 1000) {
+        $note = substr($note, 0, 1000);
+    }
+
+    return $note;
+}
+
 function ensurePaymentStatusName(PDO $conn, string $statusName): void
 {
     $name = trim($statusName);
@@ -208,6 +223,28 @@ try {
         respond(422, ['success' => false, 'message' => 'Unsupported payment status.']);
     }
 
+    $previousStatusName = trim((string)($paymentRow['status_name'] ?? ''));
+    $previousStatusKey = normalizePaymentStatusInput($previousStatusName);
+    $nextStatusKey = normalizePaymentStatusInput((string)($nextStatus['name'] ?? ''));
+    if (in_array($previousStatusKey, ['paid', 'reject'], true) && $previousStatusKey !== $nextStatusKey) {
+        $currentStatusLabel = $previousStatusKey === 'paid' ? 'paid' : 'rejected';
+        respond(409, [
+            'success' => false,
+            'message' => 'Payment is already ' . $currentStatusLabel . '. Review actions are disabled for completed payments.',
+            'payment' => formatPaymentRecord($paymentRow),
+        ]);
+    }
+
+    $reviewNote = '';
+    if ($nextStatusKey === 'reject' && $previousStatusKey !== 'reject') {
+        $reviewNote = normalizePaymentReviewNote(
+            $data['rejection_reason'] ?? $data['reject_reason'] ?? $data['reason'] ?? $data['note'] ?? ''
+        );
+        if ($reviewNote === '') {
+            respond(422, ['success' => false, 'message' => 'Rejection reason is required.']);
+        }
+    }
+
     $update = $conn->prepare(
         'UPDATE payment
          SET Status_ID = :status_id,
@@ -227,6 +264,8 @@ try {
     }
 
     $updatedStatusName = trim((string)($updatedRow['status_name'] ?? $nextStatus['name'] ?? ''));
+    $statusKey = normalizePaymentStatusInput($updatedStatusName !== '' ? $updatedStatusName : (string)($nextStatus['name'] ?? ''));
+    $statusChanged = $previousStatusKey !== $statusKey;
     $paymentNotification = null;
     if (monitoring_payment_deadline_is_notifiable_payment_status($updatedStatusName)) {
         try {
@@ -244,7 +283,24 @@ try {
         }
     }
 
-    $statusKey = normalizePaymentStatusInput($nextStatus['name']);
+    $paymentStatusEmail = null;
+    if ($statusChanged && monitoring_payment_deadline_is_review_result_status($updatedStatusName)) {
+        try {
+            $paymentStatusEmail = monitoring_payment_deadline_send_review_status_email(
+                $conn,
+                $paymentId,
+                $updatedStatusName,
+                $reviewNote
+            );
+        } catch (Throwable $__) {
+            $paymentStatusEmail = [
+                'attempted' => true,
+                'sent' => false,
+                'message' => 'Payment status email could not be sent.',
+            ];
+        }
+    }
+
     $message = 'Payment status updated successfully.';
     if ($statusKey === 'paid') {
         $message = 'Payment marked as paid.';
@@ -254,11 +310,20 @@ try {
         $message = 'Payment status updated to processing.';
     }
 
+    if (is_array($paymentStatusEmail)) {
+        if (!empty($paymentStatusEmail['sent'])) {
+            $message .= ' Email sent to the client.';
+        } elseif (trim((string)($paymentStatusEmail['message'] ?? '')) !== '') {
+            $message .= ' ' . trim((string)$paymentStatusEmail['message']);
+        }
+    }
+
     respond(200, [
         'success' => true,
         'message' => $message,
         'payment' => formatPaymentRecord($updatedRow),
         'payment_notification' => $paymentNotification,
+        'payment_email' => $paymentStatusEmail,
     ]);
 } catch (Throwable $e) {
     error_log('payment_update_status error: ' . $e->getMessage());
