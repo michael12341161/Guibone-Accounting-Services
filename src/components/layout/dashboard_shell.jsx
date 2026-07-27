@@ -9,10 +9,7 @@ import { normalizePath } from "./layout_utils";
 import { useAuth } from "../../hooks/useAuth";
 import { readSharedLoginSessionKey } from "../../context/AuthContext";
 import { showAlertDialog } from "../../utils/feedback";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 const PASSWORD_EXPIRY_DASHBOARD_WARNING_STORAGE_KEY = "monitoring:password-expiry-dashboard-warning";
 
@@ -244,12 +241,12 @@ export function DashboardShell({
 
   return (
     <RouteLoadingContext.Provider value={{ routeLoading, startRouteLoading }}>
-      <div className={classNames("monitoring-compact-ui", rootClassName)}>
+      <div className={cn("monitoring-compact-ui", rootClassName)}>
         <Navbar {...resolvedNavbarProps} />
 
         {desktopSidebarVisible ? (
           <aside
-            className={classNames(
+            className={cn(
               "z-20 hidden lg:fixed lg:inset-y-0 lg:flex lg:pt-16",
               showCollapsedDesktopSidebar ? "lg:w-20" : "lg:w-64"
             )}
@@ -278,7 +275,7 @@ export function DashboardShell({
         )}
 
         <main
-          className={classNames(
+          className={cn(
             mainClassName,
             desktopSidebarVisible ? (showCollapsedDesktopSidebar ? "lg:ml-20" : "lg:ml-64") : "lg:ml-0"
           )}

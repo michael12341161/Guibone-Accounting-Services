@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 function RequirementIcon({ met, compact = false }) {
   return (
     <span
-      className={classNames(
+      className={cn(
         `${compact ? "h-4 w-4 text-[10px]" : "h-5 w-5 text-[11px]"} flex shrink-0 items-center justify-center rounded-full border transition-all duration-300`,
         met
           ? "border-sky-300/70 bg-sky-400/15 text-sky-100 shadow-[0_0_18px_rgba(56,189,248,0.25)]"
@@ -42,7 +39,7 @@ function RequirementRow({ label, met, delay, compact = false }) {
 
   return (
     <li
-      className={classNames(
+      className={cn(
         `${compact ? "gap-2" : "gap-3"} flex items-center transition-all duration-300 ease-out`,
         visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
         met ? "text-sky-300" : "text-slate-400"
@@ -77,7 +74,7 @@ export default function PasswordRequirementsCard({
 
   return (
     <div
-      className={classNames(
+      className={cn(
         `${compact ? "rounded-md px-3 py-3" : "rounded-2xl px-4 py-4"} overflow-hidden border text-white transition-all duration-300 ease-out`,
         visible ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
         active
@@ -94,7 +91,7 @@ export default function PasswordRequirementsCard({
         </div>
 
         <span
-          className={classNames(
+          className={cn(
             `${compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]"} rounded-full border font-semibold uppercase tracking-[0.18em] transition-colors duration-300`,
             allMet
               ? "border-emerald-300/30 bg-emerald-400/10 text-emerald-200"

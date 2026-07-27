@@ -1,10 +1,7 @@
 import React from "react";
 import { Moon, SunMedium } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 export default function DarkModeToggle({ className = "", showLabel = false, ariaLabel }) {
   const { theme, toggleTheme } = useTheme();
@@ -13,7 +10,7 @@ export default function DarkModeToggle({ className = "", showLabel = false, aria
   const nextModeLabel = isDarkMode ? "Switch to light mode" : "Switch to dark mode";
 
   return (
-    <div className={classNames("inline-flex items-center gap-3", className)}>
+    <div className={cn("inline-flex items-center gap-3", className)}>
       <button
         type="button"
         onClick={toggleTheme}
@@ -21,7 +18,7 @@ export default function DarkModeToggle({ className = "", showLabel = false, aria
         aria-checked={isDarkMode}
         aria-label={ariaLabel || nextModeLabel}
         title={nextModeLabel}
-        className={classNames(
+        className={cn(
           "group relative inline-flex h-9 w-[4.25rem] shrink-0 items-center rounded-full border p-[3px] transition-all duration-300",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2",
           isDarkMode
@@ -31,7 +28,7 @@ export default function DarkModeToggle({ className = "", showLabel = false, aria
       >
         <span
           aria-hidden="true"
-          className={classNames(
+          className={cn(
             "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 transition-colors duration-300",
             isDarkMode ? "text-slate-500/55" : "text-amber-500"
           )}
@@ -40,7 +37,7 @@ export default function DarkModeToggle({ className = "", showLabel = false, aria
         </span>
         <span
           aria-hidden="true"
-          className={classNames(
+          className={cn(
             "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors duration-300",
             isDarkMode ? "text-emerald-200" : "text-slate-400"
           )}
@@ -50,7 +47,7 @@ export default function DarkModeToggle({ className = "", showLabel = false, aria
 
         <span
           aria-hidden="true"
-          className={classNames(
+          className={cn(
             "pointer-events-none absolute left-[3px] top-[3px] h-7 w-7 rounded-full transition-transform duration-300 ease-out",
             "flex items-center justify-center shadow-[0_10px_18px_-14px_rgba(0,0,0,0.9)] ring-1",
             isDarkMode
@@ -69,7 +66,7 @@ export default function DarkModeToggle({ className = "", showLabel = false, aria
       </button>
 
       {showLabel ? (
-        <span className={classNames("text-sm font-semibold transition-colors", isDarkMode ? "text-slate-100" : "text-slate-700")}>
+        <span className={cn("text-sm font-semibold transition-colors", isDarkMode ? "text-slate-100" : "text-slate-700")}>
           {currentModeLabel}
         </span>
       ) : null}

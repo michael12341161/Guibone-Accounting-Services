@@ -10,6 +10,7 @@ import { useAuth } from "../hooks/useAuth";
 import { api, resolveBackendAssetUrl } from "../services/api";
 import { useErrorToastState } from "../utils/feedback";
 import { hasModuleAccess } from "../utils/module_permissions";
+import { cn } from "../lib/utils";
 
 const POLL_INTERVAL_MS = AUTO_REFRESH_INTERVAL_MS;
 const CHAT_REQUEST_TIMEOUT_MS = 12000;
@@ -31,10 +32,6 @@ let chatUsersCache = {
   timestamp: 0,
   users: [],
 };
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
 
 function resetChatUsersCache(owner = "") {
   chatUsersRequestPromise = null;
@@ -260,11 +257,11 @@ function ChatAvatar({ user, className = "h-10 w-10", showOnlineStatus = false })
         <img
           src={avatarSrc}
           alt={name}
-          className={classNames("rounded-full object-cover ring-1 ring-white/70", className)}
+          className={cn("rounded-full object-cover ring-1 ring-white/70", className)}
         />
       ) : (
         <div
-          className={classNames(
+          className={cn(
             "grid place-items-center rounded-full bg-gradient-to-br from-sky-500 to-blue-700 font-semibold text-white ring-1 ring-white/70",
             className
           )}
@@ -275,7 +272,7 @@ function ChatAvatar({ user, className = "h-10 w-10", showOnlineStatus = false })
 
       {showOnlineStatus ? (
         <span
-          className={classNames(
+          className={cn(
             "absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white",
             user?.is_online ? "bg-sky-500" : "bg-slate-300"
           )}
@@ -569,20 +566,20 @@ function BubbleChatSurface({
 
   return (
     <div
-      className={classNames(
+      className={cn(
         isSplitLayout ? "grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]" : "space-y-4",
         className
       )}
     >
       <section
-        className={classNames(
+        className={cn(
           "overflow-hidden rounded-[1.35rem] border ring-1",
           isDarkMode
             ? "border-slate-200 bg-white shadow-[0_24px_50px_-30px_rgba(2,6,23,0.85)] ring-white/5"
             : "border-slate-200/80 bg-white shadow-[0_16px_40px_-24px_rgba(15,23,42,0.45)] ring-slate-950/5"
         )}
       >
-        <div className={classNames("border-b px-4 py-4", isDarkMode ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50/90")}>
+        <div className={cn("border-b px-4 py-4", isDarkMode ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50/90")}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-base font-semibold text-slate-900">People</div>
@@ -592,7 +589,7 @@ function BubbleChatSurface({
               <button
                 type="button"
                 onClick={onClose}
-                className={classNames(
+                className={cn(
                   "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition",
                   isDarkMode
                     ? "border-slate-700 bg-slate-900/80 text-slate-400 hover:bg-slate-900 hover:text-slate-200"
@@ -617,7 +614,7 @@ function BubbleChatSurface({
           </label>
         </div>
 
-        <div className={classNames("overflow-y-auto p-2", isSplitLayout ? conversationHeightClassName : "max-h-56")}>
+        <div className={cn("overflow-y-auto p-2", isSplitLayout ? conversationHeightClassName : "max-h-56")}>
           {loadingUsers ? (
             <div className="flex h-full min-h-[12rem] items-center justify-center">
               <div className="text-center text-sm text-slate-500">
@@ -656,7 +653,7 @@ function BubbleChatSurface({
                         onUserSelect(user.id);
                       }
                     }}
-                    className={classNames(
+                    className={cn(
                       "flex w-full items-center gap-3 rounded-[1.1rem] border px-3 py-3 text-left transition",
                       isActive
                         ? isDarkMode
@@ -669,12 +666,12 @@ function BubbleChatSurface({
                   >
                     <ChatAvatar user={user} className="h-11 w-11" showOnlineStatus />
                     <div className="min-w-0 flex-1">
-                      <div className={classNames("truncate text-sm font-semibold", nameClassName)}>{getDisplayName(user)}</div>
-                      <div className={classNames("mt-0.5 truncate text-xs", roleClassName)}>{user.role || "User"}</div>
-                      <div className={classNames("mt-1 truncate text-xs", previewClassName)}>{previewText}</div>
+                      <div className={cn("truncate text-sm font-semibold", nameClassName)}>{getDisplayName(user)}</div>
+                      <div className={cn("mt-0.5 truncate text-xs", roleClassName)}>{user.role || "User"}</div>
+                      <div className={cn("mt-1 truncate text-xs", previewClassName)}>{previewText}</div>
                     </div>
                     <span
-                      className={classNames(
+                      className={cn(
                         "shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold",
                         user.is_online
                           ? isActive
@@ -713,14 +710,14 @@ function BubbleChatSurface({
 
       {showConversationPanel ? (
         <section
-          className={classNames(
+          className={cn(
             "flex min-h-0 flex-col overflow-hidden rounded-[1.35rem] border ring-1",
             isDarkMode
               ? "border-slate-200 bg-white shadow-[0_24px_50px_-30px_rgba(2,6,23,0.85)] ring-white/5"
               : "border-slate-200/80 bg-white shadow-[0_16px_40px_-24px_rgba(15,23,42,0.45)] ring-slate-950/5"
           )}
         >
-          <div className={classNames("border-b px-4 py-4", isDarkMode ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50/90")}>
+          <div className={cn("border-b px-4 py-4", isDarkMode ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50/90")}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold text-slate-900">
@@ -733,7 +730,7 @@ function BubbleChatSurface({
                 <button
                   type="button"
                   onClick={onClose}
-                  className={classNames(
+                  className={cn(
                     "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition",
                     isDarkMode
                       ? "border-slate-700 bg-slate-900/80 text-slate-400 hover:bg-slate-900 hover:text-slate-200"
@@ -745,7 +742,7 @@ function BubbleChatSurface({
                 </button>
               ) : (
                 <span
-                  className={classNames(
+                  className={cn(
                     "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm ring-1",
                     isDarkMode
                       ? "bg-slate-900/80 text-sky-300 ring-sky-500/20"
@@ -758,11 +755,11 @@ function BubbleChatSurface({
             </div>
           </div>
 
-          <div className={classNames("px-3 py-3", isDarkMode ? "bg-slate-950/90" : "bg-slate-50/80")}>
+          <div className={cn("px-3 py-3", isDarkMode ? "bg-slate-950/90" : "bg-slate-50/80")}>
             <div
               ref={messagesRef}
               onScroll={handleMessagesScroll}
-              className={classNames("space-y-3 overflow-y-auto pr-1", conversationHeightClassName)}
+              className={cn("space-y-3 overflow-y-auto pr-1", conversationHeightClassName)}
             >
               {!loadingMessages && (hasMoreBefore || loadingOlderMessages) ? (
                 <div className="flex justify-center">
@@ -772,7 +769,7 @@ function BubbleChatSurface({
                       void loadOlderMessages();
                     }}
                     disabled={loadingOlderMessages}
-                    className={classNames(
+                    className={cn(
                       "rounded-full border px-3 py-1.5 text-[11px] font-semibold transition",
                       loadingOlderMessages
                         ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
@@ -795,10 +792,10 @@ function BubbleChatSurface({
                 messages.map((message) => (
                   <div
                     key={message.id || `${message.created_at}-${message.sender_id}-${message.receiver_id}`}
-                    className={classNames("flex", message.is_own ? "justify-end" : "justify-start")}
+                    className={cn("flex", message.is_own ? "justify-end" : "justify-start")}
                   >
                     <div
-                      className={classNames(
+                      className={cn(
                         "max-w-[85%] rounded-[1.3rem] px-3 py-2 shadow-sm ring-1",
                         message.is_own
                           ? "rounded-br-md bg-sky-600 text-white ring-sky-400/40"
@@ -809,7 +806,7 @@ function BubbleChatSurface({
                     >
                       <p className="whitespace-pre-wrap break-words text-sm leading-5">{message.message}</p>
                       <div
-                        className={classNames(
+                        className={cn(
                           "mt-1 text-[11px] font-medium",
                           message.is_own ? "text-white/70" : "text-slate-400"
                         )}
@@ -823,7 +820,7 @@ function BubbleChatSurface({
                 <div className="flex h-full min-h-[11rem] items-center justify-center px-4 text-center">
                   <div>
                     <div
-                      className={classNames(
+                      className={cn(
                         "mx-auto flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1",
                         isDarkMode
                           ? "bg-slate-900/85 text-sky-300 ring-sky-500/20"
@@ -845,14 +842,14 @@ function BubbleChatSurface({
           </div>
 
           <div
-            className={classNames(
+            className={cn(
               "border-t p-3",
               isDarkMode ? "border-slate-800 bg-slate-950/95" : "border-slate-100 bg-white"
             )}
           >
             {selectedPartner ? (
               <form
-                className={classNames(
+                className={cn(
                   "rounded-[1rem] border p-2 shadow-inner transition focus-within:ring-2",
                   isDarkMode
                     ? "border-slate-700 bg-slate-900 shadow-black/20 focus-within:ring-sky-500/30"
@@ -869,7 +866,7 @@ function BubbleChatSurface({
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={handleComposerKeyDown}
-                    className={classNames(
+                    className={cn(
                       "flex-1 bg-transparent px-2 text-sm outline-none",
                       isDarkMode
                         ? "text-white caret-sky-400 placeholder:text-slate-400"
@@ -881,7 +878,7 @@ function BubbleChatSurface({
                   <button
                     type="submit"
                     disabled={sending || !draft.trim()}
-                    className={classNames(
+                    className={cn(
                       "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition",
                       sending || !draft.trim()
                         ? isDarkMode
@@ -897,7 +894,7 @@ function BubbleChatSurface({
               </form>
             ) : (
               <div
-                className={classNames(
+                className={cn(
                   "rounded-[1rem] border border-dashed px-3 py-4 text-center text-xs",
                   isDarkMode
                     ? "border-slate-700 bg-slate-900/80 text-slate-400"
@@ -1083,14 +1080,14 @@ export default function BubbleChat({
   }
 
   return (
-    <div ref={rootRef} className={classNames("relative", className)}>
+    <div ref={rootRef} className={cn("relative", className)}>
       <IconButton
         variant="secondary"
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label="Bubble Chat"
-        className={classNames("relative", buttonClass)}
+        className={cn("relative", buttonClass)}
       >
         <MessageCircleMore className="h-5 w-5" strokeWidth={1.8} />
         {unreadCount > 0 ? (

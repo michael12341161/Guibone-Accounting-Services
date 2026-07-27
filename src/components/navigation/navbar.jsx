@@ -1,9 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Menu } from "lucide-react";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 export function Navbar({
   logoSrc,
@@ -117,7 +114,7 @@ export function Navbar({
           {showSidebarToggle && (
             <button
               type="button"
-              className={classNames(
+              className={cn(
                 "inline-flex h-[2.25em] w-[2.25em] shrink-0 items-center justify-center rounded-[0.55em] border border-slate-200 text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
                 showSidebarToggleOnDesktop ? "" : "lg:hidden"
               )}
@@ -162,7 +159,7 @@ export function Navbar({
             ref={profileButtonRef}
             type="button"
             onClick={() => setProfileOpen((open) => !open)}
-            className={classNames(
+            className={cn(
               "inline-flex items-center gap-2 rounded-full border py-[0.12em] pl-[0.12em] pr-2 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
               profileOpen
                 ? "border-slate-300 bg-slate-100 text-slate-800 hover:bg-slate-100 dark:border-slate-600 dark:bg-[var(--theme-hover)] dark:text-slate-100 dark:hover:bg-[var(--theme-hover)]"
@@ -186,7 +183,7 @@ export function Navbar({
               )}
             </span>
             <ChevronDown
-              className={classNames(
+              className={cn(
                 "h-4 w-4 text-slate-500 transition-transform duration-200 dark:text-slate-300",
                 profileOpen ? "rotate-180" : ""
               )}
@@ -233,7 +230,7 @@ export function Navbar({
                       <button
                         type="button"
                         onClick={() => onClickProfileItem(item)}
-                        className={classNames(
+                        className={cn(
                           "flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.95rem] transition",
                           isDanger
                             ? "text-slate-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-[var(--theme-hover)] dark:hover:text-rose-200"

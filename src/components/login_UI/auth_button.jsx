@@ -1,4 +1,5 @@
 import React from "react";
+import { cn } from "../../lib/utils";
 
 const VARIANT_STYLES = {
   primary:
@@ -6,10 +7,6 @@ const VARIANT_STYLES = {
   secondary:
     "border border-slate-300 bg-white text-slate-700 shadow-sm hover:border-emerald-300 hover:text-emerald-700 focus-visible:ring-slate-400/20",
 };
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
 
 function SpinnerIcon() {
   return (
@@ -37,7 +34,7 @@ export default function AuthButton({
     <button
       type={type}
       disabled={isDisabled}
-      className={classNames(
+      className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-4 disabled:opacity-70",
         VARIANT_STYLES[variant] || VARIANT_STYLES.primary,
         fullWidth && "w-full",

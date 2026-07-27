@@ -1,8 +1,5 @@
 import React from "react";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 export default function AuthInput({
   id,
@@ -24,7 +21,7 @@ export default function AuthInput({
       {label ? (
         <label
           htmlFor={id}
-          className={classNames("block text-xs font-medium text-slate-700", labelClassName)}
+          className={cn("block text-xs font-medium text-slate-700", labelClassName)}
         >
           {required ? <span className="mr-1 text-rose-500">*</span> : null}
           {label}
@@ -39,7 +36,7 @@ export default function AuthInput({
           value={value}
           onChange={onChange}
           placeholder={placeholder}
-          className={classNames(
+          className={cn(
             "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-900 placeholder-slate-400 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15",
             rightAdornment && "pr-10",
             inputClassName

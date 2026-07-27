@@ -2,10 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Menu } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { findMatchingNavItem } from "../layout/layout_utils";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 function getMatchingGroupKeys(items, pathname) {
   const matchedGroups = new Set();
@@ -69,7 +66,7 @@ function SidebarBadge({ count, compact = false }) {
 
   return (
     <span
-      className={classNames(
+      className={cn(
         "relative inline-flex shrink-0",
         compact ? "absolute -right-1 -top-1" : ""
       )}
@@ -77,7 +74,7 @@ function SidebarBadge({ count, compact = false }) {
     >
       <span className="absolute inset-0 rounded-full bg-rose-400/70 animate-ping" />
       <span
-        className={classNames(
+        className={cn(
           "relative inline-flex items-center justify-center rounded-full bg-rose-600 font-semibold leading-none text-white shadow-sm ring-2 ring-white",
           compact ? "min-w-[1.1rem] px-1 py-0.5 text-[9px]" : "min-w-[1.35rem] px-1.5 py-0.5 text-[10px]"
         )}
@@ -181,7 +178,7 @@ export function Sidebar({
   const renderProfileSummary = (position = "top") => (
     <div className={position === "bottom" ? "border-t border-slate-200 px-4 py-4" : "border-b border-slate-200 px-4 py-4"}>
       <div className="rounded-2xl border border-slate-200 bg-white px-3 py-3 shadow-sm">
-        <div className={classNames("flex", shouldShowProfileAvatar ? "items-start gap-3" : "flex-col")}>
+        <div className={cn("flex", shouldShowProfileAvatar ? "items-start gap-3" : "flex-col")}>
           {shouldShowProfileAvatar ? (
             <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-semibold text-white shadow-sm ring-1 ring-white/40">
               {profileAvatarSrc ? (
@@ -196,7 +193,7 @@ export function Sidebar({
             </div>
           ) : null}
 
-          <div className={classNames("min-w-0", shouldShowProfileAvatar ? "flex-1" : "space-y-2")}>
+          <div className={cn("min-w-0", shouldShowProfileAvatar ? "flex-1" : "space-y-2")}>
             <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
               {profileLabel}
             </div>
@@ -253,13 +250,13 @@ export function Sidebar({
 
   return (
     <aside
-      className={classNames(
+      className={cn(
         "flex h-full shrink-0 flex-col overflow-hidden border-r border-slate-200 bg-slate-50/95 text-slate-700 transition-[width] duration-200",
         collapsed ? "w-20" : "w-64"
       )}
     >
       <div
-        className={classNames(
+        className={cn(
           "flex h-16 shrink-0 items-center border-b px-4",
           isRoleCardHeader ? "" : "border-slate-200"
         )}
@@ -329,7 +326,7 @@ export function Sidebar({
       {hasProfileSummary && !collapsed && profilePlacement !== "bottom" ? renderProfileSummary("top") : null}
 
       <nav
-        className={classNames(
+        className={cn(
           "flex-1 min-h-0 overflow-y-auto py-4",
           collapsed ? "px-2" : "px-3"
         )}
@@ -358,7 +355,7 @@ export function Sidebar({
 
                       toggleGroup(item.key);
                     }}
-                    className={classNames(
+                    className={cn(
                       "flex h-11 w-full items-center justify-center rounded-xl border-l-4 px-3 transition-all duration-150 ring-1 ring-transparent",
                       isGroupMatch ? activeNavItemClasses : inactiveNavItemClasses,
                       routeLoading && "pointer-events-none opacity-60"
@@ -385,7 +382,7 @@ export function Sidebar({
                       }
                     }}
                     className={({ isActive }) =>
-                      classNames(
+                      cn(
                         "group relative flex h-11 w-full items-center justify-center rounded-xl border-l-4 px-3 transition-all duration-150 ring-1 ring-transparent",
                         isActive ? activeNavItemClasses : inactiveNavItemClasses,
                         routeLoading && "pointer-events-none opacity-60"
@@ -417,7 +414,7 @@ export function Sidebar({
                     onClick={() => toggleGroup(item.key)}
                     aria-expanded={isExpandedGroup}
                     aria-controls={`sidebar-group-${item.key}`}
-                    className={classNames(
+                    className={cn(
                       "flex min-h-11 w-full justify-between rounded-xl border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
                       item?.helperText ? "items-start py-2.5" : "items-center",
                       isExpandedGroup || hasActiveChild
@@ -427,7 +424,7 @@ export function Sidebar({
                     )}
                     disabled={routeLoading}
                   >
-                    <span className={classNames("flex min-w-0 gap-3", item?.helperText ? "items-start" : "items-center")}>
+                    <span className={cn("flex min-w-0 gap-3", item?.helperText ? "items-start" : "items-center")}>
                       <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-current">
                         {item.icon || <span className="h-0 w-0" />}
                       </span>
@@ -446,7 +443,7 @@ export function Sidebar({
                     </span>
 
                     <ChevronDown
-                      className={classNames(
+                      className={cn(
                         "h-4 w-4 shrink-0 transition-transform duration-200",
                         item?.helperText ? "mt-0.5" : "",
                         isExpandedGroup ? "rotate-180 text-current" : "text-slate-400"
@@ -471,7 +468,7 @@ export function Sidebar({
                             }
                           }}
                           className={({ isActive }) =>
-                            classNames(
+                            cn(
                               "group flex w-full gap-2 rounded-lg border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
                               child?.helperText ? "min-h-12 items-start py-2" : "h-10 items-center",
                               isActive ? activeNavItemClasses : inactiveNavItemClasses,
@@ -522,7 +519,7 @@ export function Sidebar({
                       }
                     }}
                     className={({ isActive }) =>
-                      classNames(
+                      cn(
                         "group relative flex min-h-11 w-full gap-3 rounded-xl border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
                         item?.helperText ? "items-start py-2.5" : "items-center",
                         isActive ? activeNavItemClasses : inactiveNavItemClasses,

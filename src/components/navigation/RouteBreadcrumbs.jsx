@@ -6,10 +6,7 @@ import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { hasFeatureActionAccess, hasModuleAccess } from "../../utils/module_permissions";
 import { useRouteLoading } from "../layout/route_loading_context";
 import { normalizePath } from "../layout/layout_utils";
-
-function classNames(...values) {
-  return values.filter(Boolean).join(" ");
-}
+import { cn } from "../../lib/utils";
 
 function humanizeSegment(segment) {
   const decoded = decodeURIComponent(String(segment || "").trim());
@@ -214,7 +211,7 @@ export default function RouteBreadcrumbs({ config, className }) {
   return (
     <nav
       aria-label="Breadcrumb"
-      className={classNames("mb-5 w-full overflow-x-auto", className)}
+      className={cn("mb-5 w-full overflow-x-auto", className)}
     >
       <ol className="inline-flex min-w-max items-center gap-1 text-sm">
         {items.map((item, index) => {
@@ -222,7 +219,7 @@ export default function RouteBreadcrumbs({ config, className }) {
 
           const content = (
             <span
-              className={classNames(
+              className={cn(
                 "inline-flex max-w-[13rem] items-center gap-1.5 rounded-md px-1.5 py-1 font-medium transition sm:max-w-[18rem]",
                 item.isCurrent
                   ? "text-slate-900"
@@ -260,7 +257,7 @@ export default function RouteBreadcrumbs({ config, className }) {
 
                     startRouteLoading();
                   }}
-                  className={classNames(
+                  className={cn(
                     "inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
                     routeLoading && "pointer-events-none opacity-60"
                   )}
