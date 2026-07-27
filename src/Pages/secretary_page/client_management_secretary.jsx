@@ -24,7 +24,7 @@ import {
 } from "../../services/api";
 import { buildBusinessAddress } from "../../utils/business_location";
 import {
-  joinPersonName,
+  getClientFullName as fullName,
   normalizeMiddleName,
   normalizeMiddleNameOrNull,
   normalizePersonName,
@@ -145,10 +145,6 @@ function createAddressSelectionFromRecord({ province, municipality, barangay }) 
     city: cityCode,
     barangay: barangayCode,
   };
-}
-
-function fullName(client) {
-  return joinPersonName([client?.first_name, client?.middle_name, client?.last_name]);
 }
 
 function normalizeEmail(value) {

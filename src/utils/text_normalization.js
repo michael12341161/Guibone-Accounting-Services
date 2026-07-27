@@ -1,5 +1,15 @@
 const UTF8_MOJIBAKE_PATTERN = /(?:\u00c3.|\u00c2.|\u00e2.|\u00c3|\u00c2|\u00e2)/;
 
+// Escapes text destined for an innerHTML/SweetAlert template.
+export function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export function repairUtf8Mojibake(value) {
   const text = String(value ?? "");
 

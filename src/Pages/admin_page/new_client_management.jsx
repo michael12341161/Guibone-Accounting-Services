@@ -5,15 +5,11 @@ import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import { DataTable } from "../../components/UI/table";
 import { Modal } from "../../components/UI/modal";
-import { joinPersonName } from "../../utils/person_name";
+import { getClientFullName as fullName } from "../../utils/person_name";
 import { useErrorToastState } from "../../utils/feedback";
 import { formatDate } from "../../utils/helpers";
 
 const PAGE_SIZE = 10;
-
-function fullName(client) {
-  return joinPersonName([client?.first_name, client?.middle_name, client?.last_name]);
-}
 
 function normalizeApprovalStatus(value) {
   const raw = String(value || "").trim().toLowerCase();

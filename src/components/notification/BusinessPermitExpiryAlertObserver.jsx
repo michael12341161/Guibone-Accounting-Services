@@ -7,15 +7,10 @@ import {
 import { showAlertDialog } from "../../utils/feedback";
 import { ROLE_IDS } from "../../utils/helpers";
 
+import { isNotificationRead } from "../../utils/notifications";
+import { escapeHtml } from "../../utils/text_normalization";
 const BUSINESS_PERMIT_ALERT_SESSION_STORAGE_KEY = "monitoring:business-permit-alerts";
 const BUSINESS_PERMIT_NOTIFICATION_PREFIX = "business_permit_expired:";
-
-function isNotificationRead(notification) {
-  const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
-  if (raw === true || raw === 1 || raw === "1" || raw === "true") return true;
-  if (raw === false || raw === 0 || raw === "0" || raw === "false") return false;
-  return false;
-}
 
 function isBusinessPermitExpiryNotification(notification) {
   const type = String(notification?.type ?? notification?.kind ?? "").trim().toLowerCase();
@@ -61,15 +56,6 @@ function persistShownState(userKey, loginSessionKey, ids) {
       })
     );
   } catch (_) {}
-}
-
-function escapeHtml(value) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 export default function BusinessPermitExpiryAlertObserver() {

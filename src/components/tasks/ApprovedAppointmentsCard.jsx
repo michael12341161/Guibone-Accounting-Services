@@ -2,6 +2,10 @@ import React, { useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../UI/card";
 import { DataTable } from "../UI/table";
 import { Button } from "../UI/buttons";
+import {
+  formatAppointmentStatusLabel,
+  isApprovedAppointmentStatus,
+} from "../../utils/appointment_status";
 import { joinPersonName } from "../../utils/person_name";
 import { getClientId } from "../../utils/client_identity";
 
@@ -11,21 +15,6 @@ function readMetaLine(text, key) {
   const re = new RegExp(`^\\s*\\[${escaped}\\]\\s*([^\\r\\n]*)\\s*$`, "im");
   const match = source.match(re);
   return match ? String(match[1] || "").trim() : "";
-}
-
-function normalizeAppointmentStatus(value) {
-  const normalized = String(value || "").trim().toLowerCase();
-  if (!normalized) return "Pending";
-  if (["approved", "active", "in progress", "started"].includes(normalized)) {
-    return "Approved";
-  }
-  if (["rejected", "reject", "declined", "cancelled", "canceled"].includes(normalized)) {
-    return "Declined";
-  }
-  if (["completed", "done"].includes(normalized)) {
-    return "Completed";
-  }
-  return String(value || "").trim();
 }
 
 function normalizeApprovedByLabel(value) {
@@ -38,10 +27,6 @@ function normalizeApprovedByLabel(value) {
     return tokens[0];
   }
   return display;
-}
-
-function isApprovedAppointmentStatus(value) {
-  return normalizeAppointmentStatus(value).toLowerCase() === "approved";
 }
 
 function getClientDisplayName(client) {
@@ -166,7 +151,7 @@ function normalizeAppointmentRow(row, activeClientsById, appointmentIdsWithTasks
       row?.Name ||
       readMetaLine(desc, "Service")
   ).trim();
-  const status = normalizeAppointmentStatus(
+  const status = formatAppointmentStatusLabel(
     row?.status || row?.Status || row?.appointment_status || row?.Status_name
   );
   const approvedBy = String(

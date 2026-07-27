@@ -1,3 +1,6 @@
+import { isNotificationRead } from "./notifications";
+
+export { isNotificationRead };
 const MODULE_PERMISSION_ALERT_STORAGE_KEY_PREFIX = "monitoring:module-permission-alerts:v2";
 const MAX_STORED_NOTIFICATION_IDS = 500;
 
@@ -25,13 +28,6 @@ function dedupeNotificationIds(values) {
         .filter(Boolean)
     )
   );
-}
-
-export function isNotificationRead(notification) {
-  const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
-  if (raw === true || raw === 1 || raw === "1" || raw === "true") return true;
-  if (raw === false || raw === 0 || raw === "0" || raw === "false") return false;
-  return false;
 }
 
 export function isModulePermissionNotification(notification, expectedType) {

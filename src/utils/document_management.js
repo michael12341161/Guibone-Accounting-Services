@@ -35,6 +35,59 @@ const DOCUMENT_DISPLAY_ORDER_INDEX = new Map(
   DOCUMENT_DISPLAY_ORDER.map((key, index) => [key, index])
 );
 
+// Documents the registration pages track a validity/expiry state for.
+export const MANAGED_DOCUMENT_KEYS = new Set([
+  "business_permit",
+  "dti",
+  "sec",
+  "bir",
+  "philhealth",
+  "pag_ibig",
+  "sss",
+]);
+
+const DOCUMENT_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
+const DOCUMENT_TIME_FORMAT = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+// Upload timestamps arrive as "YYYY-MM-DD HH:MM:SS"; normalise the separator so
+// browsers parse them as local time instead of rejecting them.
+export function formatDocumentDateTime(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "Not uploaded yet";
+
+  const date = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
+  if (Number.isNaN(date.getTime())) return raw;
+
+  return `${DOCUMENT_DATE_FORMAT.format(date)} and ${DOCUMENT_TIME_FORMAT.format(date).toLowerCase()}`;
+}
+
+export function formatDocumentDate(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "Not set";
+
+  const date = new Date(raw.includes("T") ? raw : `${raw}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return raw;
+
+  return DOCUMENT_DATE_FORMAT.format(date);
+}
+
+// Local-time YYYY-MM-DD key used to re-evaluate expiry state once per day.
+export function getCurrentDateKey() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function getDocumentSortKey(value) {
   const key = normalizeDocumentKey(value);
   if (key === "validid") return "valid_id";

@@ -1,3 +1,4 @@
+import { normalizeAppointmentStatusKey } from "./appointment_status";
 import { getClientId } from "./client_identity";
 import { getTaskDeadlineState, isTaskClosedStatus, normalizeTaskStatusLabel, readTaskMetaLine } from "./task_deadline";
 
@@ -244,15 +245,6 @@ function isActiveClient(client) {
   return statusText === "active" || statusId === 1;
 }
 
-function normalizeAppointmentStatus(value) {
-  const normalized = normalizeText(value).toLowerCase();
-  if (!normalized) return "pending";
-  if (["approved", "active", "in progress", "started"].includes(normalized)) return "approved";
-  if (["completed", "done"].includes(normalized)) return "completed";
-  if (["rejected", "reject", "declined", "cancelled", "canceled"].includes(normalized)) return "declined";
-  return normalized;
-}
-
 function normalizeServiceMatchKey(value) {
   const compact = normalizeText(value)
     .toLowerCase()
@@ -338,7 +330,7 @@ export function countApprovedAppointmentsReadyForTasks({ appointments, tasks, cl
         row?.Name ||
         readTaskMetaLine(description, "Service")
     );
-    const status = normalizeAppointmentStatus(row?.status || row?.Status || row?.appointment_status || row?.Status_name);
+    const status = normalizeAppointmentStatusKey(row?.status || row?.Status || row?.appointment_status || row?.Status_name);
     const date = normalizeText(row?.date || row?.Date || row?.appointment_date);
     const fallbackKey = buildAppointmentMatchKey(clientId, serviceName, date);
     const hasTask =

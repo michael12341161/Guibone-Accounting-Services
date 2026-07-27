@@ -11,12 +11,10 @@ import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../services/api";
 import { getDocumentStatusBadgeClass } from "../../utils/document_management";
 import { hasFeatureActionAccess, hasModuleAccess } from "../../utils/module_permissions";
-import { joinPersonName } from "../../utils/person_name";
+import { getClientFullName } from "../../utils/person_name";
 import { useErrorToastState } from "../../utils/feedback";
 
-function fullName(client) {
-  return joinPersonName([client?.first_name, client?.middle_name, client?.last_name]) || "-";
-}
+const fullName = (client) => getClientFullName(client, "-");
 
 function formatRegisteredDate(value) {
   const raw = String(value || "").trim();

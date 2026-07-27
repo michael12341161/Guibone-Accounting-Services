@@ -1,11 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { appLogo } from "../../assets/branding";
-import {
-  isLoginBackgroundImagePreloaded,
-  loginBackgroundImage,
-  preloadLoginBackgroundImage,
-} from "../../utils/login_background_preload";
+import { loginBackgroundImage } from "../../utils/login_background_preload";
 import { api, DEFAULT_SECURITY_SETTINGS, fetchSecuritySettings } from "../../services/api";
 import { consumeAuthNotice, getHomePathForRole } from "../../context/AuthContext";
 import { useAuth } from "../../hooks/useAuth";
@@ -14,7 +10,6 @@ import SignUpModal from "../../components/auth/SignUpModal";
 import LoginForm from "../../components/login_UI/login_form";
 import { loginAnimStyles } from "../../components/login_UI/login_styles";
 import LoginVisualPanel from "../../components/login_UI/login_visual_panel";
-import { RouteLoadingPanel } from "../../components/layout/route_loading_panel";
 import { useTheme } from "../../context/ThemeContext";
 import { captureAuditContext } from "../../utils/audit";
 import { showInfoToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
@@ -54,7 +49,6 @@ export default function LoginPage() {
   const [forgotDefaultEmail, setForgotDefaultEmail] = useState("");
   const [forgotPasswordExpiryDaysOverride, setForgotPasswordExpiryDaysOverride] = useState(null);
   const [securitySettings, setSecuritySettings] = useState(DEFAULT_SECURITY_SETTINGS);
-  const [backgroundReady, setBackgroundReady] = useState(() => isLoginBackgroundImagePreloaded());
 
   const clearErrorTimerRef = useRef(null);
   const usernameRef = useRef(null);
@@ -68,23 +62,6 @@ export default function LoginPage() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, []);
-
-  useEffect(() => {
-    if (backgroundReady) {
-      return undefined;
-    }
-
-    let active = true;
-    preloadLoginBackgroundImage().then(() => {
-      if (active) {
-        setBackgroundReady(true);
-      }
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [backgroundReady]);
 
   useEffect(() => {
     let active = true;
@@ -114,7 +91,7 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthReady || !backgroundReady) {
+    if (!isAuthReady) {
       return;
     }
 
@@ -126,7 +103,7 @@ export default function LoginPage() {
     if (isAuthenticated) {
       navigate(getHomePathForRole(user || role), { replace: true });
     }
-  }, [backgroundReady, isAuthReady, isAuthenticated, navigate, role, user]);
+  }, [isAuthReady, isAuthenticated, navigate, role, user]);
 
   useEffect(() => {
     return () => {
@@ -300,16 +277,10 @@ export default function LoginPage() {
     }
   };
 
-  if (!isAuthReady || !backgroundReady) {
-    return (
-      <div className="mx-auto min-h-screen max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
-        <RouteLoadingPanel />
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative min-h-screen bg-slate-950 transition-colors duration-300">
+  // Rendered in both the waiting and ready states so the background paints on the
+  // first frame instead of appearing after a placeholder.
+  const backgroundLayers = (
+    <>
       <img
         src={loginBackgroundImage}
         alt=""
@@ -326,6 +297,26 @@ export default function LoginPage() {
             : "bg-[linear-gradient(90deg,_rgba(15,23,42,0.62)_0%,_rgba(15,23,42,0.18)_48%,_rgba(248,250,252,0.72)_100%)]"
         }`}
       />
+    </>
+  );
+
+  if (!isAuthReady) {
+    return (
+      <div className="relative min-h-screen bg-slate-950 transition-colors duration-300">
+        {backgroundLayers}
+        <div className="relative z-10 flex min-h-screen items-center justify-center">
+          <div
+            className="h-10 w-10 rounded-full border-2 border-white/40 border-t-white animate-spin"
+            aria-label="Loading"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative min-h-screen bg-slate-950 transition-colors duration-300">
+      {backgroundLayers}
       <style>{loginAnimStyles}</style>
 
       <div className="relative z-10 grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]">

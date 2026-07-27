@@ -3,6 +3,7 @@ import { NotificationContext } from "../context/NotificationContext";
 import { useAuth } from "./useAuth";
 import { ROLE_IDS } from "../utils/helpers";
 
+import { isNotificationRead } from "../utils/notifications";
 function resolveUserId(user) {
   const raw = user?.id ?? user?.user_id ?? user?.User_ID ?? user?.client_id ?? user?.Client_ID;
   if (raw === null || raw === undefined || raw === "") return null;
@@ -18,13 +19,6 @@ function resolveNotificationRecipientId(notification) {
     null;
   if (raw === null || raw === undefined || raw === "") return null;
   return String(raw);
-}
-
-function isNotificationRead(notification) {
-  const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
-  if (raw === true || raw === 1 || raw === "1" || raw === "true") return true;
-  if (raw === false || raw === 0 || raw === "0" || raw === "false") return false;
-  return false;
 }
 
 function resolveRoleKey(user, roleId) {

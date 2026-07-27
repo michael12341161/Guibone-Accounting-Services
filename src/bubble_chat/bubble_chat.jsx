@@ -17,7 +17,7 @@ const CHAT_REQUEST_TIMEOUT_MS = 12000;
 const CHAT_USERS_CACHE_TTL_MS = 5000;
 const CHAT_CONVERSATION_PAGE_SIZE = 80;
 const DEFAULT_BUTTON_CLASS = "";
-const DEFAULT_PANEL_CLASS = "absolute right-0 top-[3em] z-50 w-[24rem] max-w-[92vw]";
+const DEFAULT_PANEL_CLASS = "absolute right-0 top-[3em] z-50 w-[19rem] max-w-[92vw]";
 const PASSIVE_CHAT_REQUEST_CONFIG = Object.freeze({
   timeout: CHAT_REQUEST_TIMEOUT_MS,
   monitoringActivity: "passive",
@@ -563,6 +563,9 @@ function BubbleChatSurface({
       ? "Loading conversations..."
       : "Select a contact to start chatting";
   const isSplitLayout = layout === "split";
+  // The stacked layout is the header's floating card, which is kept compact so it
+  // does not dominate the screen. The split layout is the full messaging page.
+  const isCompact = !isSplitLayout;
 
   return (
     <div
@@ -579,51 +582,82 @@ function BubbleChatSurface({
             : "border-slate-200/80 bg-white shadow-[0_16px_40px_-24px_rgba(15,23,42,0.45)] ring-slate-950/5"
         )}
       >
-        <div className={cn("border-b px-4 py-4", isDarkMode ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50/90")}>
-          <div className="flex items-start justify-between gap-3">
+        <div
+          className={cn(
+            "border-b",
+            isCompact ? "px-3 py-2.5" : "px-4 py-4",
+            isDarkMode ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50/90"
+          )}
+        >
+          <div className={cn("flex items-start justify-between", isCompact ? "gap-2" : "gap-3")}>
             <div className="min-w-0">
-              <div className="text-base font-semibold text-slate-900">People</div>
-              <div className="mt-1 text-xs text-slate-500">Choose who you want to chat with.</div>
+              <div className={cn("font-semibold text-slate-900", isCompact ? "text-sm" : "text-base")}>People</div>
+              <div className={cn("text-slate-500", isCompact ? "mt-0.5 text-[11px]" : "mt-1 text-xs")}>
+                Choose who you want to chat with.
+              </div>
             </div>
             {onClose && !showConversationPanel ? (
               <button
                 type="button"
                 onClick={onClose}
                 className={cn(
-                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition",
+                  "inline-flex shrink-0 items-center justify-center rounded-full border transition",
+                  isCompact ? "h-7 w-7" : "h-9 w-9",
                   isDarkMode
                     ? "border-slate-700 bg-slate-900/80 text-slate-400 hover:bg-slate-900 hover:text-slate-200"
                     : "border-slate-200 bg-white/80 text-slate-500 hover:bg-white hover:text-slate-700"
                 )}
                 aria-label="Close chat"
               >
-                <X className="h-4 w-4" strokeWidth={1.8} />
+                <X className={isCompact ? "h-3.5 w-3.5" : "h-4 w-4"} strokeWidth={1.8} />
               </button>
             ) : null}
           </div>
-          <label className="mt-3 flex items-center gap-2 rounded-full border border-sky-100 bg-white px-3 py-2 shadow-sm focus-within:border-sky-300 focus-within:ring-2 focus-within:ring-sky-100">
-            <Search className="h-4 w-4 shrink-0 text-sky-500" strokeWidth={2} />
+          <label
+            className={cn(
+              "flex items-center gap-2 rounded-full border border-sky-100 bg-white shadow-sm focus-within:border-sky-300 focus-within:ring-2 focus-within:ring-sky-100",
+              isCompact ? "mt-2 px-2.5 py-1.5" : "mt-3 px-3 py-2"
+            )}
+          >
+            <Search
+              className={cn("shrink-0 text-sky-500", isCompact ? "h-3.5 w-3.5" : "h-4 w-4")}
+              strokeWidth={2}
+            />
             <input
               type="text"
               value={userSearch}
               onChange={(event) => setUserSearch(event.target.value)}
-              className="w-full bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
+              className={cn(
+                "w-full bg-transparent text-slate-700 outline-none placeholder:text-slate-400",
+                isCompact ? "text-xs" : "text-sm"
+              )}
               placeholder="Search people..."
               aria-label="Search people"
             />
           </label>
         </div>
 
-        <div className={cn("overflow-y-auto p-2", isSplitLayout ? conversationHeightClassName : "max-h-56")}>
+        <div
+          className={cn(
+            "overflow-y-auto",
+            isCompact ? "max-h-52 p-1.5" : "p-2",
+            isSplitLayout ? conversationHeightClassName : ""
+          )}
+        >
           {loadingUsers ? (
-            <div className="flex h-full min-h-[12rem] items-center justify-center">
-              <div className="text-center text-sm text-slate-500">
-                <div className="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-2 border-slate-200 border-t-sky-500" />
+            <div className={cn("flex h-full items-center justify-center", isCompact ? "min-h-[8rem]" : "min-h-[12rem]")}>
+              <div className={cn("text-center text-slate-500", isCompact ? "text-xs" : "text-sm")}>
+                <div
+                  className={cn(
+                    "mx-auto animate-spin rounded-full border-2 border-slate-200 border-t-sky-500",
+                    isCompact ? "mb-2 h-6 w-6" : "mb-3 h-7 w-7"
+                  )}
+                />
                 Loading contacts...
               </div>
             </div>
           ) : error && users.length === 0 ? null : filteredUsers.length > 0 ? (
-            <div className="space-y-2">
+            <div className={isCompact ? "space-y-1.5" : "space-y-2"}>
               {filteredUsers.map((user) => {
                 const isActive = user.id === selectedPartnerId;
                 const nameClassName = isActive
@@ -654,7 +688,8 @@ function BubbleChatSurface({
                       }
                     }}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-[1.1rem] border px-3 py-3 text-left transition",
+                      "flex w-full items-center rounded-[1.1rem] border text-left transition",
+                      isCompact ? "gap-2.5 px-2.5 py-2" : "gap-3 px-3 py-3",
                       isActive
                         ? isDarkMode
                           ? "border-sky-400/35 bg-sky-600 text-white shadow-sm"
@@ -664,15 +699,22 @@ function BubbleChatSurface({
                           : "border-sky-200 bg-sky-50/90 text-sky-700 hover:border-sky-300 hover:bg-sky-100/80"
                     )}
                   >
-                    <ChatAvatar user={user} className="h-11 w-11" showOnlineStatus />
+                    <ChatAvatar user={user} className={isCompact ? "h-9 w-9" : "h-11 w-11"} showOnlineStatus />
                     <div className="min-w-0 flex-1">
-                      <div className={cn("truncate text-sm font-semibold", nameClassName)}>{getDisplayName(user)}</div>
-                      <div className={cn("mt-0.5 truncate text-xs", roleClassName)}>{user.role || "User"}</div>
-                      <div className={cn("mt-1 truncate text-xs", previewClassName)}>{previewText}</div>
+                      <div className={cn("truncate font-semibold", isCompact ? "text-xs" : "text-sm", nameClassName)}>
+                        {getDisplayName(user)}
+                      </div>
+                      <div className={cn("truncate", isCompact ? "text-[10px]" : "mt-0.5 text-xs", roleClassName)}>
+                        {user.role || "User"}
+                      </div>
+                      <div className={cn("truncate", isCompact ? "text-[10px]" : "mt-1 text-xs", previewClassName)}>
+                        {previewText}
+                      </div>
                     </div>
                     <span
                       className={cn(
-                        "shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold",
+                        "shrink-0 rounded-full font-semibold",
+                        isCompact ? "px-1.5 py-0.5 text-[9px]" : "px-2 py-1 text-[10px]",
                         user.is_online
                           ? isActive
                             ? "bg-white/15 text-white"
@@ -693,14 +735,34 @@ function BubbleChatSurface({
               })}
             </div>
           ) : users.length > 0 ? (
-            <div className="flex h-full min-h-[12rem] items-center justify-center px-4 text-center">
-              <div className="rounded-[1rem] border border-dashed border-sky-200 bg-sky-50/60 px-4 py-5 text-xs text-slate-500">
+            <div
+              className={cn(
+                "flex h-full items-center justify-center px-4 text-center",
+                isCompact ? "min-h-[8rem]" : "min-h-[12rem]"
+              )}
+            >
+              <div
+                className={cn(
+                  "rounded-[1rem] border border-dashed border-sky-200 bg-sky-50/60 text-slate-500",
+                  isCompact ? "px-3 py-4 text-[11px]" : "px-4 py-5 text-xs"
+                )}
+              >
                 No users match your search.
               </div>
             </div>
           ) : (
-            <div className="flex h-full min-h-[12rem] items-center justify-center px-4 text-center">
-              <div className="rounded-[1rem] border border-dashed border-slate-200 bg-slate-50 px-4 py-5 text-xs text-slate-500">
+            <div
+              className={cn(
+                "flex h-full items-center justify-center px-4 text-center",
+                isCompact ? "min-h-[8rem]" : "min-h-[12rem]"
+              )}
+            >
+              <div
+                className={cn(
+                  "rounded-[1rem] border border-dashed border-slate-200 bg-slate-50 text-slate-500",
+                  isCompact ? "px-3 py-4 text-[11px]" : "px-4 py-5 text-xs"
+                )}
+              >
                 No available teammates or clients to message right now.
               </div>
             </div>

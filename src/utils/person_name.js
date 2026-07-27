@@ -42,6 +42,12 @@ export function joinPersonName(parts = []) {
     .trim();
 }
 
+// Client rows carry the name across three columns; this is the display name the
+// client tables and pickers show.
+export function getClientFullName(client, fallback = "") {
+  return joinPersonName([client?.first_name, client?.middle_name, client?.last_name]) || fallback;
+}
+
 export function normalizeNameForComparison(value) {
   return trimValue(value)
     .replace(/\./g, "")

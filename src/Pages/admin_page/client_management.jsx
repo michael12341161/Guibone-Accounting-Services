@@ -20,7 +20,7 @@ import {
 } from "../../services/api";
 import { buildBusinessAddress } from "../../utils/business_location";
 import {
-  joinPersonName,
+  getClientFullName as fullName,
   normalizeMiddleName,
   normalizeMiddleNameOrNull,
   normalizePersonName,
@@ -158,10 +158,6 @@ function matchesClientStatusFilter(client, statusFilter) {
 
 function getClientStatusPageLabel(statusId) {
   return Number(statusId) === 2 ? "Inactive Users" : "Client Management";
-}
-
-function fullName(client) {
-  return joinPersonName([client?.first_name, client?.middle_name, client?.last_name]);
 }
 
 function normalizeEmail(value) {

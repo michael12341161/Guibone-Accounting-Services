@@ -33,6 +33,7 @@ import {
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { fetchCertificateTemplates, saveCertificateTemplate } from "../../services/api";
 
+import { escapeHtml } from "../../utils/text_normalization";
 const FIELD_CLASS =
   "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20";
 const HEADER_SELECT_CLASS =
@@ -120,15 +121,6 @@ function getPageConfig(pageSize = DEFAULT_PAGE_SIZE) {
 
 function getFontConfig(fontKey = DEFAULT_FONT_KEY) {
   return FONT_OPTIONS.find((option) => option.value === fontKey) || FONT_OPTIONS[0];
-}
-
-function escapeHtml(value) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function plainTextToTiptapContent(value) {

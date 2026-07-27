@@ -9,6 +9,30 @@ export function isLoginBackgroundImagePreloaded() {
   return preloadFinished;
 }
 
+// Warms the image into the HTTP cache from app startup, so signing out lands on
+// a login page whose background is already there. Deferred until the app has
+// loaded and the main thread is idle so it never competes with first paint.
+export function scheduleLoginBackgroundPreload() {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return;
+  }
+
+  const start = () => {
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(() => void preloadLoginBackgroundImage(), { timeout: 3000 });
+      return;
+    }
+    window.setTimeout(() => void preloadLoginBackgroundImage(), 1000);
+  };
+
+  if (document.readyState === "complete") {
+    start();
+    return;
+  }
+
+  window.addEventListener("load", start, { once: true });
+}
+
 export function preloadLoginBackgroundImage() {
   if (typeof window === "undefined" || typeof document === "undefined") {
     preloadFinished = true;

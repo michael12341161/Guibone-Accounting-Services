@@ -9,9 +9,13 @@ import { DataTable } from "../../components/UI/table";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../services/api";
-import { joinPersonName } from "../../utils/person_name";
+import { getClientFullName } from "../../utils/person_name";
 import {
+  MANAGED_DOCUMENT_KEYS,
   buildDocumentSlots,
+  formatDocumentDate,
+  formatDocumentDateTime,
+  getCurrentDateKey,
   getDocumentDurationOptions,
   getDocumentStatusBadgeClass,
   getRegistrationStatusFromSlots,
@@ -22,15 +26,6 @@ import {
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { showConfirmDialog, useErrorToastState } from "../../utils/feedback";
 
-const MANAGED_DOCUMENT_KEYS = new Set([
-  "business_permit",
-  "dti",
-  "sec",
-  "bir",
-  "philhealth",
-  "pag_ibig",
-  "sss",
-]);
 const SUPPORTING_DOCUMENT_KEYS = new Set(["dti", "sec", "bir", "philhealth", "pag_ibig", "sss"]);
 const EXPIRING_DOCUMENT_KEYS = new Set(["business_permit", "dti"]);
 const WATCHLIST_DOCUMENT_TYPES = [
@@ -63,50 +58,7 @@ function buildDocumentLocationState(currentState, selectedClientId) {
   };
 }
 
-function fullName(client) {
-  return joinPersonName([client?.first_name, client?.middle_name, client?.last_name]) || "-";
-}
-
-function formatDateTime(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return "Not uploaded yet";
-
-  const date = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
-  if (Number.isNaN(date.getTime())) return raw;
-
-  const dateLabel = new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-  const timeLabel = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date).toLowerCase();
-  return `${dateLabel} and ${timeLabel}`;
-}
-
-function formatDate(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return "Not set";
-
-  const date = new Date(raw.includes("T") ? raw : `${raw}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return raw;
-
-  return new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-}
-
-function getCurrentDateKey() {
-  const date = new Date();
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
+const fullName = (client) => getClientFullName(client, "-");
 
 function getSlotKey(slot) {
   return normalizeDocumentKey(slot?.name || slot?.key || "");
@@ -438,7 +390,7 @@ export default function DocumentAdminPage() {
           missingDocumentSummary: joinWatchlistLabels(missingSupportingDocuments),
           expiredDocuments,
           expiredDocumentSummary: expiredDocuments
-            .map((slot) => `${slot.label}${slot.expirationDate ? ` (${formatDate(slot.expirationDate)})` : ""}`)
+            .map((slot) => `${slot.label}${slot.expirationDate ? ` (${formatDocumentDate(slot.expirationDate)})` : ""}`)
             .join(", "),
           firstExpiredDocument,
           nearExpiryDocuments,
@@ -563,7 +515,7 @@ export default function DocumentAdminPage() {
         row.missingDocumentSummary,
         row.expiredDocumentSummary,
         row.nearExpiryDocumentSummary,
-        row.expirationDate ? formatDate(row.expirationDate) : "",
+        row.expirationDate ? formatDocumentDate(row.expirationDate) : "",
         row.remainingDurationLabel,
       ].some((value) => String(value || "").toLowerCase().includes(query))
     );
@@ -663,7 +615,7 @@ export default function DocumentAdminPage() {
               <div className="font-medium text-slate-900">{row.expiredDocumentSummary || "No expired documents"}</div>
               <div className="text-xs text-slate-500">
                 {row.firstExpiredDocument?.expirationDate
-                  ? `First expired on ${formatDate(row.firstExpiredDocument.expirationDate)}`
+                  ? `First expired on ${formatDocumentDate(row.firstExpiredDocument.expirationDate)}`
                   : "Business Permit and DTI are tracked here."}
               </div>
             </>
@@ -672,7 +624,7 @@ export default function DocumentAdminPage() {
               <div className="font-medium text-slate-900">{row.nearExpiryDocumentSummary || "No near expiry documents"}</div>
               <div className="text-xs text-slate-500">
                 {row.nextExpiringDocument?.expirationDate
-                  ? `Next expires on ${formatDate(row.nextExpiringDocument.expirationDate)}`
+                  ? `Next expires on ${formatDocumentDate(row.nextExpiringDocument.expirationDate)}`
                   : `Expiring within ${NEAR_EXPIRY_DAYS} days.`}
               </div>
             </>
@@ -964,7 +916,7 @@ export default function DocumentAdminPage() {
                           <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${badgeClass}`}>
                             {badgeLabel}
                           </span>
-                          <span className="text-xs text-slate-500">{formatDateTime(slot.uploadedAt)}</span>
+                          <span className="text-xs text-slate-500">{formatDocumentDateTime(slot.uploadedAt)}</span>
                         </div>
                         <div className="mt-2 text-sm text-slate-600">
                           {slot.isUploaded ? slot.filename || `Uploaded ${viewerLabel}` : `No ${viewerLabel} uploaded yet.`}
@@ -981,7 +933,7 @@ export default function DocumentAdminPage() {
                             </div>
                             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:col-span-2">
                               <div className="font-semibold text-slate-700">Expiration Date</div>
-                              <div>{slot.expirationDate ? formatDate(slot.expirationDate) : "Not set"}</div>
+                              <div>{slot.expirationDate ? formatDocumentDate(slot.expirationDate) : "Not set"}</div>
                             </div>
                           </div>
                         ) : null}
@@ -1164,7 +1116,7 @@ export default function DocumentAdminPage() {
               <span>{viewerSlot.filename || viewerSlot.label || "Document"}</span>
               {viewerSlot?.validityRule || viewerSlot?.expirationDate || viewerSlot?.remainingDays !== null ? (
                 <>
-                  <span>{viewerSlot.expirationDate ? `Expires ${formatDate(viewerSlot.expirationDate)}` : "No expiration date set"}</span>
+                  <span>{viewerSlot.expirationDate ? `Expires ${formatDocumentDate(viewerSlot.expirationDate)}` : "No expiration date set"}</span>
                   <span>{viewerSlot.remainingDurationLabel || "Not set"}</span>
                 </>
               ) : null}

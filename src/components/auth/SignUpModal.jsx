@@ -2,8 +2,15 @@ import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import SignUpPage from "../../Pages/auth/sign_up";
+import { warmAddressIndex } from "../../hooks/useAddress";
 
 export default function SignUpModal({ open, onClose }) {
+  // This modal stays mounted while closed, so the address dropdowns can be
+  // indexed during idle time instead of when the user opens the form.
+  useEffect(() => {
+    warmAddressIndex();
+  }, []);
+
   useEffect(() => {
     if (!open) {
       return undefined;

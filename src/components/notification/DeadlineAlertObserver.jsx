@@ -17,6 +17,7 @@ import {
 import { getTaskDeadlineNotificationKind } from "../../utils/task_deadline";
 import { countTasksRequiringAttention, summarizeTasksRequiringAttention } from "../../utils/task_attention";
 
+import { isNotificationRead } from "../../utils/notifications";
 const DEFAULT_DEADLINE_REMINDER_INTERVAL_MS =
   (DEFAULT_SYSTEM_CONFIGURATION.taskReminderIntervalHours * 60 +
     DEFAULT_SYSTEM_CONFIGURATION.taskReminderIntervalMinutes) *
@@ -26,13 +27,6 @@ const DEADLINE_TASK_LIST_PARAMS = Object.freeze({
   skip_deadline_monitor: 1,
   view: "dashboard",
 });
-
-function isNotificationRead(notification) {
-  const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
-  if (raw === true || raw === 1 || raw === "1" || raw === "true") return true;
-  if (raw === false || raw === 0 || raw === "0" || raw === "false") return false;
-  return false;
-}
 
 function pluralizeTask(count) {
   return count === 1 ? "task" : "tasks";

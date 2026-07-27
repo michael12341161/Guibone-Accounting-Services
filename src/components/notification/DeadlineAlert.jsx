@@ -5,22 +5,8 @@ import { showAlertDialog, showInfoToast } from "../../utils/feedback";
 import { ROLE_IDS } from "../../utils/helpers";
 import { getTaskDeadlineNotificationKind } from "../../utils/task_deadline";
 
-function isNotificationRead(notification) {
-  const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
-  if (raw === true || raw === 1 || raw === "1" || raw === "true") return true;
-  if (raw === false || raw === 0 || raw === "0" || raw === "false") return false;
-  return false;
-}
-
-function escapeHtml(value) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
+import { isNotificationRead } from "../../utils/notifications";
+import { escapeHtml } from "../../utils/text_normalization";
 function pluralizeTask(count) {
   return count === 1 ? "task" : "tasks";
 }

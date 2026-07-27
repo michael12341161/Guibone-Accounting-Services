@@ -8,64 +8,17 @@ import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../services/api";
 import { useErrorToastState } from "../../utils/feedback";
 import {
+  MANAGED_DOCUMENT_KEYS,
   buildDocumentSlots,
+  formatDocumentDate,
+  formatDocumentDateTime,
+  getCurrentDateKey,
   getDocumentStatusBadgeClass,
   getRegistrationStatusFromSlots,
   getDocumentValiditySummary,
   normalizeDocumentKey,
   resolveDocumentUrl,
 } from "../../utils/document_management";
-
-const MANAGED_DOCUMENT_KEYS = new Set([
-  "business_permit",
-  "dti",
-  "sec",
-  "bir",
-  "philhealth",
-  "pag_ibig",
-  "sss",
-]);
-
-function formatDateTime(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return "Not uploaded yet";
-
-  const date = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
-  if (Number.isNaN(date.getTime())) return raw;
-
-  const dateLabel = new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-  const timeLabel = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date).toLowerCase();
-  return `${dateLabel} and ${timeLabel}`;
-}
-
-function formatDate(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return "Not set";
-
-  const date = new Date(raw.includes("T") ? raw : `${raw}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return raw;
-
-  return new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-}
-
-function getCurrentDateKey() {
-  const date = new Date();
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function getRegistrationCardVariant(status) {
   const normalized = String(status || "").trim().toLowerCase();
@@ -223,11 +176,11 @@ export default function ClientDocumentsPage() {
                 </div>
                 <CardDescription>
                   {businessPermitSlot?.isUploaded
-                    ? `Uploaded ${formatDateTime(businessPermitSlot?.uploadedAt)}`
+                    ? `Uploaded ${formatDocumentDateTime(businessPermitSlot?.uploadedAt)}`
                     : "Upload date not available yet."}
                 </CardDescription>
                 <CardDescription>
-                  Expires: {businessPermitSlot?.expirationDate ? formatDate(businessPermitSlot.expirationDate) : "Not set"}
+                  Expires: {businessPermitSlot?.expirationDate ? formatDocumentDate(businessPermitSlot.expirationDate) : "Not set"}
                 </CardDescription>
                 <CardDescription>Remaining: {businessPermitSlot?.remainingDurationLabel || "Not set"}</CardDescription>
               </CardContent>
@@ -290,7 +243,7 @@ export default function ClientDocumentsPage() {
                             <div className="mt-2 text-sm text-slate-600">
                               {slot.isUploaded ? slot.filename || `Uploaded ${viewerLabel}` : `Waiting for admin upload`}
                             </div>
-                            <div className="mt-2 text-xs text-slate-500">{formatDateTime(slot.uploadedAt)}</div>
+                            <div className="mt-2 text-xs text-slate-500">{formatDocumentDateTime(slot.uploadedAt)}</div>
                           </div>
                           <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${badgeClass}`}>
                             {badgeLabel}
@@ -313,7 +266,7 @@ export default function ClientDocumentsPage() {
                             </div>
                             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:col-span-2">
                               <div className="font-semibold text-slate-700">Expiration Date</div>
-                              <div>{slot.expirationDate ? formatDate(slot.expirationDate) : "Not set"}</div>
+                              <div>{slot.expirationDate ? formatDocumentDate(slot.expirationDate) : "Not set"}</div>
                             </div>
                           </div>
                         ) : null}
@@ -394,7 +347,7 @@ export default function ClientDocumentsPage() {
               <span>{viewerSlot.filename || viewerSlot.label || "Document"}</span>
               {viewerSlot?.validityRule || viewerSlot?.expirationDate || viewerSlot?.remainingDays !== null ? (
                 <>
-                  <span>{viewerSlot.expirationDate ? `Expires ${formatDate(viewerSlot.expirationDate)}` : "No expiration date set"}</span>
+                  <span>{viewerSlot.expirationDate ? `Expires ${formatDocumentDate(viewerSlot.expirationDate)}` : "No expiration date set"}</span>
                   <span>{viewerSlot.remainingDurationLabel || "Not set"}</span>
                 </>
               ) : null}

@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "./assets/styles/index.css";
 import App from "./app";
+import { scheduleLoginBackgroundPreload } from "./utils/login_background_preload";
 
 const container = document.getElementById("root");
 if (!container) {
@@ -14,3 +15,6 @@ root.render(
     <App />
   </React.StrictMode>
 );
+
+// Keep the login background warm so logging out never waits on it.
+scheduleLoginBackgroundPreload();
