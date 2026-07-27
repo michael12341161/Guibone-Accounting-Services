@@ -50,6 +50,8 @@ CREATE TABLE `appointment` (
   `Status_ID` int(11) NOT NULL,
   `action_by` int(11) DEFAULT NULL,
   `Date` date NOT NULL,
+  `Reschedule_Date` date NULL,
+  `Reschedule_Time` time NULL,
   `Description` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -57,8 +59,8 @@ CREATE TABLE `appointment` (
 -- Dumping data for table `appointment`
 --
 
-INSERT INTO `appointment` (`Appointment_ID`, `Client_ID`, `Services_type_Id`, `Status_ID`, `action_by`, `Date`, `Description`) VALUES
-(1, 11, 3, 6, NULL, '2026-07-07', '[Service] Auditing\n[Service_ID] 3\n[Appointment_Type] Online\n[Time] 05:11\n[CreatedAt] 2026-07-06T23:11:47+02:00');
+INSERT INTO `appointment` (`Appointment_ID`, `Client_ID`, `Services_type_Id`, `Status_ID`, `action_by`, `Date`, `Reschedule_Date`, `Reschedule_Time`, `Description`) VALUES
+(1, 11, 3, 6, NULL, '2026-07-07', NULL, NULL, '[Service] Auditing\n[Service_ID] 3\n[Appointment_Type] Online\n[Time] 05:11\n[CreatedAt] 2026-07-06T23:11:47+02:00');
 
 -- --------------------------------------------------------
 
@@ -995,6 +997,7 @@ INSERT INTO `status` (`Status_id`, `Status_group`, `Status_name`) VALUES
 (7, 'APPOINTMENT', 'Approved'),
 (6, 'APPOINTMENT', 'Pending'),
 (8, 'APPOINTMENT', 'Reject'),
+(9, 'APPOINTMENT', 'Reschedule'),
 (17, 'BUSINESS', 'Pending'),
 (18, 'BUSINESS', 'Registered'),
 (19, 'BUSINESS', 'Unregistered'),

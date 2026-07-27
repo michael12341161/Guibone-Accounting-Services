@@ -43,9 +43,21 @@ function toTimeLabel(value) {
   if (parts.length < 2) return v;
   const hh = Number(parts[0]);
   const mm = parts[1];
-  const ampm = hh >= 12 ? "PM" : "AM";
+  const ampm = hh >= 12 ? "pm" : "am";
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
   return `${h12}:${mm} ${ampm}`;
+}
+
+function toDateLabel(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const date = new Date(raw.includes("T") ? raw : `${raw}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return raw;
+  return new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
 }
 
 export default function ClientScheduling() {
@@ -508,7 +520,7 @@ export default function ClientScheduling() {
               <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-800 truncate">{activeAppt.title || "Consultation"}</h3>
                 <div className="mt-1 text-xs text-slate-500">
-                  {activeAppt.date ? activeAppt.date : ""}{activeAppt.time ? `${activeAppt.date ? " " : ""}${toTimeLabel(activeAppt.time)}` : ""}
+                  {activeAppt.date ? toDateLabel(activeAppt.date) : ""}{activeAppt.time ? `${activeAppt.date ? " and " : ""}${toTimeLabel(activeAppt.time)}` : ""}
                 </div>
               </div>
               <button
@@ -615,8 +627,8 @@ export default function ClientScheduling() {
                         setDetailsOpen(true);
                       }}
                     >
-                      <td className="py-2 pr-4 text-slate-800 whitespace-nowrap">{a.date || "â€”"}</td>
-                      <td className="py-2 pr-4 text-slate-700 whitespace-nowrap">{a.time ? toTimeLabel(a.time) : "â€”"}</td>
+                      <td className="py-2 pr-4 text-slate-800 whitespace-nowrap">{a.date ? toDateLabel(a.date) : "-"}</td>
+                      <td className="py-2 pr-4 text-slate-700 whitespace-nowrap">{a.time ? toTimeLabel(a.time) : "-"}</td>
                       <td className="py-2 pr-4">
                         <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${b.cls}`}>{b.label}</span>
                       </td>

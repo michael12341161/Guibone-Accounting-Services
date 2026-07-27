@@ -11,6 +11,11 @@ import {
 } from "../../services/api";
 import { fetchConsultationSlots } from "../../services/consultationSlots";
 import { getEstimatedServiceDuration } from "../../utils/serviceDurations";
+import {
+  formatSelectedPurposes,
+  getAppointmentPurposeOptions,
+  normalizePurposeSelection,
+} from "../../utils/appointmentPurposes";
 import { joinPersonName, normalizeNameForComparison } from "../../utils/person_name";
 import { showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import {
@@ -196,7 +201,7 @@ function formatPaymentDate(value) {
     return raw;
   }
 
-  return new Intl.DateTimeFormat("en-PH", {
+  return new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -538,6 +543,7 @@ export default function ClientAppointment() {
     meeting_type: "Online",
     date: "",
     time: "",
+    purposes: [],
     notes: "",
   });
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -548,6 +554,14 @@ export default function ClientAppointment() {
   const isProcessingSelected = useMemo(
     () => !isConsultationSelected && isProcessingService(form.service),
     [form.service, isConsultationSelected]
+  );
+  const purposeOptions = useMemo(
+    () => getAppointmentPurposeOptions(form.service, form.consultation_service),
+    [form.service, form.consultation_service]
+  );
+  const selectedPurposes = useMemo(
+    () => normalizePurposeSelection(form.purposes, purposeOptions),
+    [form.purposes, purposeOptions]
   );
   const appointmentsEnabled = portalConfig.allowClientAppointments !== false;
   const consultationsEnabled = portalConfig.allowClientConsultations !== false;
@@ -579,10 +593,18 @@ export default function ClientAppointment() {
       next.service,
       next.consultation_service
     );
+    // The free-text notes box is replaced by the recommended-purpose checklist
+    // whenever one exists, so custom text typed for another service must not
+    // linger invisibly on the form.
+    const hasPurposeChecklist =
+      getAppointmentPurposeOptions(next.service, next.consultation_service)
+        .length > 0;
     const currentNotes = String(current.notes || "");
     const previousDefault = notesAutoDefaultRef.current;
     const shouldUseDefault =
-      !notesCustomizedRef.current || currentNotes === previousDefault;
+      hasPurposeChecklist ||
+      !notesCustomizedRef.current ||
+      currentNotes === previousDefault;
 
     notesAutoDefaultRef.current = nextDefault;
 
@@ -696,15 +718,22 @@ export default function ClientAppointment() {
       const nextService = nextAvailableServiceOptions.includes(current.service)
         ? current.service
         : nextAvailableServiceOptions[0] || "";
+      const nextConsultationService = consultationServices.includes(
+        current.consultation_service
+      )
+        ? current.consultation_service
+        : consultationServices[0] || "";
 
       return applyNotesDefaultToForm(current, {
         service: nextService,
-        consultation_service: consultationServices.includes(current.consultation_service)
-          ? current.consultation_service
-          : consultationServices[0] || "",
+        consultation_service: nextConsultationService,
         processing_documents: isProcessingService(nextService)
           ? normalizeProcessingDocumentSelection(current.processing_documents)
           : [],
+        purposes: normalizePurposeSelection(
+          current.purposes,
+          getAppointmentPurposeOptions(nextService, nextConsultationService)
+        ),
       });
     });
   };
@@ -744,15 +773,22 @@ export default function ClientAppointment() {
       const nextService = availableServiceOptions.includes(current.service)
         ? current.service
         : availableServiceOptions[0] || "";
+      const nextConsultationService = consultationServiceOptions.includes(
+        current.consultation_service
+      )
+        ? current.consultation_service
+        : consultationServiceOptions[0] || "";
 
       return applyNotesDefaultToForm(current, {
         service: nextService,
-        consultation_service: consultationServiceOptions.includes(current.consultation_service)
-          ? current.consultation_service
-          : consultationServiceOptions[0] || "",
+        consultation_service: nextConsultationService,
         processing_documents: isProcessingService(nextService)
           ? normalizeProcessingDocumentSelection(current.processing_documents)
           : [],
+        purposes: normalizePurposeSelection(
+          current.purposes,
+          getAppointmentPurposeOptions(nextService, nextConsultationService)
+        ),
       });
     });
   }, [availableServiceOptions, applyNotesDefaultToForm, consultationServiceOptions]);
@@ -866,15 +902,47 @@ export default function ClientAppointment() {
       return;
     }
 
-    setForm((current) =>
-      applyNotesDefaultToForm(current, {
+    setForm((current) => {
+      const next = {
+        ...current,
+        [name]: value,
+      };
+
+      return applyNotesDefaultToForm(current, {
         [name]: value,
         processing_documents:
           name === "service" && !isProcessingService(value)
             ? []
             : current.processing_documents,
-      })
-    );
+        // Drop ticked purposes that the newly selected service no longer offers.
+        purposes: normalizePurposeSelection(
+          current.purposes,
+          getAppointmentPurposeOptions(next.service, next.consultation_service)
+        ),
+      });
+    });
+  };
+
+  const onTogglePurpose = (value) => {
+    setForm((current) => {
+      const nextSelection = new Set(
+        normalizePurposeSelection(current.purposes, purposeOptions)
+      );
+
+      if (nextSelection.has(value)) {
+        nextSelection.delete(value);
+      } else if (purposeOptions.some((option) => option.value === value)) {
+        nextSelection.add(value);
+      }
+
+      return {
+        ...current,
+        purposes: normalizePurposeSelection(
+          Array.from(nextSelection),
+          purposeOptions
+        ),
+      };
+    });
   };
 
   const onToggleProcessingDocument = (value) => {
@@ -1351,6 +1419,14 @@ export default function ClientAppointment() {
     try {
       setSubmitting(true);
 
+      const purposeSummary = formatSelectedPurposes(form.purposes, purposeOptions);
+      const composedNotes = [
+        String(form.notes || "").trim(),
+        purposeSummary ? `Purpose: ${purposeSummary}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
       const payload = {
         // Prefer client id if present; otherwise pass username so backend can resolve.
         client_id: user?.client_id || user?.Client_ID || null,
@@ -1364,7 +1440,7 @@ export default function ClientAppointment() {
         meeting_type: form.meeting_type, // Online | Onsite
         date: form.date,
         time: form.time,
-        notes: form.notes || null,
+        notes: composedNotes || null,
       };
 
       const endpoint = isConsultationSelected
@@ -1447,6 +1523,7 @@ export default function ClientAppointment() {
           date: "",
           time: "",
           processing_documents: [],
+          purposes: [],
         }));
         setSelectedFiles([]);
         if (isConsultationSelected) {
@@ -1788,14 +1865,55 @@ export default function ClientAppointment() {
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Notes / Purpose
             </label>
-            <textarea
-              name="notes"
-              value={form.notes}
-              onChange={onChange}
-              rows={3}
-              placeholder="Add purpose or additional notes..."
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+
+            {purposeOptions.length > 0 ? (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Recommended purposes
+                  {form.service ? ` for ${form.service}` : ""}
+                </div>
+                <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                  {purposeOptions.map((option) => {
+                    const checked = selectedPurposes.includes(option.value);
+
+                    return (
+                      <label
+                        key={option.value}
+                        className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
+                          checked
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => onTogglePurpose(option.value)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="font-medium">{option.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {selectedPurposes.length > 0
+                    ? `${selectedPurposes.length} purpose${
+                        selectedPurposes.length === 1 ? "" : "s"
+                      } selected.`
+                    : "Tick the purposes that apply to this request."}
+                </p>
+              </div>
+            ) : (
+              <textarea
+                name="notes"
+                value={form.notes}
+                onChange={onChange}
+                rows={3}
+                placeholder="Add purpose or additional notes..."
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            )}
           </div>
 
           {isConsultationSelected ? (
@@ -1879,7 +1997,7 @@ export default function ClientAppointment() {
                   Current Date
                 </div>
                 <div className="mt-1 text-slate-900">
-                  {rescheduleTarget?.date || "-"}
+                  {formatPaymentDate(rescheduleTarget?.date) || "-"}
                 </div>
               </div>
               <div>
@@ -1991,7 +2109,7 @@ export default function ClientAppointment() {
         </div>
 
         {loadingAppointments ? (
-          <div className="p-6 text-sm text-slate-600">Loading appointments…</div>
+          <div className="p-6 text-sm text-slate-600">Loading appointmentsâ€¦</div>
         ) : appointments.length === 0 ? (
           <div className="p-6 text-sm text-slate-600">
             No appointments or consultations found.
@@ -2230,10 +2348,10 @@ export default function ClientAppointment() {
                         {meetingType || "-"}
                       </td>
                       <td className="px-4 py-3 text-slate-800 align-middle">
-                        {date}
+                        {formatPaymentDate(date) || "-"}
                       </td>
                       <td className="px-4 py-3 text-slate-800 align-middle">
-                        {time}
+                        {toTimeLabel(time) || "-"}
                       </td>
                       <td className="px-4 py-3 align-middle">
                         <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-200 bg-white text-slate-700">
@@ -2419,4 +2537,5 @@ export default function ClientAppointment() {
     </div>
   );
 }
+
 

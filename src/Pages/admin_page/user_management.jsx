@@ -18,6 +18,7 @@ import {
   fetchSpecializationTypes,
 } from "../../services/api";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
+import { formatDate } from "../../utils/helpers";
 import { validatePasswordValue } from "../../utils/passwordValidation";
 import {
   showConfirmDialog,
@@ -1672,7 +1673,7 @@ export default function UserManagement({
               </div>
               <div>
                 <div className="text-xs text-slate-500">Date of Birth</div>
-                <div className="font-medium text-slate-800">{viewUser?.employee_date_of_birth || "-"}</div>
+                <div className="font-medium text-slate-800">{formatDate(viewUser?.employee_date_of_birth, undefined, "-")}</div>
               </div>
               <div>
                 <div className="text-xs text-slate-500">Phone Number</div>

@@ -236,7 +236,7 @@ function monitoring_task_deadline_insert_notification(PDO $conn, int $userId, st
 function monitoring_task_deadline_format_label(?DateTimeImmutable $dueDate, string $dueRaw): string
 {
     if ($dueDate instanceof DateTimeImmutable) {
-        return $dueDate->format('F j, Y');
+        return $dueDate->format('M j, Y');
     }
 
     return trim($dueRaw) !== '' ? trim($dueRaw) : '-';

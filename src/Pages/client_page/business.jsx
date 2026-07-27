@@ -37,13 +37,16 @@ function formatBusinessDate(value) {
     return normalized;
   }
 
-  return new Intl.DateTimeFormat("en-PH", {
+  const dateLabel = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
-    month: "long",
+    month: "short",
     day: "numeric",
+  }).format(date);
+  const timeLabel = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  }).format(date).toLowerCase();
+  return `${dateLabel} and ${timeLabel}`;
 }
 
 async function fetchClientBusiness(clientId) {

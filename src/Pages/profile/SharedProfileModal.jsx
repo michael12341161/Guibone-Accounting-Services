@@ -199,13 +199,16 @@ function formatProfileDateTime(value) {
     return raw;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  const dateLabel = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "short",
-    day: "2-digit",
+    day: "numeric",
+  }).format(date);
+  const timeLabel = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  }).format(date).toLowerCase();
+  return `${dateLabel} and ${timeLabel}`;
 }
 
 function roleScopeLabel(roleKey) {

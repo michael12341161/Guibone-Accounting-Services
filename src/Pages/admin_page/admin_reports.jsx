@@ -175,10 +175,10 @@ function formatDate(value) {
   const parsed = value instanceof Date ? value : parseDateValue(value);
   if (!parsed) return "-";
 
-  return parsed.toLocaleDateString(undefined, {
+  return parsed.toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
-    day: "2-digit",
+    day: "numeric",
   });
 }
 
@@ -186,8 +186,19 @@ function formatTime(value) {
   const raw = String(value || "").trim();
   if (!raw) return "-";
 
-  const match = raw.match(/^(\d{1,2}:\d{2})(?::\d{2})?$/);
-  return match ? match[1] : raw;
+  const match = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i);
+  if (!match) return raw;
+
+  let hour = Number(match[1]);
+  const minute = match[2];
+  const periodInput = String(match[3] || "").toLowerCase();
+  if (periodInput === "pm" && hour < 12) hour += 12;
+  if (periodInput === "am" && hour === 12) hour = 0;
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return raw;
+
+  const period = hour >= 12 ? "pm" : "am";
+  const hour12 = hour % 12 || 12;
+  return `${hour12}:${minute} ${period}`;
 }
 
 function startOfDay(dateValue) {

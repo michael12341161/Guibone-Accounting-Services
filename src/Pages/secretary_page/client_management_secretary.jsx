@@ -31,6 +31,7 @@ import {
 } from "../../utils/person_name";
 import { showConfirmDialog, showDangerConfirmDialog, showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
+import { formatDate } from "../../utils/helpers";
 
 const PAGE_SIZE = 10;
 const EMAIL_CHECK_DEBOUNCE_MS = 400;
@@ -2051,7 +2052,7 @@ export default function ClientManagementSecretary() {
             </div>
             <div>
               <div className="text-xs text-slate-500">Birthday</div>
-              <div className="font-medium text-slate-800">{viewClient?.date_of_birth || "-"}</div>
+              <div className="font-medium text-slate-800">{formatDate(viewClient?.date_of_birth, undefined, "-")}</div>
             </div>
             <div>
               <div className="text-xs text-slate-500">Civil Status</div>

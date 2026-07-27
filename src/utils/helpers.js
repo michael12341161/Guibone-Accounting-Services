@@ -5,10 +5,12 @@ export const ROLE_IDS = Object.freeze({
   CLIENT: 4,
 });
 
+const DISPLAY_LOCALE = "en-US";
+
 const DEFAULT_DATE_OPTIONS = Object.freeze({
   year: "numeric",
   month: "short",
-  day: "2-digit",
+  day: "numeric",
 });
 
 const DEFAULT_DATE_TIME_OPTIONS = Object.freeze({
@@ -46,6 +48,80 @@ function buildDate(year, monthIndex, day) {
   }
 
   return date;
+}
+
+function hasExplicitTime(value) {
+  if (value instanceof Date) {
+    return true;
+  }
+
+  return /\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b/i.test(toTrimmedString(value));
+}
+
+function buildDateTime(year, monthIndex, day, hour, minute, second = 0) {
+  const date = buildDate(year, monthIndex, day);
+  if (!date) {
+    return null;
+  }
+
+  date.setHours(hour, minute, second, 0);
+  return date;
+}
+
+function parseTimeDate(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+
+  const text = toTrimmedString(value);
+  if (!text || text === "-") {
+    return null;
+  }
+
+  const twelveHourParts = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)$/i);
+  if (twelveHourParts) {
+    let hour = Number(twelveHourParts[1]);
+    const minute = Number(twelveHourParts[2]);
+    const second = Number(twelveHourParts[3] || 0);
+    const period = twelveHourParts[4].toLowerCase();
+
+    if (hour < 1 || hour > 12 || minute > 59 || second > 59) {
+      return null;
+    }
+
+    if (period === "pm" && hour < 12) hour += 12;
+    if (period === "am" && hour === 12) hour = 0;
+
+    return new Date(2000, 0, 1, hour, minute, second, 0);
+  }
+
+  const twentyFourHourParts = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (twentyFourHourParts) {
+    const hour = Number(twentyFourHourParts[1]);
+    const minute = Number(twentyFourHourParts[2]);
+    const second = Number(twentyFourHourParts[3] || 0);
+
+    if (hour > 23 || minute > 59 || second > 59) {
+      return null;
+    }
+
+    return new Date(2000, 0, 1, hour, minute, second, 0);
+  }
+
+  return parseDate(text);
+}
+
+function formatDateLabel(date, options = DEFAULT_DATE_OPTIONS) {
+  return date.toLocaleDateString(DISPLAY_LOCALE, options || DEFAULT_DATE_OPTIONS);
+}
+
+function formatTimeLabel(date) {
+  return date
+    .toLocaleTimeString(DISPLAY_LOCALE, {
+      hour: "numeric",
+      minute: "2-digit",
+    })
+    .toLowerCase();
 }
 
 export function isEmpty(value) {
@@ -112,7 +188,22 @@ export function parseDate(value) {
     return buildDate(Number(slashDateParts[1]), Number(slashDateParts[2]) - 1, Number(slashDateParts[3]));
   }
 
-  const nativeDate = new Date(text);
+  const isoDateTimeParts = text.match(
+    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/
+  );
+  if (isoDateTimeParts) {
+    return buildDateTime(
+      Number(isoDateTimeParts[1]),
+      Number(isoDateTimeParts[2]) - 1,
+      Number(isoDateTimeParts[3]),
+      Number(isoDateTimeParts[4]),
+      Number(isoDateTimeParts[5]),
+      Number(isoDateTimeParts[6] || 0)
+    );
+  }
+
+  const normalizedDisplayText = text.replace(/\s+and\s+/i, " ");
+  const nativeDate = new Date(normalizedDisplayText);
   if (!Number.isNaN(nativeDate.getTime())) {
     return nativeDate;
   }
@@ -150,12 +241,22 @@ export function isValidDate(value) {
 
 export function formatDate(value, options = DEFAULT_DATE_OPTIONS, fallback = "-") {
   const date = parseDate(value);
-  return date ? date.toLocaleDateString(undefined, options) : fallback;
+  return date ? formatDateLabel(date, options) : fallback;
+}
+
+export function formatTime(value, fallback = "-") {
+  const date = parseTimeDate(value);
+  return date ? formatTimeLabel(date) : fallback;
 }
 
 export function formatDateTime(value, options = DEFAULT_DATE_TIME_OPTIONS, fallback = "-") {
   const date = parseDate(value);
-  return date ? date.toLocaleString(undefined, options) : fallback;
+  if (!date) {
+    return fallback;
+  }
+
+  const dateLabel = formatDateLabel(date, DEFAULT_DATE_OPTIONS);
+  return hasExplicitTime(value) ? `${dateLabel} and ${formatTimeLabel(date)}` : dateLabel;
 }
 
 export function toIsoDate(value) {

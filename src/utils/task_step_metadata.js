@@ -1,3 +1,5 @@
+import { formatDateTime } from "./helpers";
+
 const STEP_COMPLETED_AT_RE = /^\s*\[StepCompletedAt\s+(\d+)\]\s*([^\r\n]+)\s*$/i;
 const STEP_REMARK_RE = /^\s*\[StepRemark\s+(\d+)\]\s*(.*)$/i;
 const STEP_REMARK_AT_RE = /^\s*\[StepRemarkAt\s+(\d+)\]\s*([^\r\n]+)\s*$/i;
@@ -241,17 +243,5 @@ export const createLocalStepTimestamp = (input = new Date()) => {
 export const formatStepDateTime = (value) => {
   const raw = String(value || "").trim();
   if (!raw) return "";
-
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) {
-    return raw;
-  }
-
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDateTime(raw, undefined, raw);
 };

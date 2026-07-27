@@ -78,10 +78,10 @@ function formatMessageTime(value) {
   const date = parseApiDate(value);
   if (!date) return "";
 
-  return new Intl.DateTimeFormat([], {
+  return new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  }).format(date).toLowerCase();
 }
 
 function getDisplayName(user) {

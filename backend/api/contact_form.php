@@ -52,7 +52,7 @@ if ($smtpUser === '' || $smtpPass === '' || $smtpHost === '' || $smtpPort <= 0) 
 $companyName = monitoring_get_system_company_name($conn);
 $supportEmail = monitoring_get_system_support_email($conn);
 $submittedAt = new DateTimeImmutable('now', new DateTimeZone('Asia/Manila'));
-$submittedAtLabel = $submittedAt->format('F j, Y \a\t g:i A T');
+$submittedAtLabel = $submittedAt->format('M j, Y \a\n\d g:i a');
 $safeName = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
 $safeEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
 $safeMessage = nl2br(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));

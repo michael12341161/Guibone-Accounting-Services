@@ -9,12 +9,21 @@ function normalizeDecisionStatus(status) {
     return "approved";
   }
 
+  if (value === "reschedule" || value === "rescheduled") {
+    return "reschedule";
+  }
+
   if (value === "declined" || value === "reject" || value === "rejected" || value === "cancelled" || value === "canceled") {
     return "declined";
   }
 
   return value;
 }
+
+// A rescheduled appointment is still awaiting a decision, so it keeps the
+// sidebar badge lit. Consultations have no reschedule-pending state of their own.
+const APPOINTMENT_ATTENTION_STATUSES = new Set(["pending", "reschedule"]);
+const CONSULTATION_ATTENTION_STATUSES = new Set(["pending"]);
 
 function resolveAppointmentKey(row) {
   return String(row?.Appointment_ID ?? row?.appointment_id ?? row?.id ?? "").trim();
@@ -32,12 +41,12 @@ function getConsultationStatus(row) {
   return row?.Status_name || row?.Status || row?.status || "";
 }
 
-function countPendingRows(list, getKey, getStatus) {
+function countRowsNeedingAttention(list, getKey, getStatus, statuses) {
   const seen = new Set();
   let total = 0;
 
   (Array.isArray(list) ? list : []).forEach((row) => {
-    if (!row || normalizeDecisionStatus(getStatus(row)) !== "pending") return;
+    if (!row || !statuses.has(normalizeDecisionStatus(getStatus(row)))) return;
 
     const key = getKey(row);
     if (!key || seen.has(key)) return;
@@ -49,18 +58,29 @@ function countPendingRows(list, getKey, getStatus) {
   return total;
 }
 
+// Counts appointments still awaiting a decision: pending *and* rescheduled.
 export function countPendingAppointmentRequests(list) {
-  return countPendingRows(list, resolveAppointmentKey, getAppointmentStatus);
+  return countRowsNeedingAttention(
+    list,
+    resolveAppointmentKey,
+    getAppointmentStatus,
+    APPOINTMENT_ATTENTION_STATUSES
+  );
 }
 
 export function countPendingConsultationRequests(list) {
-  return countPendingRows(list, resolveConsultationKey, getConsultationStatus);
+  return countRowsNeedingAttention(
+    list,
+    resolveConsultationKey,
+    getConsultationStatus,
+    CONSULTATION_ATTENTION_STATUSES
+  );
 }
 
 export function buildPendingAppointmentRequestMessage(count) {
   const normalizedCount = Math.max(0, Math.trunc(Number(count) || 0));
   const requestLabel = normalizedCount === 1 ? "appointment request" : "appointment requests";
-  return `You have ${normalizedCount} pending ${requestLabel} to review.`;
+  return `You have ${normalizedCount} ${requestLabel} awaiting a decision.`;
 }
 
 export function buildPendingConsultationRequestMessage(count) {

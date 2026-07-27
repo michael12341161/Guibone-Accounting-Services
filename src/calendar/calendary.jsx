@@ -7,6 +7,7 @@ import { AUTO_REFRESH_INTERVAL_MS } from "../components/auto/autoRefreshConfig";
 import { api } from "../services/api";
 import { fetchPhilippinePublicHolidays, getCalendarYearsFromRange } from "../services/publicHolidays";
 import { normalizeTaskStatusLabel } from "../utils/task_deadline";
+import { formatDate } from "../utils/helpers";
 import {
   formatStepDateTime,
   parseStepCompletionTimestamps,
@@ -71,7 +72,7 @@ function toTimeLabel(value) {
   if (parts.length < 2) return v;
   const hh = Number(parts[0]);
   const mm = parts[1];
-  const ampm = hh >= 12 ? "PM" : "AM";
+  const ampm = hh >= 12 ? "pm" : "am";
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
   return `${h12}:${mm} ${ampm}`;
 }
@@ -1138,13 +1139,13 @@ export default function Calendar() {
                 </h3>
                 {activeTask.kind === "task" ? (
                   <div className="mt-1 text-xs text-slate-500">
-                    Due on {normalizeDueDate(activeTask.due_date || activeTask.deadline) || "-"}
+                    Due on {formatDate(normalizeDueDate(activeTask.due_date || activeTask.deadline), undefined, activeTask.due_date || activeTask.deadline || "-")}
                   </div>
                 ) : activeTask.kind === "consultation" ? (
                   <div className="mt-1 text-xs text-slate-500">
                     Consultation
-                    {activeTask.date ? ` - ${activeTask.date}` : ""}
-                    {activeTask.time ? ` ${toTimeLabel(activeTask.time)}` : ""}
+                    {activeTask.date ? ` - ${formatDate(activeTask.date, undefined, activeTask.date)}` : ""}
+                    {activeTask.time ? `${activeTask.date ? " and" : ""} ${toTimeLabel(activeTask.time)}` : ""}
                   </div>
                 ) : (
                   <div className="mt-1 text-xs text-slate-500">
@@ -1399,7 +1400,7 @@ export default function Calendar() {
                       <div className="grid grid-cols-2 gap-3">
                         <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
                           <div className="text-[11px] uppercase tracking-wide text-slate-500">Date</div>
-                          <div className="mt-1 text-sm text-slate-800">{activeTask.date || "-"}</div>
+                          <div className="mt-1 text-sm text-slate-800">{formatDate(activeTask.date, undefined, activeTask.date || "-")}</div>
                         </div>
                         <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
                           <div className="text-[11px] uppercase tracking-wide text-slate-500">Time</div>

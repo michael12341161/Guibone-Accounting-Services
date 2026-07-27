@@ -15,6 +15,7 @@ import { ModuleAccessGate } from "../../components/layout/module_access_gate";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useErrorToastState } from "../../utils/feedback";
 import { hasModuleAccess } from "../../utils/module_permissions";
+import { formatDate } from "../../utils/helpers";
 import { joinPersonName, normalizeNameForComparison } from "../../utils/person_name";
 import { getTaskDeadlineState } from "../../utils/task_deadline";
 import {
@@ -51,7 +52,7 @@ function toTimeLabel(value) {
   if (parts.length < 2) return v;
   const hh = Number(parts[0]);
   const mm = parts[1];
-  const ampm = hh >= 12 ? "PM" : "AM";
+  const ampm = hh >= 12 ? "pm" : "am";
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
   return `${h12}:${mm} ${ampm}`;
 }
@@ -1105,7 +1106,7 @@ export default function ClientDashboard({ user, onLogout }) {
                         </div>
                         {selectedCalendarTask.dueDateRaw ? (
                           <div className="text-sm text-slate-600">
-                            Deadline: <span className="font-medium text-slate-800">{selectedCalendarTask.dueDateRaw}</span>
+                            Deadline: <span className="font-medium text-slate-800">{formatDate(selectedCalendarTask.dueDateRaw, undefined, selectedCalendarTask.dueDateRaw)}</span>
                           </div>
                         ) : null}
                       </div>

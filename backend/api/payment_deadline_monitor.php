@@ -571,7 +571,7 @@ function monitoring_payment_deadline_format_date_label(?string $value): string
 {
     $date = monitoring_payment_deadline_parse_date($value);
     if ($date instanceof DateTimeImmutable) {
-        return $date->format('F j, Y');
+        return $date->format('M j, Y');
     }
 
     $text = trim((string)$value);

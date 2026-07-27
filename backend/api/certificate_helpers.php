@@ -1824,7 +1824,7 @@ if (!function_exists('monitoring_certificate_format_display_date')) {
             return $value;
         }
 
-        return date('F j, Y', $timestamp);
+        return date('M j, Y', $timestamp);
     }
 }
 
@@ -1898,7 +1898,7 @@ if (!function_exists('monitoring_certificate_build_render_context')) {
         if ($issueDate === '') {
             $issueDate = date('Y-m-d');
         }
-        $issueDateDisplay = monitoring_certificate_format_display_date($issueDate, date('F j, Y'));
+        $issueDateDisplay = monitoring_certificate_format_display_date($issueDate, date('M j, Y'));
 
         $createdAtRaw = trim((string)($task['created_at'] ?? ''));
         if ($createdAtRaw === '') {
@@ -2177,7 +2177,7 @@ if (!function_exists('monitoring_certificate_issue_for_client_service')) {
         if ($issueDate === '') {
             $issueDate = date('Y-m-d');
         }
-        $issueDateDisplay = date('F j, Y', strtotime($issueDate));
+        $issueDateDisplay = date('M j, Y', strtotime($issueDate));
         $recipientEmail = trim((string)($task['client_email'] ?? ''));
         if ($recipientEmail === '') {
             $recipientEmail = trim((string)($existing['recipient_email'] ?? ''));

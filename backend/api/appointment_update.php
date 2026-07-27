@@ -311,8 +311,11 @@ try {
     $isPendingAppointment =
         $currentStatus === 'pending' ||
         in_array((int)($appointmentRow['Status_ID'] ?? 0), resolveAppointmentPendingStatusIds($conn), true);
-    if (!$isPendingAppointment) {
-        respond(409, ['success' => false, 'message' => 'Only pending appointments can be edited.']);
+    // A rescheduled appointment is still awaiting a decision, so it stays editable.
+    $isEditableAppointment =
+        $isPendingAppointment || in_array($currentStatus, ['reschedule', 'rescheduled'], true);
+    if (!$isEditableAppointment) {
+        respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be edited.']);
     }
 
     $duplicate = $conn->prepare(

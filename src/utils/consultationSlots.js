@@ -113,7 +113,7 @@ export function toConsultationTimeLabel(value) {
 
   const [hourValue, minuteValue] = time.split(":");
   const hour = Number(hourValue);
-  const suffix = hour >= 12 ? "PM" : "AM";
+  const suffix = hour >= 12 ? "pm" : "am";
   const displayHour = hour % 12 === 0 ? 12 : hour % 12;
   return `${displayHour}:${minuteValue} ${suffix}`;
 }

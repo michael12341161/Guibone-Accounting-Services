@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AUTO_REFRESH_INTERVAL_MS } from "./autoRefreshConfig";
 import { useErrorToastState } from "../../utils/feedback";
+import { formatDateTime, formatTime } from "../../utils/helpers";
 import {
   getRateLimitRetryDelayMs,
   isRateLimitResponse,
@@ -109,7 +110,7 @@ function DefaultListItem({ item, index }) {
     <div className="min-w-0">
       <div className="truncate text-sm font-semibold text-slate-900">{title}</div>
       {description ? <div className="mt-1 line-clamp-2 text-sm text-slate-600">{description}</div> : null}
-      {meta ? <div className="mt-2 text-xs font-medium text-slate-500">{meta}</div> : null}
+      {meta ? <div className="mt-2 text-xs font-medium text-slate-500">{formatDateTime(meta, undefined, meta)}</div> : null}
     </div>
   );
 }
@@ -256,9 +257,7 @@ export default function AutoRefreshDataList({
     };
   }, [apiUrl, dataKey, refreshDelay]);
 
-  const lastUpdatedLabel = lastUpdated
-    ? lastUpdated.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-    : "";
+  const lastUpdatedLabel = lastUpdated ? formatTime(lastUpdated, "") : "";
 
   return (
     <section className={`rounded-lg border border-slate-200 bg-white shadow-sm ${className}`.trim()}>

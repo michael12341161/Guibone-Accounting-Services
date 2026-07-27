@@ -371,7 +371,7 @@ const parseDate = (value) => {
 const formatDate = (value) => {
   const d = value instanceof Date ? value : parseDate(value);
   if (!d) return "—";
-  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });
+  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 };
 
 const getDeadline = (task) => {

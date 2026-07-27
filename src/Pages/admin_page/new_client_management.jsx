@@ -7,6 +7,7 @@ import { DataTable } from "../../components/UI/table";
 import { Modal } from "../../components/UI/modal";
 import { joinPersonName } from "../../utils/person_name";
 import { useErrorToastState } from "../../utils/feedback";
+import { formatDate } from "../../utils/helpers";
 
 const PAGE_SIZE = 10;
 
@@ -75,13 +76,16 @@ function formatRegisteredDateTime(value) {
   const date = toDateValue(value);
   if (!date) return "-";
 
-  return new Intl.DateTimeFormat("en-US", {
+  const dateLabel = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
-    month: "long",
+    month: "short",
     day: "numeric",
+  }).format(date);
+  const timeLabel = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  }).format(date).toLowerCase();
+  return `${dateLabel} and ${timeLabel}`;
 }
 
 function formatActionBy(entry) {
@@ -699,7 +703,7 @@ export default function NewClientManagement() {
               </div>
               <div>
                 <div className="text-xs text-slate-500">Date of Birth</div>
-                <div className="font-medium text-slate-800">{viewClient?.date_of_birth || "-"}</div>
+                <div className="font-medium text-slate-800">{formatDate(viewClient?.date_of_birth, undefined, "-")}</div>
               </div>
               <div>
                 <div className="text-xs text-slate-500">Civil Status</div>

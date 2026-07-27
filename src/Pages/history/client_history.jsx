@@ -129,7 +129,7 @@ function parseDate(value) {
 function formatDate(value) {
   const date = value instanceof Date ? value : parseDate(value);
   if (!date) return "-";
-  return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });
+  return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
 function getCompletionMeta(task, completionTimestamps) {

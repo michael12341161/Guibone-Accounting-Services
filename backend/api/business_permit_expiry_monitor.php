@@ -118,7 +118,7 @@ function monitoring_business_permit_office_user_ids(PDO $conn): array
 function monitoring_business_permit_format_date(string $value): string
 {
     try {
-        return (new DateTimeImmutable($value, new DateTimeZone('Asia/Manila')))->format('F j, Y');
+        return (new DateTimeImmutable($value, new DateTimeZone('Asia/Manila')))->format('M j, Y');
     } catch (Throwable $__) {
         return $value;
     }

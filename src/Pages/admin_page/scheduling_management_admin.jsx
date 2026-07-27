@@ -533,7 +533,12 @@ export default function SchedulingManagementAdmin() {
   const columns = [
     { key: "client", header: "Client", width: "16%" },
     { key: "service", header: "Service", width: "14%" },
-    { key: "date", header: "Date", width: "12%" },
+    {
+      key: "date",
+      header: "Date",
+      width: "12%",
+      render: (value) => formatDate(value, undefined, value || "-"),
+    },
     { key: "time", header: "Time", width: "10%" },
     { key: "type", header: "Type", width: "10%" },
     {

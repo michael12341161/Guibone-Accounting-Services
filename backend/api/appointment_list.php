@@ -24,7 +24,7 @@ function statusLabel(string $statusName): string {
         return 'Approved';
     }
     if ($name === 'reject' || $name === 'rejected' || $name === 'cancelled' || $name === 'declined' || $name === 'canceled') {
-        return 'Declined';
+        return 'Rejected';
     }
     if ($name === 'completed' || $name === 'done') {
         return 'Completed';
@@ -35,20 +35,29 @@ function statusLabel(string $statusName): string {
     return ucfirst($statusName);
 }
 
-function appointmentHasDescriptionColumn(PDO $conn): bool {
-    static $cached = null;
-    if ($cached !== null) {
-        return $cached;
+function appointmentHasColumn(PDO $conn, string $column): bool {
+    static $cache = [];
+    $key = strtolower(trim($column));
+    if ($key === '') {
+        return false;
+    }
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
     }
 
     try {
-        $check = $conn->query("SHOW COLUMNS FROM appointment LIKE 'Description'");
-        $cached = (bool)($check && $check->fetch(PDO::FETCH_ASSOC));
+        $stmt = $conn->prepare('SHOW COLUMNS FROM `appointment` LIKE :column');
+        $stmt->execute([':column' => $column]);
+        $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $e) {
-        $cached = false;
+        $cache[$key] = false;
     }
 
-    return $cached;
+    return $cache[$key];
+}
+
+function appointmentHasDescriptionColumn(PDO $conn): bool {
+    return appointmentHasColumn($conn, 'Description');
 }
 
 function documentsHasAppointmentColumn(PDO $conn): bool {
@@ -349,9 +358,17 @@ try {
     $sessionUser = monitoring_require_auth();
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $hasDescription = appointmentHasDescriptionColumn($conn);
+    $hasRescheduleDate = appointmentHasColumn($conn, 'Reschedule_Date');
+    $hasRescheduleTime = appointmentHasColumn($conn, 'Reschedule_Time');
     $descriptionSelect = $hasDescription
         ? 'a.Description AS Appointment_description,'
         : 'NULL AS Appointment_description,';
+    $rescheduleDateSelect = $hasRescheduleDate
+        ? 'a.Reschedule_Date AS Reschedule_Date,'
+        : 'NULL AS Reschedule_Date,';
+    $rescheduleTimeSelect = $hasRescheduleTime
+        ? 'a.Reschedule_Time AS Reschedule_Time,'
+        : 'NULL AS Reschedule_Time,';
     $hasDocuments = documentsHasAppointmentColumn($conn);
     $documentSelect = $hasDocuments
         ? 'd.Documents_ID AS Document_ID, d.filename AS Document_filename, d.filepath AS Document_filepath,'
@@ -447,6 +464,8 @@ try {
                a.Status_ID,
                {$actionSelect}
                a.Date,
+               {$rescheduleDateSelect}
+               {$rescheduleTimeSelect}
                {$descriptionSelect}
                {$documentSelect}
                s.Name AS raw_service_name,
@@ -534,6 +553,14 @@ try {
         $date = isset($row['Date']) ? (string)$row['Date'] : null;
         $description = isset($row['Appointment_description']) ? trim((string)$row['Appointment_description']) : '';
         $createdAt = readDescriptionMetaValue($description, 'CreatedAt');
+        $rescheduleDate = isset($row['Reschedule_Date']) ? trim((string)$row['Reschedule_Date']) : '';
+        if ($rescheduleDate === '') {
+            $rescheduleDate = trim((string)(readDescriptionMetaValue($description, 'Reschedule_Date') ?? ''));
+        }
+        $rescheduleTime = isset($row['Reschedule_Time']) ? trim((string)$row['Reschedule_Time']) : '';
+        if ($rescheduleTime === '') {
+            $rescheduleTime = trim((string)(readDescriptionMetaValue($description, 'Reschedule_Time') ?? ''));
+        }
         $documentId = isset($row['Document_ID']) && $row['Document_ID'] !== null ? (int)$row['Document_ID'] : null;
         $documentFilename = isset($row['Document_filename']) ? trim((string)$row['Document_filename']) : '';
         $attachmentPath = isset($row['Document_filepath']) ? trim((string)$row['Document_filepath']) : '';
@@ -627,6 +654,10 @@ try {
             'Time' => null,
             'created_at' => $createdAt,
             'createdAt' => $createdAt,
+            'reschedule_date' => $rescheduleDate !== '' ? $rescheduleDate : null,
+            'Reschedule_Date' => $rescheduleDate !== '' ? $rescheduleDate : null,
+            'reschedule_time' => $rescheduleTime !== '' ? $rescheduleTime : null,
+            'Reschedule_Time' => $rescheduleTime !== '' ? $rescheduleTime : null,
 
             'Status_ID' => isset($row['Status_ID']) ? (int)$row['Status_ID'] : null,
             'Status_name' => $statusName !== '' ? $statusName : 'Pending',

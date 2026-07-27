@@ -33,13 +33,16 @@ function formatDateTime(value) {
   const date = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
   if (Number.isNaN(date.getTime())) return raw;
 
-  return new Intl.DateTimeFormat("en-US", {
+  const dateLabel = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
+  }).format(date);
+  const timeLabel = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  }).format(date).toLowerCase();
+  return `${dateLabel} and ${timeLabel}`;
 }
 
 function formatDate(value) {

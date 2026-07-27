@@ -16,17 +16,15 @@ export default function DashboardHero({ user }) {
   }, []);
 
   const dashboardDateTime = useMemo(() => {
-    const date = new Intl.DateTimeFormat(undefined, {
-      weekday: "long",
+    const date = new Intl.DateTimeFormat("en-US", {
       year: "numeric",
-      month: "long",
+      month: "short",
       day: "numeric",
     }).format(currentDateTime);
-    const time = new Intl.DateTimeFormat(undefined, {
+    const time = new Intl.DateTimeFormat("en-US", {
       hour: "numeric",
       minute: "2-digit",
-      second: "2-digit",
-    }).format(currentDateTime);
+    }).format(currentDateTime).toLowerCase();
 
     return { date, time };
   }, [currentDateTime]);

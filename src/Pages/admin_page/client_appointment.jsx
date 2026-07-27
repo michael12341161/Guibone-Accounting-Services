@@ -219,7 +219,11 @@ function extractProcessingDocuments(row, description) {
 function normalizeStatusLabel(status) {
   const raw = String(status || "").trim();
   if (!raw) return "Pending";
-  return raw.toLowerCase() === "active" ? "Approved" : raw;
+  const value = raw.toLowerCase();
+  if (value === "active") return "Approved";
+  if (value === "reschedule" || value === "rescheduled") return "Reschedule";
+  if (["declined", "reject", "rejected", "cancelled", "canceled"].includes(value)) return "Rejected";
+  return raw;
 }
 
 function normalizeAppointmentDecisionStatus(status) {
@@ -230,10 +234,20 @@ function normalizeAppointmentDecisionStatus(status) {
   if (value === "approved" || value === "active" || value === "started" || value === "in progress") {
     return "approved";
   }
+  if (value === "reschedule" || value === "rescheduled") {
+    return "reschedule";
+  }
   if (value === "declined" || value === "reject" || value === "rejected" || value === "cancelled" || value === "canceled") {
     return "declined";
   }
   return value;
+}
+
+// A rescheduled request already carries its new date/time but is still awaiting
+// a final decision, so it stays actionable alongside pending requests.
+function canActOnAppointmentStatus(status) {
+  const value = normalizeAppointmentDecisionStatus(status);
+  return value === "pending" || value === "reschedule";
 }
 
 function getAppointmentDecisionStatusSortRank(status) {
@@ -261,6 +275,9 @@ function statusPillClass(status) {
   }
   if (value === "declined") {
     return "bg-rose-50 text-rose-700 border-rose-200";
+  }
+  if (value === "reschedule") {
+    return "bg-sky-50 text-sky-700 border-sky-200";
   }
   if (value === "completed") {
     return "bg-indigo-50 text-indigo-700 border-indigo-200";
@@ -333,7 +350,8 @@ const APPOINTMENT_STATUS_FILTER_OPTIONS = [
   { value: "all", label: "All Status" },
   { value: "pending", label: "Pending" },
   { value: "approved", label: "Approved" },
-  { value: "declined", label: "Declined" },
+  { value: "declined", label: "Rejected" },
+  { value: "reschedule", label: "Reschedule" },
   { value: "completed", label: "Completed" },
 ];
 
@@ -347,11 +365,38 @@ function formatPaymentDueDate(value) {
   if (!raw) return "";
   const parsed = new Date(raw.includes("T") ? raw : `${raw}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return raw;
-  return new Intl.DateTimeFormat("en-PH", {
+  return new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
   }).format(parsed);
+}
+
+function formatAppointmentTime(value) {
+  const raw = String(value || "").trim();
+  if (!raw || raw === "-") return raw;
+
+  const normalizedDisplay = raw.match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+  if (normalizedDisplay) {
+    return `${Number(normalizedDisplay[1])}:${normalizedDisplay[2]} ${normalizedDisplay[3].toLowerCase()}`;
+  }
+
+  const match = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return raw;
+
+  const hour = Number(match[1]);
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return raw;
+
+  const period = hour >= 12 ? "pm" : "am";
+  const hour12 = hour % 12 || 12;
+  return `${hour12}:${match[2]} ${period}`;
+}
+
+function formatRescheduleDateTime(dateValue, timeValue) {
+  const dateLabel = formatPaymentDueDate(dateValue);
+  if (!dateLabel) return "";
+  const timeLabel = formatAppointmentTime(timeValue);
+  return timeLabel ? `${dateLabel} and ${timeLabel}` : dateLabel;
 }
 
 function formatActionBy(row) {
@@ -393,11 +438,17 @@ export default function AdminAppointmentManagement() {
   const [declineOpen, setDeclineOpen] = useState(false);
   const [declineId, setDeclineId] = useState(null);
   const [declineReason, setDeclineReason] = useState("");
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [rescheduleTime, setRescheduleTime] = useState("");
+  const [showRescheduleFields, setShowRescheduleFields] = useState(false);
+  const [decisionAction, setDecisionAction] = useState("");
+  const [decisionError, setDecisionError] = useErrorToastState("");
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState(createInitialEditForm);
   const [editError, setEditError] = useErrorToastState("");
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
   const [activeDocumentRow, setActiveDocumentRow] = useState(null);
+  const [activeNotesRow, setActiveNotesRow] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [paymentStatusFilter, setPaymentStatusFilter] = useState("all");
@@ -559,7 +610,7 @@ export default function AdminAppointmentManagement() {
         res?.data?.message ||
           (normalizedStatus === "approved"
             ? "Appointment approved successfully."
-            : "Appointment declined successfully.")
+            : "Appointment rejected successfully.")
       );
     } catch (e) {
       await refresh({ silent: true });
@@ -602,6 +653,8 @@ export default function AdminAppointmentManagement() {
           : { path: "", filename: "" };
 
         const status = row.status || row.Status_name || row.Status || "Pending";
+        const rescheduleDate = row.reschedule_date || row.Reschedule_Date || "";
+        const rescheduleTime = row.reschedule_time || row.Reschedule_Time || "";
         const paymentExists = Boolean(
           row.payment_exists ?? row.payment?.exists ?? row.payment_status_name ?? row.payment_status
         );
@@ -620,6 +673,8 @@ export default function AdminAppointmentManagement() {
           time,
           notes,
           status,
+          rescheduleDate,
+          rescheduleTime,
           paymentStatus,
           paymentExists,
           paymentDueDate: row.payment_due_date || row.payment?.due_date || "",
@@ -672,6 +727,8 @@ export default function AdminAppointmentManagement() {
         String(row.notes || "").toLowerCase().includes(q) ||
         String((row.processingDocuments || []).join(" ")).toLowerCase().includes(q) ||
         String(row.status || "").toLowerCase().includes(q) ||
+        String(row.rescheduleDate || "").toLowerCase().includes(q) ||
+        String(row.rescheduleTime || "").toLowerCase().includes(q) ||
         String(row.paymentStatus || "").toLowerCase().includes(q)
       );
     });
@@ -705,6 +762,8 @@ export default function AdminAppointmentManagement() {
         notes: row.notes || "-",
         status: normalizeStatusLabel(row.status),
         statusRaw: row.status,
+        rescheduleDate: row.rescheduleDate || "",
+        rescheduleTime: row.rescheduleTime || "",
         paymentStatus: row.paymentStatus,
         paymentExists: row.paymentExists,
         paymentDueDate: row.paymentDueDate || "",
@@ -728,6 +787,24 @@ export default function AdminAppointmentManagement() {
   const closeDocumentCard = () => {
     setDocumentModalOpen(false);
     setActiveDocumentRow(null);
+  };
+
+  const openNotesCard = (row) => {
+    setActiveNotesRow(row);
+  };
+
+  const closeNotesCard = () => {
+    setActiveNotesRow(null);
+  };
+
+  const openDecisionModal = (row) => {
+    setDeclineId(row?.id ?? null);
+    setDeclineReason("");
+    setRescheduleDate(row?.date === "-" ? "" : String(row?.date || ""));
+    setRescheduleTime(row?.time === "-" ? "" : String(row?.time || "").slice(0, 5));
+    setShowRescheduleFields(false);
+    setDecisionError("");
+    setDeclineOpen(true);
   };
 
   const openEditModal = (row) => {
@@ -761,8 +838,8 @@ export default function AdminAppointmentManagement() {
   const handleApproveAppointment = async (row) => {
     const disabled = updatingId === row.id;
     const statusLower = normalizeAppointmentDecisionStatus(row.statusRaw || row.status);
-    const isPending = statusLower === "pending";
-    const approveDisabled = disabled || !isPending;
+    const isReschedule = statusLower === "reschedule";
+    const approveDisabled = disabled || !canActOnAppointmentStatus(statusLower);
 
     if (approveDisabled) {
       return;
@@ -775,8 +852,10 @@ export default function AdminAppointmentManagement() {
 
     const result = await Swal.fire({
       icon: "question",
-      title: "Approve appointment?",
-      text: `Approve ${row.client}'s appointment for ${row.service}?`,
+      title: isReschedule ? "Approve rescheduled appointment?" : "Approve appointment?",
+      text: isReschedule
+        ? `Approve the rescheduled ${row.service} appointment for ${row.client}?`
+        : `Approve ${row.client}'s appointment for ${row.service}?`,
       showCancelButton: true,
       confirmButtonText: "Approve",
       cancelButtonText: "Cancel",
@@ -847,6 +926,55 @@ export default function AdminAppointmentManagement() {
       : [];
   }, [activeDocumentRow]);
 
+  const handleRescheduleAppointment = async () => {
+    const appointmentId = Number(declineId || 0);
+    const date = String(rescheduleDate || "").trim();
+    const time = String(rescheduleTime || "").trim().slice(0, 5);
+    const reason = String(declineReason || "").trim();
+    const target = normalized.find((row) => String(row.id) === String(declineId)) || null;
+    const currentDate = target?.date ? String(target.date).slice(0, 10) : "";
+    const currentTime = target?.time ? String(target.time).slice(0, 5) : "";
+
+    if (appointmentId <= 0) {
+      setDecisionError("Appointment could not be resolved.");
+      return;
+    }
+    if (!date || !time) {
+      setDecisionError("New date and time are required for rescheduling.");
+      return;
+    }
+    if (date === currentDate && time === currentTime) {
+      setDecisionError("Choose a new date or time before rescheduling.");
+      return;
+    }
+
+    try {
+      setDecisionAction("reschedule");
+      setUpdatingId(appointmentId);
+      setDecisionError("");
+
+      const response = await api.post("/appointment_reschedule.php", {
+        appointment_id: appointmentId,
+        date,
+        time,
+        reason: reason || undefined,
+      });
+
+      await refresh({ silent: true });
+      showSuccessToast(response?.data?.message || "Appointment rescheduled successfully.");
+      closeDeclineModal();
+    } catch (requestError) {
+      setDecisionError(
+        requestError?.response?.data?.message ||
+          requestError?.message ||
+          "Unable to reschedule the appointment."
+      );
+    } finally {
+      setUpdatingId(null);
+      setDecisionAction("");
+    }
+  };
+
   const activeDocumentAttachments = useMemo(() => {
     return resolveRowAttachments(activeDocumentRow);
   }, [activeDocumentRow]);
@@ -856,29 +984,70 @@ export default function AdminAppointmentManagement() {
     [declineId, normalized]
   );
   const canSubmitDecline =
-    Boolean(declineId) && normalizeAppointmentDecisionStatus(declineTargetRow?.status) === "pending";
+    Boolean(declineId) && canActOnAppointmentStatus(declineTargetRow?.status);
+  const canSubmitReschedule = canSubmitDecline && showRescheduleFields && Boolean(rescheduleDate && rescheduleTime);
+  const decisionTargetIsSaving = Boolean(declineId) && String(updatingId || "") === String(declineId || "");
+  const isRescheduleSaving = decisionTargetIsSaving && decisionAction === "reschedule";
 
   const columns = [
     { key: "client", header: "Client", width: "17%" },
     { key: "service", header: "Service", width: "16%" },
     { key: "type", header: "Type", width: "11%" },
-    { key: "date", header: "Date", width: "11%" },
-    { key: "time", header: "Time", width: "9%" },
+    {
+      key: "date",
+      header: "Date",
+      width: "11%",
+      render: (value) => <span>{formatPaymentDueDate(value) || "-"}</span>,
+    },
+    {
+      key: "time",
+      header: "Time",
+      width: "9%",
+      render: (value) => <span>{formatAppointmentTime(value) || "-"}</span>,
+    },
     {
       key: "notes",
       header: "Notes",
       width: "18%",
-      render: (value) => <div className="line-clamp-2">{value}</div>,
+      render: (value, row) => {
+        const text = String(value || "").trim();
+        if (!text || text === "-") {
+          return <span className="text-slate-400">-</span>;
+        }
+
+        return (
+          <button
+            type="button"
+            onClick={() => openNotesCard(row)}
+            title="View full notes"
+            className="w-full rounded text-left text-indigo-700 underline decoration-dotted underline-offset-2 hover:text-indigo-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <span className="line-clamp-2 whitespace-pre-line">{text}</span>
+          </button>
+        );
+      },
     },
     {
       key: "status",
       header: "Status",
       width: "9%",
-      render: (value) => (
-        <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${statusPillClass(value)}`}>
-          {value}
-        </span>
-      ),
+      render: (value, row) => {
+        const statusKey = normalizeAppointmentDecisionStatus(row.statusRaw || value);
+        const rescheduleLabel = statusKey === "reschedule"
+          ? formatRescheduleDateTime(row.rescheduleDate, row.rescheduleTime)
+          : "";
+
+        return (
+          <div className="flex flex-col gap-1">
+            <span className={`inline-flex w-fit rounded-full border px-2 py-0.5 text-xs font-medium ${statusPillClass(value)}`}>
+              {value}
+            </span>
+            {rescheduleLabel ? (
+              <span className="text-[11px] text-slate-500">{rescheduleLabel}</span>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: "paymentStatus",
@@ -924,10 +1093,10 @@ export default function AdminAppointmentManagement() {
       render: (_, row) => {
         const statusLower = normalizeAppointmentDecisionStatus(row.statusRaw || row.status);
         const disabled = updatingId === row.id;
-        const isPending = statusLower === "pending";
-        const approveDisabled = disabled || !isPending;
-        const declineDisabled = disabled || !isPending;
-        const editDisabled = disabled || !isPending;
+        const canAct = canActOnAppointmentStatus(statusLower);
+        const approveDisabled = disabled || !canAct;
+        const declineDisabled = disabled || !canAct;
+        const editDisabled = disabled || !canAct;
         return (
           <div className="flex items-center justify-end gap-1">
             <IconButton
@@ -935,11 +1104,13 @@ export default function AdminAppointmentManagement() {
               variant="success"
               aria-label={`Approve ${row.client}`}
               title={
-                !isPending
-                  ? "Only pending requests can be approved"
+                !canAct
+                  ? "Only pending or rescheduled requests can be approved"
                   : !canApproveAppointments
                     ? "Request access"
-                    : "Approve"
+                    : statusLower === "reschedule"
+                      ? "Approve Reschedule"
+                      : "Approve"
               }
               disabled={approveDisabled}
               aria-disabled={approveDisabled || !canApproveAppointments}
@@ -976,13 +1147,13 @@ export default function AdminAppointmentManagement() {
             <IconButton
               size="sm"
               variant="secondary"
-              aria-label={`Decline ${row.client}`}
+              aria-label={`Reject or reschedule ${row.client}`}
               title={
                 !canDeclineAppointments
                   ? "Request access"
-                  : isPending
-                    ? "Decline"
-                    : "Only pending requests can be declined"
+                  : canAct
+                    ? "Reject or Reschedule"
+                    : "Only pending or rescheduled requests can be updated"
               }
               disabled={declineDisabled}
               aria-disabled={declineDisabled || !canDeclineAppointments}
@@ -993,14 +1164,22 @@ export default function AdminAppointmentManagement() {
                   void promptAppointmentAccess();
                   return;
                 }
-                setDeclineId(row.id);
-                setDeclineReason("");
-                setDeclineOpen(true);
+                openDecisionModal(row);
               }}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2a10 10 0 1 0 10 10A10.011 10.011 0 0 0 12 2Zm0 18a8 8 0 1 1 8-8 8.009 8.009 0 0 1-8 8Z" />
-                <path d="M12 6a1 1 0 0 0-1 1v5.586l-2.293 2.293a1 1 0 1 0 1.414 1.414l2.586-2.586A1 1 0 0 0 13 13V7a1 1 0 0 0-1-1Z" />
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M8 2v4M16 2v4M3 10h18" />
+                <path d="M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7" />
+                <path d="m16 16 5 5M21 16l-5 5" />
               </svg>
             </IconButton>
 
@@ -1009,8 +1188,8 @@ export default function AdminAppointmentManagement() {
               variant="secondary"
               aria-label={`Edit ${row.client}`}
               title={
-                !isPending
-                  ? "Only pending requests can be edited"
+                !canAct
+                  ? "Only pending or rescheduled requests can be edited"
                   : !canManageAppointments
                     ? "Request access"
                     : "Edit Appointment"
@@ -1042,6 +1221,11 @@ export default function AdminAppointmentManagement() {
     setDeclineOpen(false);
     setDeclineId(null);
     setDeclineReason("");
+    setRescheduleDate("");
+    setRescheduleTime("");
+    setShowRescheduleFields(false);
+    setDecisionAction("");
+    setDecisionError("");
   };
 
   return (
@@ -1049,7 +1233,7 @@ export default function AdminAppointmentManagement() {
       <Card compact>
         <CardHeader>
           <CardTitle>Appointment Requests</CardTitle>
-          <CardDescription>Review, approve, decline, and update client appointments.</CardDescription>
+          <CardDescription>Review, approve, reject, reschedule, and update client appointments.</CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-4">
@@ -1152,46 +1336,120 @@ export default function AdminAppointmentManagement() {
       <Modal
         open={declineOpen}
         onClose={closeDeclineModal}
-        title="Decline Appointment"
-        size="sm"
+        title="Reject or Reschedule Appointment"
+        size="md"
+        closeOnOverlayClick={!decisionTargetIsSaving}
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={closeDeclineModal}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={closeDeclineModal}
+              disabled={decisionTargetIsSaving}
+            >
               Cancel
             </Button>
             <Button
               type="button"
+              variant="success"
+              disabled={
+                decisionTargetIsSaving ||
+                (!showRescheduleFields ? !canSubmitDecline : !canSubmitReschedule)
+              }
+              onClick={() => {
+                if (!showRescheduleFields) {
+                  setShowRescheduleFields(true);
+                  setDecisionError("");
+                  return;
+                }
+                void handleRescheduleAppointment();
+              }}
+            >
+              {isRescheduleSaving
+                ? "Saving..."
+                : showRescheduleFields
+                  ? "Save Reschedule"
+                  : "Reschedule"}
+            </Button>
+            <Button
+              type="button"
               variant="danger"
-              disabled={!canSubmitDecline || updatingId === declineId}
+              disabled={!canSubmitDecline || decisionTargetIsSaving}
               onClick={async () => {
                 const id = declineId;
                 const reason = declineReason;
                 closeDeclineModal();
-                await onUpdateStatus(id, "Declined", reason);
+                await onUpdateStatus(id, "Rejected", reason);
               }}
             >
-              Decline
+              Reject
             </Button>
           </>
         }
       >
-        <div>
-          {!canSubmitDecline && declineId ? (
-            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-              This appointment has already been processed and can no longer be declined.
+        <div className="space-y-4">
+          {decisionError ? (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {decisionError}
             </div>
           ) : null}
-          <label className="mb-1 block text-xs font-medium text-slate-600">Reason (optional)</label>
-          <textarea
-            rows={4}
-            value={declineReason}
-            onChange={(e) => setDeclineReason(e.target.value)}
-            disabled={!canSubmitDecline || updatingId === declineId}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-rose-500/50 focus:ring-2 focus:ring-rose-500/30 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
-            placeholder={
-              canSubmitDecline ? "Enter reason for declining..." : "This appointment can no longer be changed."
-            }
-          />
+          {!canSubmitDecline && declineId ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+              This appointment has already been processed and can no longer be rejected or rescheduled.
+            </div>
+          ) : null}
+
+          {showRescheduleFields ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">New Date</label>
+                <input
+                  type="date"
+                  value={rescheduleDate}
+                  onChange={(event) => {
+                    setRescheduleDate(event.target.value);
+                    if (decisionError) setDecisionError("");
+                  }}
+                  disabled={!canSubmitDecline || decisionTargetIsSaving}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">New Time</label>
+                <input
+                  type="time"
+                  value={rescheduleTime}
+                  onChange={(event) => {
+                    setRescheduleTime(event.target.value);
+                    if (decisionError) setDecisionError("");
+                  }}
+                  disabled={!canSubmitDecline || decisionTargetIsSaving}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Reason (optional)</label>
+            <textarea
+              rows={4}
+              value={declineReason}
+              onChange={(e) => {
+                setDeclineReason(e.target.value);
+                if (decisionError) setDecisionError("");
+              }}
+              disabled={!canSubmitDecline || decisionTargetIsSaving}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-rose-500/50 focus:ring-2 focus:ring-rose-500/30 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+              placeholder={
+                canSubmitDecline
+                  ? showRescheduleFields
+                    ? "Enter reason for rejecting or rescheduling..."
+                    : "Enter reason for rejecting..."
+                  : "This appointment can no longer be changed."
+              }
+            />
+          </div>
         </div>
       </Modal>
 
@@ -1452,7 +1710,61 @@ export default function AdminAppointmentManagement() {
         </div>
       </Modal>
 
+      <Modal
+        open={Boolean(activeNotesRow)}
+        onClose={closeNotesCard}
+        title="Appointment Notes"
+        description="Full notes and purpose submitted with this appointment."
+        size="sm"
+        footer={
+          <Button type="button" variant="secondary" onClick={closeNotesCard}>
+            Close
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500">Client</div>
+              <div className="mt-1 text-sm font-medium text-slate-800">
+                {activeNotesRow?.client || "-"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500">Service</div>
+              <div className="mt-1 text-sm font-medium text-slate-800">
+                {activeNotesRow?.service || "-"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500">Date</div>
+              <div className="mt-1 text-sm font-medium text-slate-800">
+                {formatPaymentDueDate(activeNotesRow?.date) || "-"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[11px] uppercase tracking-wide text-slate-500">Time</div>
+              <div className="mt-1 text-sm font-medium text-slate-800">
+                {formatAppointmentTime(activeNotesRow?.time) || "-"}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <div className="text-[11px] uppercase tracking-wide text-slate-500">
+              Notes / Purpose
+            </div>
+            <div className="mt-1 whitespace-pre-line break-words text-sm text-slate-800">
+              {activeNotesRow?.notes && activeNotesRow.notes !== "-"
+                ? activeNotesRow.notes
+                : "No notes were submitted for this appointment."}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
     </div>
   );
 }
+
 

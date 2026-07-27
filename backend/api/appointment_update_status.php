@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/appointment_email_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -14,6 +15,37 @@ function respond($code, $payload) {
 
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
+}
+
+function appointmentStatusHasDescriptionColumn(PDO $conn): bool {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+
+    try {
+        $check = $conn->query("SHOW COLUMNS FROM appointment LIKE 'Description'");
+        $cached = (bool)($check && $check->fetch(PDO::FETCH_ASSOC));
+    } catch (Throwable $e) {
+        $cached = false;
+    }
+
+    return $cached;
+}
+
+function upsertAppointmentStatusMetaLine(string $description, string $key, string $value): string {
+    $normalizedDescription = str_replace(["\r\n", "\r"], "\n", (string)$description);
+    $pattern = '/^\s*\[' . preg_quote($key, '/') . '\]\s*[^\n]*\n?/im';
+    $withoutKey = preg_replace($pattern, '', $normalizedDescription);
+    $withoutKey = trim((string)preg_replace("/\n{3,}/", "\n\n", (string)$withoutKey));
+    $trimmedValue = trim($value);
+
+    if ($trimmedValue === '') {
+        return $withoutKey;
+    }
+
+    $nextLine = '[' . $key . '] ' . $trimmedValue;
+    return $withoutKey === '' ? $nextLine : $withoutKey . "\n" . $nextLine;
 }
 
 function normalizeAppointmentStatus(string $statusInput): string {
@@ -151,6 +183,11 @@ try {
 
     $appointmentId = isset($data['appointment_id']) ? (int)$data['appointment_id'] : 0;
     $status = isset($data['status']) ? trim((string)$data['status']) : '';
+    $reason = isset($data['reason']) ? trim((string)$data['reason']) : '';
+    $reason = trim((string)preg_replace('/[\r\n]+/', ' ', $reason));
+    if (strlen($reason) > 500) {
+        respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
+    }
 
     if ($appointmentId <= 0) {
         respond(422, ['success' => false, 'message' => 'appointment_id is required']);
@@ -159,15 +196,25 @@ try {
         respond(422, ['success' => false, 'message' => 'status is required']);
     }
 
+    $hasDescription = appointmentStatusHasDescriptionColumn($conn);
+    $descriptionSelect = $hasDescription ? 'a.Description,' : 'NULL AS Description,';
     $check = $conn->prepare(
         'SELECT a.Appointment_ID,
                 a.Client_ID,
                 a.Status_ID,
-                s.Status_name AS current_status_name
+                a.Date,
+                ' . $descriptionSelect . '
+                s.Status_name AS current_status_name,
+                CONCAT_WS(" ", c.First_name, c.Middle_name, c.Last_name) AS client_name,
+                COALESCE(NULLIF(TRIM(u.Email), ""), NULLIF(TRIM(c.Email), "")) AS client_email,
+                COALESCE(NULLIF(TRIM(st.Name), ""), "Appointment") AS service_name
          FROM appointment a
          LEFT JOIN status s
            ON s.Status_id = a.Status_ID
           AND s.Status_group = "APPOINTMENT"
+         LEFT JOIN client c ON c.Client_ID = a.Client_ID
+         LEFT JOIN user u ON u.User_id = c.User_id
+         LEFT JOIN services_type st ON st.Services_type_Id = a.Services_type_Id
          WHERE a.Appointment_ID = :id
          LIMIT 1'
     );
@@ -184,8 +231,13 @@ try {
         $currentStatus === 'pending' ||
         in_array((int)($appointmentRow['Status_ID'] ?? 0), resolveAppointmentPendingStatusIds($conn), true);
 
-    if (($normalizedStatus === 'approved' || $normalizedStatus === 'rejected') && !$isPendingAppointment) {
-        respond(409, ['success' => false, 'message' => 'Only pending appointments can be approved or declined.']);
+    // A rescheduled appointment already carries its new date/time and is still
+    // awaiting a final decision, so it stays actionable like a pending one.
+    $isRescheduledAppointment = in_array($currentStatus, ['reschedule', 'rescheduled'], true);
+    $isDecidableAppointment = $isPendingAppointment || $isRescheduledAppointment;
+
+    if (($normalizedStatus === 'approved' || $normalizedStatus === 'rejected') && !$isDecidableAppointment) {
+        respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be approved or rejected.']);
     }
 
     $statusId = resolveAppointmentStatusId($conn, $status);
@@ -194,11 +246,20 @@ try {
     }
 
     $actionColumn = resolveAppointmentActionColumn($conn);
+    $nextDescription = (string)($appointmentRow['Description'] ?? '');
+    if ($hasDescription && $normalizedStatus === 'rejected') {
+        $nextDescription = upsertAppointmentStatusMetaLine($nextDescription, 'Reject_Reason', $reason);
+    }
+
     $params = [
         ':sid' => $statusId,
         ':id' => $appointmentId,
     ];
     $sql = 'UPDATE appointment SET Status_ID = :sid';
+    if ($hasDescription && $normalizedStatus === 'rejected') {
+        $sql .= ', Description = :description';
+        $params[':description'] = $nextDescription !== '' ? $nextDescription : null;
+    }
 
     if ($actionColumn !== null) {
         if ($normalizedStatus === 'approved' || $normalizedStatus === 'rejected') {
@@ -213,7 +274,32 @@ try {
     $upd = $conn->prepare($sql);
     $upd->execute($params);
 
-    respond(200, ['success' => true]);
+    $emailNotification = null;
+    $statusMessage = 'Appointment updated successfully.';
+    if ($normalizedStatus === 'approved' || $normalizedStatus === 'rejected') {
+        $appointmentTime = monitoring_appointment_email_meta_value($nextDescription, 'Time');
+        $emailNotification = monitoring_send_appointment_client_email($conn, [
+            'client_email' => $appointmentRow['client_email'] ?? '',
+            'client_name' => $appointmentRow['client_name'] ?? '',
+            'service_name' => $appointmentRow['service_name'] ?? '',
+            'date' => $appointmentRow['Date'] ?? '',
+            'time' => $appointmentTime,
+            'reason' => $normalizedStatus === 'rejected' ? $reason : '',
+        ], $normalizedStatus);
+
+        $statusMessage = $normalizedStatus === 'approved'
+            ? 'Appointment approved successfully.'
+            : 'Appointment rejected successfully.';
+        if (is_array($emailNotification) && trim((string)($emailNotification['message'] ?? '')) !== '') {
+            $statusMessage .= ' ' . trim((string)$emailNotification['message']);
+        }
+    }
+
+    respond(200, [
+        'success' => true,
+        'message' => $statusMessage,
+        'email_notification' => $emailNotification,
+    ]);
 } catch (Throwable $e) {
     error_log('appointment_update_status error: ' . $e->getMessage());
     respond(500, ['success' => false, 'message' => 'Server error']);

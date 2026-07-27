@@ -77,7 +77,7 @@ function formatDateLabel(value) {
     return raw;
   }
 
-  return new Intl.DateTimeFormat("en-PH", {
+  return new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -664,4 +664,5 @@ export default function AdminClientPaymentPage() {
     </div>
   );
 }
+
 
