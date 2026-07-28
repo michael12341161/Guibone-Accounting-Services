@@ -110,6 +110,8 @@ function getBusinessTradeColumn(PDO $conn): string {
 
 try {
     $sessionUser = monitoring_require_auth();
+    // Read-only endpoint: drop the session lock so concurrent polls do not serialise.
+    monitoring_release_session_lock();
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
     $tradeColumn = getBusinessTradeColumn($conn);

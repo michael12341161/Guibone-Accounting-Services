@@ -4,8 +4,11 @@ import { useAuth } from "./useAuth";
 import { ROLE_IDS } from "../utils/helpers";
 
 import { isNotificationRead } from "../utils/notifications";
+// Must resolve the same id NotificationContext uses to fetch, or this hook would filter
+// out every row the context just loaded. Notifications are keyed by user id, so the
+// client_id fallback that used to live here could never match a recipient.
 function resolveUserId(user) {
-  const raw = user?.id ?? user?.user_id ?? user?.User_ID ?? user?.client_id ?? user?.Client_ID;
+  const raw = user?.id ?? user?.user_id ?? user?.User_ID;
   if (raw === null || raw === undefined || raw === "") return null;
   return String(raw);
 }

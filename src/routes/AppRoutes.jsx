@@ -1,8 +1,9 @@
 import React, { lazy } from "react";
-import { Navigate, createBrowserRouter, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, createBrowserRouter, useLocation, useNavigate } from "react-router-dom";
 import { getHomePathForRole } from "../context/AuthContext";
 import { useAuth } from "../hooks/useAuth";
 import { ModuleAccessGate } from "../components/layout/module_access_gate";
+import { buildReportRoutes, getDefaultReportSegment } from "../Pages/reports/report_registry";
 import { RouteLoadingPanel } from "../components/layout/route_loading_panel";
 import { ROLE_IDS } from "../utils/helpers";
 import handleAccountantLogout from "../logout/accountant_logout";
@@ -39,11 +40,9 @@ const SecretaryTaskManagement = lazy(() => import("../Pages/secretary_page/task_
 const AppointmentManagement = lazy(() => import("../Pages/secretary_page/appointment_management"));
 const SchedulingManagementSecretary = lazy(() => import("../Pages/secretary_page/scheduling_management_secretary"));
 const WorkUpdate = lazy(() => import("../Pages/secretary_page/work_update"));
-const SecretaryReports = lazy(() => import("../Pages/secretary_page/secretary_reports"));
 const AdminAppointmentManagement = lazy(() => import("../Pages/admin_page/client_appointment"));
 const AdminWorkUpdate = lazy(() => import("../Pages/admin_page/accountant_work_update"));
 const AdminAccountantTaskManagement = lazy(() => import("../Pages/admin_page/accountant_task"));
-const AdminReports = lazy(() => import("../Pages/admin_page/admin_reports"));
 const NewServices = lazy(() => import("../Pages/admin_page/new_services"));
 const NewPaymentMethod = lazy(() => import("../Pages/admin_page/new_payment_method"));
 const NewRole = lazy(() => import("../Pages/admin_page/new_role"));
@@ -153,6 +152,24 @@ function withModuleAccess(moduleKey, element, actionKey = null) {
   );
 }
 
+// Reports section for a role: a nested route holding one child per report, plus
+// an index redirect so the bare `reports` path lands on that role's first
+// available report. Nesting keeps the redirect relative, so it resolves
+// correctly under /admin, /secretary, /accountant and the custom workspaces.
+function createReportsRoute(roleKey) {
+  return {
+    path: "reports",
+    element: <Outlet />,
+    children: [
+      { index: true, element: <Navigate to={getDefaultReportSegment(roleKey)} replace /> },
+      ...buildReportRoutes({
+        roleKey,
+        wrap: (element) => withModuleAccess("reports", element),
+      }),
+    ],
+  };
+}
+
 function createCustomWorkspaceChildren() {
   return [
     { path: "appointments", element: withModuleAccess("appointments", <AdminAppointmentManagement />) },
@@ -178,7 +195,7 @@ function createCustomWorkspaceChildren() {
     { path: "tasks", element: withModuleAccess("tasks", <AdminAccountantTaskManagement />) },
     { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
     { path: "new-services", element: withModuleAccess("tasks", <NewServices />) },
-    { path: "reports", element: withModuleAccess("reports", <AdminReports />) },
+    createReportsRoute("admin"),
     { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },
   ];
 }
@@ -218,7 +235,7 @@ const privateRouteGroups = [
       { path: "tasks", element: withModuleAccess("tasks", <AdminAccountantTaskManagement />) },
       { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
       { path: "new-services", element: withModuleAccess("tasks", <NewServices />) },
-      { path: "reports", element: withModuleAccess("reports", <AdminReports />) },
+      createReportsRoute("admin"),
       { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },
     ],
   },
@@ -243,7 +260,7 @@ const privateRouteGroups = [
       { path: "tasks", element: withModuleAccess("tasks", <SecretaryTaskManagement />) },
       { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
-      { path: "reports", element: withModuleAccess("reports", <SecretaryReports />) },
+      createReportsRoute("secretary"),
       { path: "work-update", element: withModuleAccess("work-update", <WorkUpdate />) },
       { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },
     ],
@@ -270,7 +287,7 @@ const privateRouteGroups = [
       { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
       { path: "work-update", element: withModuleAccess("work-update", <MyTasks />) },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
-      { path: "reports", element: withModuleAccess("reports", <SecretaryReports />) },
+      createReportsRoute("accountant"),
       { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },
       {
         path: "my-tasks/history",

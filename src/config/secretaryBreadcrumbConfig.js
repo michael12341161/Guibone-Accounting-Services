@@ -18,6 +18,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { buildReportBreadcrumbEntries } from "../Pages/reports/report_registry";
 
 export const secretaryBreadcrumbConfig = {
   basePath: "/secretary",
@@ -56,6 +57,7 @@ export const secretaryBreadcrumbConfig = {
       parentPath: "/secretary/payment",
     },
     "/secretary/reports": { label: "Reports", icon: BarChart3, accessKey: "reports" },
+    ...buildReportBreadcrumbEntries({ basePath: "/secretary", roleKey: "secretary", accessKey: "reports" }),
     "/secretary/scheduling": { label: "Consultation", icon: CalendarClock },
     "/secretary/tasks": { label: "Task Management", icon: ClipboardList },
     "/secretary/tasks/client-appointments": {

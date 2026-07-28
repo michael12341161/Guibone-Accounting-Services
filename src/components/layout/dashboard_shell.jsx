@@ -196,7 +196,37 @@ export function DashboardShell({
     return () => mediaQuery.removeListener(syncSidebarState);
   }, []);
 
+  // While the mobile drawer covers the page, Escape dismisses it and the page
+  // behind it stays put instead of scrolling under the overlay.
+  useEffect(() => {
+    if (!mobileSidebarOpen || typeof document === "undefined") {
+      return undefined;
+    }
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setMobileSidebarOpen(false);
+      }
+    };
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileSidebarOpen]);
+
   const onSidebarItemClick = (item, event, { currentPath }) => {
+    // On mobile the drawer sits over the page, so picking any destination
+    // dismisses it — including a re-tap of the page already on screen, since
+    // leaving the panel open hides the content the reader just asked for.
+    // The desktop sidebar is never collapsed here: it only opens and closes
+    // through the toggle button the reader presses themselves.
+    setMobileSidebarOpen(false);
+
     const targetPath = normalizePath(item?.to);
     const nextPath = normalizePath(currentPath);
     const isSameRoute = nextPath === targetPath || (targetPath === homePath && nextPath === homePath);
@@ -209,7 +239,6 @@ export function DashboardShell({
     }
 
     startRouteLoading();
-    setMobileSidebarOpen(false);
   };
 
   const resolvedNavbarProps = {
@@ -261,14 +290,19 @@ export function DashboardShell({
         ) : null}
 
         {mobileSidebarOpen && (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <div className="absolute inset-0 bg-black/30" onClick={() => setMobileSidebarOpen(false)} />
-            <div className="absolute inset-y-0 left-0 w-64 pt-16 shadow-xl">
+          <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+            <div
+              className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+            <div className="absolute inset-y-0 left-0 w-64 max-w-[85vw] pt-16 shadow-2xl">
               <Sidebar
                 items={navItems}
                 routeLoading={routeLoading}
                 onItemClick={onSidebarItemClick}
                 {...resolvedSidebarProps}
+                collapsed={false}
+                onRequestClose={() => setMobileSidebarOpen(false)}
               />
             </div>
           </div>

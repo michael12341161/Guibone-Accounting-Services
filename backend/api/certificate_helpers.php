@@ -76,9 +76,7 @@ if (!function_exists('monitoring_certificate_theme_definitions')) {
                 'outer_border' => '#e2e8f0',
                 'inner_border' => 'transparent',
                 'accent_start' => 'transparent',
-                'accent_end' => 'transparent',
                 'seal_border' => 'transparent',
-                'seal_glow' => 'transparent',
                 'footer_rule' => 'transparent',
                 'logo_border' => '#e2e8f0',
                 'logo_background' => '#ffffff',
@@ -88,13 +86,11 @@ if (!function_exists('monitoring_certificate_theme_definitions')) {
             'classic' => [
                 'label' => 'Classic',
                 'has_decorations' => true,
-                'sheet_background' => 'linear-gradient(180deg, #fffdf7 0%, #fff7ea 100%)',
+                'sheet_background' => '#fffaf0',
                 'outer_border' => 'rgba(180, 138, 62, 0.44)',
                 'inner_border' => 'rgba(180, 138, 62, 0.24)',
-                'accent_start' => 'rgba(180, 138, 62, 0.22)',
-                'accent_end' => 'rgba(244, 200, 94, 0.12)',
+                'accent_start' => 'rgba(180, 138, 62, 0.16)',
                 'seal_border' => 'rgba(180, 138, 62, 0.18)',
-                'seal_glow' => 'rgba(244, 200, 94, 0.2)',
                 'footer_rule' => 'rgba(180, 138, 62, 0.46)',
                 'logo_border' => 'rgba(180, 138, 62, 0.28)',
                 'logo_background' => 'rgba(255, 255, 255, 0.94)',
@@ -104,13 +100,11 @@ if (!function_exists('monitoring_certificate_theme_definitions')) {
             'royal' => [
                 'label' => 'Royal Blue',
                 'has_decorations' => true,
-                'sheet_background' => 'linear-gradient(180deg, #fbfdff 0%, #edf4ff 100%)',
+                'sheet_background' => '#f5f9ff',
                 'outer_border' => 'rgba(37, 99, 235, 0.4)',
                 'inner_border' => 'rgba(37, 99, 235, 0.2)',
-                'accent_start' => 'rgba(37, 99, 235, 0.24)',
-                'accent_end' => 'rgba(147, 197, 253, 0.14)',
+                'accent_start' => 'rgba(37, 99, 235, 0.16)',
                 'seal_border' => 'rgba(37, 99, 235, 0.16)',
-                'seal_glow' => 'rgba(96, 165, 250, 0.18)',
                 'footer_rule' => 'rgba(37, 99, 235, 0.42)',
                 'logo_border' => 'rgba(37, 99, 235, 0.24)',
                 'logo_background' => 'rgba(255, 255, 255, 0.95)',
@@ -120,13 +114,11 @@ if (!function_exists('monitoring_certificate_theme_definitions')) {
             'emerald' => [
                 'label' => 'Emerald',
                 'has_decorations' => true,
-                'sheet_background' => 'linear-gradient(180deg, #fbfefb 0%, #eefcf4 100%)',
+                'sheet_background' => '#f5fdf8',
                 'outer_border' => 'rgba(5, 150, 105, 0.4)',
                 'inner_border' => 'rgba(5, 150, 105, 0.2)',
-                'accent_start' => 'rgba(5, 150, 105, 0.2)',
-                'accent_end' => 'rgba(110, 231, 183, 0.14)',
+                'accent_start' => 'rgba(5, 150, 105, 0.14)',
                 'seal_border' => 'rgba(5, 150, 105, 0.16)',
-                'seal_glow' => 'rgba(52, 211, 153, 0.18)',
                 'footer_rule' => 'rgba(5, 150, 105, 0.42)',
                 'logo_border' => 'rgba(5, 150, 105, 0.24)',
                 'logo_background' => 'rgba(255, 255, 255, 0.95)',
@@ -136,13 +128,11 @@ if (!function_exists('monitoring_certificate_theme_definitions')) {
             'rose' => [
                 'label' => 'Rose',
                 'has_decorations' => true,
-                'sheet_background' => 'linear-gradient(180deg, #fffdfd 0%, #fff1f3 100%)',
+                'sheet_background' => '#fff7f8',
                 'outer_border' => 'rgba(190, 24, 93, 0.32)',
                 'inner_border' => 'rgba(190, 24, 93, 0.16)',
-                'accent_start' => 'rgba(190, 24, 93, 0.18)',
-                'accent_end' => 'rgba(253, 164, 175, 0.14)',
+                'accent_start' => 'rgba(190, 24, 93, 0.12)',
                 'seal_border' => 'rgba(190, 24, 93, 0.14)',
-                'seal_glow' => 'rgba(244, 114, 182, 0.16)',
                 'footer_rule' => 'rgba(190, 24, 93, 0.36)',
                 'logo_border' => 'rgba(190, 24, 93, 0.2)',
                 'logo_background' => 'rgba(255, 255, 255, 0.95)',
@@ -1484,9 +1474,9 @@ if (!function_exists('monitoring_certificate_build_html')) {
         $themeMarkup = !empty($theme['has_decorations'])
             ? '<div class="theme-frame" style="border-color:' . monitoring_certificate_escape_html($theme['outer_border']) . ';"></div>'
                 . '<div class="theme-inner-frame" style="border-color:' . monitoring_certificate_escape_html($theme['inner_border']) . ';"></div>'
-                . '<div class="theme-accent-band" style="background:linear-gradient(135deg, ' . monitoring_certificate_escape_html($theme['accent_start']) . ' 0%, ' . monitoring_certificate_escape_html($theme['accent_end']) . ' 100%);"></div>'
-                . '<div class="theme-seal" style="border-color:' . monitoring_certificate_escape_html($theme['seal_border']) . ';background:radial-gradient(circle at 50% 50%, ' . monitoring_certificate_escape_html($theme['seal_glow']) . ' 0%, rgba(255, 255, 255, 0) 68%);"></div>'
-                . '<div class="theme-footer-rule" style="background:linear-gradient(90deg, transparent 0%, ' . monitoring_certificate_escape_html($theme['footer_rule']) . ' 50%, transparent 100%);"></div>'
+                . '<div class="theme-accent-band" style="background:' . monitoring_certificate_escape_html($theme['accent_start']) . ';"></div>'
+                . '<div class="theme-seal" style="border-color:' . monitoring_certificate_escape_html($theme['seal_border']) . ';background:transparent;"></div>'
+                . '<div class="theme-footer-rule" style="background:' . monitoring_certificate_escape_html($theme['footer_rule']) . ';"></div>'
             : '';
 
         $bodyText = nl2br(monitoring_certificate_escape_html((string)($contentBlock['text'] ?? '')), false);

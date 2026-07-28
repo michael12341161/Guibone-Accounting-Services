@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 
 function RefreshIcon() {
   return (
@@ -9,6 +9,7 @@ function RefreshIcon() {
 }
 
 export default function LoginCaptcha({ a, b, sum, error, onChange, onRefresh }) {
+  const answerId = useId();
   const hasAnswer = sum !== "";
   const expectedAnswer = String(a + b);
   const isCorrectAnswer = hasAnswer && sum === expectedAnswer;
@@ -23,25 +24,34 @@ export default function LoginCaptcha({ a, b, sum, error, onChange, onRefresh }) 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-1 text-[11px] font-medium text-slate-600">Verification</div>
+        <label htmlFor={answerId} className="mr-1 text-[11px] font-medium text-slate-600">
+          Verification
+        </label>
 
         <div className="ml-auto flex items-center gap-2">
           <input
             readOnly
+            tabIndex={-1}
             value={a}
+            aria-hidden="true"
             className="h-8 w-10 rounded-md border border-slate-300 bg-white text-center text-[11px] text-slate-700 shadow-sm"
           />
-          <span className="text-[11px] font-medium text-slate-400">+</span>
+          <span className="text-[11px] font-medium text-slate-400" aria-hidden="true">+</span>
           <input
             readOnly
+            tabIndex={-1}
             value={b}
+            aria-hidden="true"
             className="h-8 w-10 rounded-md border border-slate-300 bg-white text-center text-[11px] text-slate-700 shadow-sm"
           />
-          <span className="text-[11px] font-medium text-slate-400">=</span>
+          <span className="text-[11px] font-medium text-slate-400" aria-hidden="true">=</span>
           <input
+            id={answerId}
             value={sum}
             onChange={onChange}
             inputMode="numeric"
+            autoComplete="off"
+            aria-label={`Verification: what is ${a} plus ${b}?`}
             aria-invalid={Boolean(error || isWrongAnswer)}
             className={`h-8 w-14 rounded-md border text-center text-xs shadow-sm outline-none focus:ring-4 ${answerInputClassName}`}
           />

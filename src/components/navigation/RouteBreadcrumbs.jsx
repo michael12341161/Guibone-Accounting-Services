@@ -26,70 +26,55 @@ function getLastSegment(pathname) {
   return segments[segments.length - 1] || "";
 }
 
-function normalizeBreadcrumbEntry(entry, context) {
+function normalizeBreadcrumbEntry(entry) {
   if (!entry) return null;
 
   if (typeof entry === "string") {
     return { label: entry };
   }
 
-  const label =
-    typeof entry.getLabel === "function"
-      ? entry.getLabel(context)
-      : entry.label;
-  const parentPath =
-    typeof entry.getParentPath === "function"
-      ? entry.getParentPath(context)
-      : entry.parentPath;
-
-  if (!label) return null;
+  if (!entry.label) return null;
 
   return {
-    label,
+    label: entry.label,
     icon: entry.icon || null,
     accessKey: entry.accessKey || null,
     actionKey: entry.actionKey || null,
-    hideCurrent: Boolean(entry.hideCurrent),
-    parentPath: parentPath ? normalizePath(parentPath) : null,
+    parentPath: entry.parentPath ? normalizePath(entry.parentPath) : null,
   };
 }
 
 function resolveDynamicRouteMeta(pathname, config) {
   for (const route of config?.dynamicRoutes || []) {
-    const match = matchPath({ path: normalizePath(route.pattern), end: true }, pathname);
-    if (!match) continue;
+    if (!matchPath({ path: normalizePath(route.pattern), end: true }, pathname)) continue;
 
-    return normalizeBreadcrumbEntry(route, {
-      pathname,
-      params: match.params || {},
-    });
+    return normalizeBreadcrumbEntry(route);
   }
 
   return null;
 }
 
 function resolveBreadcrumbMeta(pathname, segment, config) {
-  const context = {
-    pathname,
-    segment,
-    decodedSegment: decodeURIComponent(String(segment || "")),
-  };
-
   return (
-    normalizeBreadcrumbEntry(config?.exactPaths?.[pathname], context) ||
+    normalizeBreadcrumbEntry(config?.exactPaths?.[pathname]) ||
     resolveDynamicRouteMeta(pathname, config) ||
-    normalizeBreadcrumbEntry(config?.segmentLabels?.[segment], context) || {
+    normalizeBreadcrumbEntry(config?.segmentLabels?.[segment]) || {
       label: humanizeSegment(segment),
     }
   );
 }
 
+// Note: a crumb for an intermediate segment can point at a path with no route behind
+// it (e.g. /admin/tasks/foo in /admin/tasks/foo/bar). This config cannot tell those
+// apart from real routes that simply have no entry here - /accountant/my-tasks is a
+// registered redirect with no config entry, and any check based on this config alone
+// would wrongly treat it as dead. Deciding correctly needs the router's route table,
+// which RouteBreadcrumbs cannot import without a cycle. It is left alone because
+// unmatched URLs render the top-level NotFoundPage, which is outside this layout, so
+// the bad-link case cannot actually be reached.
+
 function buildSegmentBreadcrumbItems(normalizedPath, config, canAccessTrailItem) {
   const basePath = normalizePath(config.basePath || "/");
-  const currentPathMeta = config?.exactPaths?.[normalizedPath];
-  const skipParentSegments = Array.isArray(currentPathMeta?.skipParentSegments)
-    ? currentPathMeta.skipParentSegments.map((path) => normalizePath(path))
-    : [];
 
   const segments = normalizedPath.split("/").filter(Boolean);
   const items = [];
@@ -103,17 +88,9 @@ function buildSegmentBreadcrumbItems(normalizedPath, config, canAccessTrailItem)
       return;
     }
 
-    if (skipParentSegments.includes(itemPath)) {
-      return;
-    }
-
     const meta = resolveBreadcrumbMeta(itemPath, segment, config);
 
     if (meta?.accessKey && !canAccessTrailItem(meta)) {
-      return;
-    }
-
-    if (index === segments.length - 1 && meta?.hideCurrent) {
       return;
     }
 
@@ -161,7 +138,7 @@ function buildBreadcrumbItemsInternal(pathname, config, canAccessTrailItem, opti
       visitedPaths: nextVisitedPaths,
     }).map((item) => ({ ...item, isCurrent: false }));
 
-    if ((currentMeta?.accessKey && !canAccessTrailItem(currentMeta)) || currentMeta?.hideCurrent) {
+    if (currentMeta?.accessKey && !canAccessTrailItem(currentMeta)) {
       return parentItems;
     }
 

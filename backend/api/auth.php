@@ -132,6 +132,25 @@ function monitoring_start_session(): void
     session_start();
 }
 
+/**
+ * Releases the session file lock once the request has finished reading the session.
+ *
+ * session_start() holds an exclusive lock on the session file for the life of the
+ * request. That lock is mandatory on Windows, so concurrent requests sharing a
+ * session ID serialise behind each other and can fail outright with
+ * "session_start(): open(...) failed: Permission denied (13)". The SPA polls several
+ * read-only endpoints at once, which is exactly that pattern.
+ *
+ * Only call this after the session data has been read into a local variable, and
+ * never in a request that still needs to write to $_SESSION.
+ */
+function monitoring_release_session_lock(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+}
+
 function monitoring_auth_respond(int $code, array $payload): void
 {
     http_response_code($code);

@@ -214,6 +214,7 @@ function CertificatePreviewCard({
   entry,
   preview,
   isLoading = false,
+  isDownloading = false,
   error = "",
   onView,
   onDownload,
@@ -282,9 +283,14 @@ function CertificatePreviewCard({
             <Eye className="h-4 w-4" />
             View
           </Button>
-          <Button variant="success" size="sm" onClick={() => onDownload(entry.id)} disabled={!preview?.html || isLoading}>
+          <Button
+            variant="success"
+            size="sm"
+            onClick={() => onDownload(entry.id)}
+            disabled={!preview?.html || isLoading || isDownloading}
+          >
             <Download className="h-4 w-4" />
-            Download
+            {isDownloading ? "Preparing..." : "Download"}
           </Button>
         </div>
       </div>
@@ -307,6 +313,7 @@ export default function ClientCertificatePage() {
   const [certificatePreviewErrorMap, setCertificatePreviewErrorMap] = useState({});
   const [canScrollPreviewLeft, setCanScrollPreviewLeft] = useState(false);
   const [canScrollPreviewRight, setCanScrollPreviewRight] = useState(false);
+  const [downloadingCertificateId, setDownloadingCertificateId] = useState("");
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -541,27 +548,56 @@ export default function ClientCertificatePage() {
     fetchPreviewForEntry(targetEntry, { force: true });
   };
 
-  const handleDownloadCertificate = (entryId = selectedCertificateId) => {
+  const handleDownloadCertificate = async (entryId = selectedCertificateId) => {
     const targetEntry = certificateEntries.find((entry) => String(entry.id) === String(entryId));
     if (!targetEntry) {
       return;
     }
 
     const preview = certificatePreviewMap[targetEntry.id];
-    const html = String(preview?.html || "").trim();
-    if (!html) {
+    const taskId = Number(targetEntry?.taskId ?? 0);
+    if (!String(preview?.html || "").trim() || taskId <= 0) {
       return;
     }
 
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${createDownloadName(targetEntry, preview) || "certificate"}.html`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+    setDownloadingCertificateId(targetEntry.id);
+    setError("");
+
+    try {
+      const response = await fetchCertificateRecord(
+        { client_service_id: taskId, format: "png" },
+        { responseType: "blob" }
+      );
+
+      const blob = response?.data;
+      if (!blob) {
+        throw new Error("Certificate image could not be downloaded.");
+      }
+
+      // The endpoint answers with JSON instead of PNG bytes when it refuses,
+      // and responseType: "blob" wraps that JSON too — unwrap it for the message.
+      if (String(blob.type || "").includes("application/json")) {
+        const payload = JSON.parse(await blob.text());
+        throw new Error(payload?.message || "Certificate image could not be downloaded.");
+      }
+
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${createDownloadName(targetEntry, preview) || "certificate"}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+    } catch (downloadError) {
+      if (isMountedRef.current) {
+        setError(downloadError?.message || "Certificate image could not be downloaded.");
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setDownloadingCertificateId("");
+      }
+    }
   };
 
   const handlePreviewScroll = (direction) => {
@@ -671,6 +707,7 @@ export default function ClientCertificatePage() {
                         entry={entry}
                         preview={certificatePreviewMap[entry.id]}
                         isLoading={Boolean(certificatePreviewLoadingMap[entry.id])}
+                        isDownloading={String(downloadingCertificateId) === String(entry.id)}
                         error={String(certificatePreviewErrorMap[entry.id] || "").trim()}
                         onView={handleViewCertificate}
                         onDownload={handleDownloadCertificate}
@@ -687,6 +724,7 @@ export default function ClientCertificatePage() {
                       entry={entry}
                       preview={certificatePreviewMap[entry.id]}
                       isLoading={Boolean(certificatePreviewLoadingMap[entry.id])}
+                      isDownloading={String(downloadingCertificateId) === String(entry.id)}
                       error={String(certificatePreviewErrorMap[entry.id] || "").trim()}
                       onView={handleViewCertificate}
                       onDownload={handleDownloadCertificate}
@@ -735,10 +773,14 @@ export default function ClientCertificatePage() {
             <button
               type="button"
               onClick={() => handleDownloadCertificate()}
-              disabled={!selectedCertificatePreview?.html || selectedCertificateLoading}
+              disabled={
+                !selectedCertificatePreview?.html
+                || selectedCertificateLoading
+                || String(downloadingCertificateId) === String(selectedCertificateId)
+              }
               className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Download
+              {String(downloadingCertificateId) === String(selectedCertificateId) ? "Preparing..." : "Download"}
             </button>
             <button
               type="button"

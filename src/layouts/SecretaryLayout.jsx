@@ -40,6 +40,7 @@ import {
   buildPendingNewClientRegistrationMessage,
 } from "../utils/client_attention";
 import { filterNavItemsByAccess } from "../utils/module_permissions";
+import { buildReportNavChildren } from "../Pages/reports/report_registry";
 import {
   buildPendingAppointmentRequestMessage,
   buildPendingConsultationRequestMessage,
@@ -220,10 +221,14 @@ export const secretaryNavItems = [
   {
     key: "reports",
     label: "Reports",
-    to: "/secretary/reports",
     icon: <BarChart3 {...sidebarIconProps} />,
     sectionLabel: "Insights",
     accessKey: "reports",
+    children: buildReportNavChildren({
+      basePath: "/secretary",
+      roleKey: "secretary",
+      iconProps: sidebarIconProps,
+    }),
   },
   {
     key: "user-management",

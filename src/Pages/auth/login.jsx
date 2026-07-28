@@ -12,14 +12,8 @@ import { loginAnimStyles } from "../../components/login_UI/login_styles";
 import LoginVisualPanel from "../../components/login_UI/login_visual_panel";
 import { useTheme } from "../../context/ThemeContext";
 import { captureAuditContext } from "../../utils/audit";
+import { createCaptcha } from "../../utils/captcha";
 import { showInfoToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
-
-function createCaptcha() {
-  return {
-    a: Math.floor(Math.random() * 90) + 10,
-    b: Math.floor(Math.random() * 9) + 1,
-  };
-}
 
 function isExpiredPasswordResponse(responseData) {
   if (responseData?.password_expired) {
@@ -292,9 +286,7 @@ export default function LoginPage() {
       />
       <div
         className={`absolute inset-0 ${
-          isDarkMode
-            ? "bg-[linear-gradient(90deg,_rgba(2,6,23,0.86)_0%,_rgba(2,6,23,0.52)_48%,_rgba(2,6,23,0.74)_100%)]"
-            : "bg-[linear-gradient(90deg,_rgba(15,23,42,0.62)_0%,_rgba(15,23,42,0.18)_48%,_rgba(248,250,252,0.72)_100%)]"
+          isDarkMode ? "bg-slate-950/80" : "bg-slate-900/45"
         }`}
       />
     </>
@@ -378,12 +370,14 @@ export default function LoginPage() {
             />
             <SignUpModal open={signupOpen} onClose={() => setSignupOpen(false)} />
 
-            <p className="mt-4 text-center text-[11px] text-white">
-              By continuing, you agree to our <span className="text-white">Terms</span> and{" "}
-              <span className="text-white">Privacy Policy</span>.
+            {/* Slate rather than white: this panel is a light translucent surface,
+                so white body text here renders at near-zero contrast. */}
+            <p className="mt-4 text-center text-[11px] text-slate-600">
+              By continuing, you agree to our <span className="font-medium text-slate-700">Terms</span> and{" "}
+              <span className="font-medium text-slate-700">Privacy Policy</span>.
             </p>
 
-            <p className="mt-2 text-center text-[11px] text-white">
+            <p className="mt-2 text-center text-[11px] text-slate-600">
               Client accounts sign in using the email address submitted during registration.
             </p>
           </div>

@@ -18,6 +18,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 try {
     monitoring_require_auth();
+    // Read-only endpoint: drop the session lock so concurrent polls do not serialise.
+    monitoring_release_session_lock();
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
     $stmt = $conn->query('SELECT announcement_ID AS id, title, description, start_date, end_date, created_by, created_at FROM announcements ORDER BY created_at DESC, announcement_ID DESC');

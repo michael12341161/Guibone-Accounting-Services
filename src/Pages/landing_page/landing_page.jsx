@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
+  Clock3,
   FileText,
   LoaderCircle,
   LockKeyhole,
@@ -45,11 +46,15 @@ const sectionLinks = [
   { label: "Home", href: "#home" },
   { label: "Services", href: "#services" },
   { label: "About", href: "#about" },
+  { label: "Office", href: "#office-location" },
   { label: "Contact", href: "#contact" },
 ];
 
 const getSectionIdFromHref = (href) => href.replace("#", "");
 const sectionIds = sectionLinks.map((item) => getSectionIdFromHref(item.href));
+
+// Fixed header is 3.5rem tall; the scroll spy needs a little slack below it.
+const SCROLL_SPY_OFFSET = 96;
 
 const OFFICE_NAME = "Guibone Accounting Services";
 const OFFICE_ADDRESS = "Tiano Brothers Street, Barangay 8, Poblacion, Cagayan de Oro, Northern Mindanao, 9000, Philippines";
@@ -71,6 +76,374 @@ const LANDING_MARKER_ICON = L.icon({
   popupAnchor: [1, -34],
   shadowSize: [41, 41],
 });
+
+const serviceItems = [
+  {
+    title: "DTI / SEC Registration",
+    description: "Guide new businesses through complete registration steps, submissions, and approval tracking.",
+    icon: Building2,
+  },
+  {
+    title: "BIR Registration",
+    description: "Monitor BIR compliance requirements, deadlines, and filing milestones with clear status updates.",
+    icon: FileText,
+  },
+  {
+    title: "SSS, PhilHealth & Pag-IBIG",
+    description: "Track agency registrations, supporting requirements, and filing progress for employer compliance.",
+    icon: Users,
+  },
+  {
+    title: "Tax Consultation",
+    description: "Track consultations, notes, and next actions for smarter tax planning and compliance.",
+    icon: ClipboardList,
+  },
+  {
+    title: "Audit Services",
+    description: "Organize audit requests, working papers, and progress monitoring across stakeholders.",
+    icon: CheckCircle2,
+  },
+  {
+    title: "Client Record Management",
+    description: "Keep client profiles, business data, documents, and requests secured and easy to retrieve.",
+    icon: LockKeyhole,
+  },
+];
+
+const heroHighlights = [
+  { title: "Client records", description: "Profiles, requirements, and business details in one place.", icon: Users },
+  { title: "Task monitoring", description: "Processing stages with owners and status per request.", icon: ClipboardList },
+  { title: "Document tracking", description: "Submitted files and follow-ups kept together.", icon: FileText },
+  { title: "Scheduling", description: "Appointments and reminders before filing deadlines.", icon: CalendarCheck },
+];
+
+const heroFacts = [
+  { label: "Workflow", value: "Role-based" },
+  { label: "Tracking", value: "Real-time" },
+  { label: "Access", value: "Secure" },
+];
+
+const aboutHighlights = [
+  {
+    title: "Role-based workflows",
+    description: "Admins, accountants, secretaries, and clients see only what they need.",
+    icon: ShieldCheck,
+  },
+  {
+    title: "Clear progress monitoring",
+    description: "Track tasks, requirements, and service steps from intake to completion in one timeline.",
+    icon: ClipboardList,
+  },
+  {
+    title: "Scheduling and follow-ups",
+    description: "Coordinate appointments and reminders so no filing deadline is missed.",
+    icon: CalendarCheck,
+  },
+];
+
+const aboutStats = [
+  { label: "Clients", value: "Organized" },
+  { label: "Tasks", value: "Trackable" },
+  { label: "Appointments", value: "Scheduled" },
+];
+
+const contactItems = [
+  {
+    label: "Email",
+    value: "nacaya.michael123@gmail.com",
+    href: "mailto:nacaya.michael123@gmail.com",
+    description: "For account access, onboarding support, and general client concerns.",
+    icon: Mail,
+  },
+  {
+    label: "Phone",
+    value: "+63 935 478 6152",
+    href: "tel:+639354786152",
+    description: "Reach the office for appointment coordination and follow-up questions.",
+    icon: Phone,
+  },
+  {
+    label: "Address",
+    value: OFFICE_ADDRESS,
+    description: "Visit for in-person consultations, document submission, and assistance.",
+    icon: MapPin,
+  },
+];
+
+const workflowSteps = [
+  { step: "01", title: "Submit", desc: "Upload requirements and provide client details." },
+  { step: "02", title: "Track", desc: "See real-time updates across tasks and appointments." },
+  { step: "03", title: "Complete", desc: "Get notified once the service is finished." },
+];
+
+const initialContactForm = {
+  name: "",
+  email: "",
+  message: "",
+};
+
+function cx(...classes) {
+  return classes.filter(Boolean).join(" ");
+}
+
+// Landing surface tokens.
+//
+// Dark values are literal hex instead of the slate-900/950 utilities on purpose:
+// the global `html.dark` rules in assets/styles/index.css collapse both of those
+// utilities onto the same colour, which flattens every card into the page
+// background. Solid colours only here - no gradients.
+function getTheme(isDarkMode) {
+  return {
+    isDarkMode,
+    page: isDarkMode ? "bg-[#020617]" : "bg-slate-50",
+    sectionBase: isDarkMode ? "bg-[#020617]" : "bg-slate-50",
+    sectionAlt: isDarkMode ? "bg-[#070d1a]" : "bg-white",
+    header: isDarkMode ? "bg-[#040a15]" : "bg-white",
+    surface: isDarkMode ? "bg-[#0e1626]" : "bg-white",
+    surfaceMuted: isDarkMode ? "bg-[#151f33]" : "bg-slate-50",
+    border: isDarkMode ? "border-[#1e2a3f]" : "border-slate-200",
+    borderStrong: isDarkMode ? "border-[#2c3c57]" : "border-slate-300",
+    borderHover: isDarkMode ? "hover:border-[#3f7d68]" : "hover:border-emerald-300",
+    divider: isDarkMode ? "bg-[#1e2a3f]" : "bg-slate-200",
+    heading: isDarkMode ? "text-slate-50" : "text-slate-900",
+    body: isDarkMode ? "text-slate-300" : "text-slate-600",
+    muted: isDarkMode ? "text-slate-400" : "text-slate-500",
+    accent: isDarkMode ? "text-emerald-300" : "text-emerald-700",
+    accentSoft: isDarkMode ? "bg-[#10251f] text-emerald-300" : "bg-emerald-50 text-emerald-700",
+    dot: isDarkMode ? "bg-emerald-400" : "bg-emerald-600",
+  };
+}
+
+const BUTTON_SIZES = {
+  sm: "h-8 rounded-md px-3 text-xs",
+  md: "h-9 rounded-md px-4 text-[13px]",
+  lg: "h-10 rounded-md px-5 text-[13px]",
+};
+
+// Every clickable action on the page routes through this so heights, radii and
+// colour pairs stay identical whether the element is a button, a Link or an <a>.
+function buttonClass({ variant = "primary", size = "md", isDarkMode, block = false, className }) {
+  const variants = {
+    primary: isDarkMode
+      ? "bg-emerald-500 text-[#04160e] shadow-sm hover:bg-emerald-400 active:bg-emerald-500"
+      : "bg-emerald-700 text-white shadow-sm hover:bg-emerald-800 active:bg-emerald-900",
+    secondary: isDarkMode
+      ? "border border-[#2c3c57] bg-[#111c2e] text-slate-100 hover:border-emerald-500 hover:bg-[#16233a] hover:text-emerald-300"
+      : "border border-slate-300 bg-white text-slate-700 shadow-sm hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-800",
+    ghost: isDarkMode
+      ? "text-slate-300 hover:bg-[#111c2e] hover:text-white"
+      : "text-slate-600 hover:bg-slate-200 hover:text-slate-900",
+  };
+
+  return cx(
+    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-semibold transition-colors duration-200",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+    "disabled:cursor-not-allowed disabled:opacity-60",
+    BUTTON_SIZES[size],
+    variants[variant],
+    block && "w-full",
+    className
+  );
+}
+
+function Button({ variant, size, isDarkMode, block, className, children, ...rest }) {
+  return (
+    <button className={buttonClass({ variant, size, isDarkMode, block, className })} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+function Container({ className, children }) {
+  return <div className={cx("mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8", className)}>{children}</div>;
+}
+
+function Section({ id, tone = "base", theme, divider = true, className, children }) {
+  return (
+    <section
+      id={id}
+      className={cx(
+        "scroll-mt-[4.5rem]",
+        divider && "border-b",
+        tone === "alt" ? theme.sectionAlt : theme.sectionBase,
+        theme.border,
+        className
+      )}
+    >
+      <Container className="py-10 sm:py-12 lg:py-14">{children}</Container>
+    </section>
+  );
+}
+
+function Eyebrow({ children, theme, className }) {
+  return (
+    <p className={cx("text-[11px] font-semibold uppercase tracking-[0.14em]", theme.accent, className)}>{children}</p>
+  );
+}
+
+function NavLink({ href, children, active, onClick, theme }) {
+  return (
+    <a
+      href={href}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={cx(
+        "inline-flex h-8 items-center justify-center rounded-md px-3 text-[13px] font-medium transition-colors duration-200",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+        active
+          ? theme.isDarkMode
+            ? "bg-[#16233a] text-emerald-300"
+            : "bg-white text-emerald-800 shadow-sm"
+          : theme.isDarkMode
+            ? "text-slate-400 hover:text-slate-100"
+            : "text-slate-600 hover:text-slate-900"
+      )}
+    >
+      {children}
+    </a>
+  );
+}
+
+function SectionHeading({ eyebrow, title, description, align = "left", theme }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.4 }}
+      className={cx("max-w-2xl", align === "center" && "mx-auto text-center")}
+    >
+      <Eyebrow theme={theme}>{eyebrow}</Eyebrow>
+      <h2 className={cx("mt-2 text-lg font-semibold tracking-tight sm:text-xl", theme.heading)}>{title}</h2>
+      {description ? (
+        <p className={cx("mt-2 text-[13px] leading-6", theme.body)}>{description}</p>
+      ) : null}
+    </motion.div>
+  );
+}
+
+function IconBadge({ icon: Icon, theme, className }) {
+  return (
+    <span
+      className={cx(
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md",
+        theme.accentSoft,
+        className
+      )}
+    >
+      <Icon className="h-4 w-4" strokeWidth={1.9} />
+    </span>
+  );
+}
+
+function StatCard({ label, value, theme }) {
+  return (
+    <div className={cx("rounded-lg border px-4 py-3", theme.surface, theme.border)}>
+      <p className={cx("text-[11px] font-medium uppercase tracking-wide", theme.muted)}>{label}</p>
+      <p className={cx("mt-1 text-sm font-semibold", theme.heading)}>{value}</p>
+    </div>
+  );
+}
+
+function ServiceCard({ title, description, icon, theme }) {
+  return (
+    <motion.article
+      initial={{ opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.35 }}
+      className={cx(
+        "flex h-full gap-3 rounded-lg border p-4 transition-colors duration-200",
+        theme.surface,
+        theme.border,
+        theme.borderHover
+      )}
+    >
+      <IconBadge icon={icon} theme={theme} />
+      <div className="min-w-0">
+        <h3 className={cx("text-sm font-semibold", theme.heading)}>{title}</h3>
+        <p className={cx("mt-1.5 text-[13px] leading-6", theme.body)}>{description}</p>
+      </div>
+    </motion.article>
+  );
+}
+
+function ContactInput({ label, name, value, onChange, type = "text", placeholder, multiline = false, theme }) {
+  // `!bg` / `!border` are required: index.css styles `html.dark input` at element
+  // specificity, which otherwise wins over these utilities.
+  const fieldClass = cx(
+    "w-full rounded-md border px-3 py-2.5 text-[13px] outline-none transition-colors duration-200",
+    "focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/40",
+    theme.isDarkMode
+      ? "!border-[#2c3c57] !bg-[#0a1120] !text-slate-100 placeholder:!text-slate-500"
+      : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400"
+  );
+
+  return (
+    <label className="block">
+      <span className={cx("mb-1.5 block text-xs font-semibold", theme.isDarkMode ? "text-slate-200" : "text-slate-700")}>
+        {label}
+      </span>
+      {multiline ? (
+        <textarea
+          name={name}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          rows={4}
+          className={cx(fieldClass, "min-h-[112px] resize-y")}
+          required
+        />
+      ) : (
+        <input
+          type={type}
+          name={name}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          className={fieldClass}
+          required
+        />
+      )}
+    </label>
+  );
+}
+
+function ContactInfoItem({ label, value, description, href, icon, theme }) {
+  return (
+    <motion.article
+      initial={{ opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.35 }}
+      className={cx(
+        "flex h-full gap-3 rounded-lg border p-4 transition-colors duration-200",
+        theme.surface,
+        theme.border,
+        theme.borderHover
+      )}
+    >
+      <IconBadge icon={icon} theme={theme} />
+      <div className="min-w-0">
+        <p className={cx("text-[11px] font-semibold uppercase tracking-wide", theme.muted)}>{label}</p>
+        {href ? (
+          <a
+            href={href}
+            className={cx(
+              "mt-1 block break-words text-[13px] font-semibold transition-colors duration-200",
+              theme.isDarkMode ? "text-slate-50 hover:text-emerald-300" : "text-slate-900 hover:text-emerald-700"
+            )}
+          >
+            {value}
+          </a>
+        ) : (
+          <p className={cx("mt-1 break-words text-[13px] font-semibold", theme.heading)}>{value}</p>
+        )}
+        <p className={cx("mt-1.5 text-[13px] leading-6", theme.body)}>{description}</p>
+      </div>
+    </motion.article>
+  );
+}
 
 function LandingMapSizeController({ watchKey }) {
   const map = useMap();
@@ -103,327 +476,7 @@ function LandingMapSizeController({ watchKey }) {
   return null;
 }
 
-const serviceItems = [
-  {
-    title: "DTI / SEC Registration",
-    description: "Guide new businesses through complete registration steps, submissions, and approval tracking.",
-    icon: Building2,
-  },
-  {
-    title: "BIR Registration",
-    description: "Monitor BIR compliance requirements, deadlines, and filing milestones with clear status updates.",
-    icon: FileText,
-  },
-  {
-    title: "SSS, PhilHealth & Pag-IBIG Registration",
-    description: "Track agency registrations, supporting requirements, and filing progress for employer compliance.",
-    icon: Users,
-  },
-  {
-    title: "Tax Consultation",
-    description: "Track consultations, notes, and next actions for smarter tax planning and compliance.",
-    icon: ClipboardList,
-  },
-  {
-    title: "Audit Services",
-    description: "Organize audit requests, working papers, and progress monitoring across stakeholders.",
-    icon: CheckCircle2,
-  },
-  {
-    title: "Client Record Management",
-    description: "Keep client profiles, business data, documents, and requests secured and easy to retrieve.",
-    icon: LockKeyhole,
-  },
-];
-
-const aboutHighlights = [
-  {
-    title: "Role-based workflows",
-    description: "Admins, accountants, secretaries, and clients see only what they need.",
-    icon: ShieldCheck,
-  },
-  {
-    title: "Clear progress monitoring",
-    description: "Track tasks, requirements, and service steps from intake to completion in one timeline.",
-    icon: ClipboardList,
-  },
-  {
-    title: "Scheduling and follow-ups",
-    description: "Coordinate appointments and reminders so no filing deadline is missed.",
-    icon: CalendarCheck,
-  },
-];
-
-const contactItems = [
-  {
-    label: "Email",
-    value: "nacaya.michael123@gmail.com",
-    href: "mailto:nacaya.michael123@gmail.com",
-    description: "For account access, onboarding support, and general client concerns.",
-    icon: Mail,
-  },
-  {
-    label: "Phone",
-    value: "+63 935 478 6152",
-    href: "tel:+639354786152",
-    description: "Reach the office for appointment coordination and follow-up questions.",
-    icon: Phone,
-  },
-  {
-    label: "Address",
-    value: OFFICE_ADDRESS,
-    description: "Visit for in-person consultations, document submission, and assistance.",
-    icon: MapPin,
-  },
-];
-
-const workflowSteps = [
-  { step: "1", title: "Submit", desc: "Upload requirements and provide client details." },
-  { step: "2", title: "Track", desc: "See real-time updates across tasks and appointments." },
-  { step: "3", title: "Complete", desc: "Get notified when the service is finished." },
-];
-
-const initialContactForm = {
-  name: "",
-  email: "",
-  message: "",
-};
-
-function cx(...classes) {
-  return classes.filter(Boolean).join(" ");
-}
-
-function Container({ className, children }) {
-  return <div className={cx("mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", className)}>{children}</div>;
-}
-
-function NavLink({ href, children, active, onClick, isDarkMode }) {
-  return (
-    <a
-      href={href}
-      onClick={onClick}
-      aria-current={active ? "page" : undefined}
-      className={cx(
-        "inline-flex h-10 items-center justify-center rounded-lg px-3 text-xs font-medium transition-colors duration-200",
-        active
-          ? isDarkMode
-            ? "bg-emerald-900 text-emerald-100"
-            : "bg-emerald-50 text-emerald-800"
-          : isDarkMode
-            ? "text-slate-300 hover:bg-slate-900 hover:text-white"
-            : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
-      )}
-    >
-      {children}
-    </a>
-  );
-}
-
-function MobileMenuButton({ open, onClick, isDarkMode }) {
-  const Icon = open ? X : Menu;
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cx(
-        "inline-flex h-10 w-10 items-center justify-center rounded-lg border shadow-sm transition-colors duration-200 lg:hidden",
-        isDarkMode
-          ? "border-slate-800 bg-slate-950 text-slate-100 hover:bg-slate-900"
-          : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
-      )}
-      aria-expanded={open}
-      aria-label="Toggle navigation"
-    >
-      <Icon className="h-5 w-5" strokeWidth={1.8} />
-    </button>
-  );
-}
-
-function SectionHeader({ eyebrow, title, description, align = "left", isDarkMode }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.45 }}
-      className={cx("max-w-3xl", align === "center" && "mx-auto text-center")}
-    >
-      <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-        {eyebrow}
-      </p>
-      <h2 className={cx("mt-3 text-xs font-semibold sm:text-sm", isDarkMode ? "text-white" : "text-slate-950")}>
-        {title}
-      </h2>
-      {description ? (
-        <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-          {description}
-        </p>
-      ) : null}
-    </motion.div>
-  );
-}
-
-function StatPill({ label, value, isDarkMode }) {
-  return (
-    <div
-      className={cx(
-        "h-full rounded-lg border p-4 shadow-sm",
-        isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-      )}
-    >
-      <p className={cx("text-[0.68rem] font-medium", isDarkMode ? "text-slate-400" : "text-slate-500")}>{label}</p>
-      <p className={cx("mt-2 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{value}</p>
-    </div>
-  );
-}
-
-function FeatureCard({ title, description, icon: Icon, isDarkMode }) {
-  return (
-    <motion.article
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.4 }}
-      whileHover={{ y: -4 }}
-      className={cx(
-        "group h-full rounded-lg border p-5 shadow-sm transition-all duration-200 hover:shadow-md",
-        isDarkMode
-          ? "border-slate-800 bg-slate-900 hover:border-emerald-700"
-          : "border-slate-200 bg-white hover:border-emerald-200"
-      )}
-    >
-      <div
-        className={cx(
-          "flex h-10 w-10 items-center justify-center rounded-lg transition-transform duration-200 group-hover:-translate-y-0.5",
-          isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700"
-        )}
-      >
-        <Icon className="h-5 w-5" strokeWidth={1.8} />
-      </div>
-      <h3 className={cx("mt-4 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{title}</h3>
-      <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
-    </motion.article>
-  );
-}
-
-function ServiceCard({ title, description, icon: Icon, isDarkMode }) {
-  return (
-    <motion.article
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.4 }}
-      whileHover={{ y: -4 }}
-      className={cx(
-        "group flex h-full flex-col rounded-lg border p-5 shadow-sm transition-all duration-200 hover:shadow-md",
-        isDarkMode
-          ? "border-slate-800 bg-slate-900 hover:border-emerald-700"
-          : "border-slate-200 bg-white hover:border-emerald-200"
-      )}
-    >
-      <div className="flex items-start gap-4">
-        <div
-          className={cx(
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:-translate-y-0.5",
-            isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700"
-          )}
-        >
-          <Icon className="h-5 w-5" strokeWidth={1.8} />
-        </div>
-        <div className="min-w-0">
-          <h3 className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{title}</h3>
-          <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
-        </div>
-      </div>
-    </motion.article>
-  );
-}
-
-function ContactInput({ label, name, value, onChange, type = "text", placeholder, multiline = false, isDarkMode }) {
-  const sharedClassName = cx(
-    "w-full rounded-lg border px-4 py-3 text-xs shadow-sm outline-none transition-colors duration-200 focus:ring-2 focus:ring-emerald-500",
-    isDarkMode
-      ? "border-slate-800 bg-slate-950 text-white placeholder:text-slate-500 focus:border-emerald-500"
-      : "border-slate-300 bg-white text-slate-950 placeholder:text-slate-400 focus:border-emerald-500"
-  );
-
-  return (
-    <label className="block">
-      <span className={cx("mb-2 block text-xs font-semibold", isDarkMode ? "text-slate-200" : "text-slate-700")}>
-        {label}
-      </span>
-      {multiline ? (
-        <textarea
-          name={name}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          rows={5}
-          className={cx(sharedClassName, "min-h-[140px] resize-y")}
-          required
-        />
-      ) : (
-        <input
-          type={type}
-          name={name}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          className={sharedClassName}
-          required
-        />
-      )}
-    </label>
-  );
-}
-
-function ContactInfoItem({ label, value, description, href, icon: Icon, isDarkMode }) {
-  const valueContent = href ? (
-    <a
-      href={href}
-      className={cx(
-        "text-xs font-semibold transition-colors duration-200 break-words",
-        isDarkMode ? "text-white hover:text-emerald-200" : "text-slate-950 hover:text-emerald-700"
-      )}
-    >
-      {value}
-    </a>
-  ) : (
-    <p className={cx("text-xs font-semibold break-words", isDarkMode ? "text-white" : "text-slate-950")}>{value}</p>
-  );
-
-  return (
-    <motion.article
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.4 }}
-      className={cx(
-        "flex h-full items-start gap-4 rounded-lg border p-5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md",
-        isDarkMode
-          ? "border-slate-800 bg-slate-900 hover:border-emerald-700"
-          : "border-slate-200 bg-white hover:border-emerald-200"
-      )}
-    >
-      <div
-        className={cx(
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
-          isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700"
-        )}
-      >
-        <Icon className="h-5 w-5" strokeWidth={1.8} />
-      </div>
-      <div className="min-w-0">
-        <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-slate-400" : "text-slate-500")}>{label}</p>
-        <div className="mt-2">{valueContent}</div>
-        <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{description}</p>
-      </div>
-    </motion.article>
-  );
-}
-
-function OfficeMapCard({ isDarkMode }) {
+function OfficeMapCard({ theme }) {
   const [mapLocation, setMapLocation] = useState(null);
   const [mapLoading, setMapLoading] = useState(true);
   const [mapError, setMapError] = useState("");
@@ -471,97 +524,90 @@ function OfficeMapCard({ isDarkMode }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
+      initial={{ opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.45 }}
-      className={cx(
-        "rounded-lg border p-4 shadow-sm sm:p-5 lg:p-6",
-        isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-      )}
+      transition={{ duration: 0.4 }}
+      className={cx("rounded-xl border p-4 sm:p-5", theme.surface, theme.border)}
     >
-      <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
-        <div className="overflow-hidden rounded-lg">
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-4">
           <img
             src={loginBackgroundImage}
             alt="Guibone Accounting Services office"
-            className="h-auto w-full rounded-lg object-contain shadow-sm"
+            className={cx("w-full rounded-lg border object-cover", theme.border)}
           />
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className={cx("rounded-lg border p-3", theme.surfaceMuted, theme.border)}>
+              <div className="flex items-center gap-2">
+                <Clock3 className={cx("h-3.5 w-3.5", theme.accent)} strokeWidth={2} />
+                <p className={cx("text-[11px] font-semibold uppercase tracking-wide", theme.muted)}>Office hours</p>
+              </div>
+              <p className={cx("mt-1.5 text-[13px] font-semibold", theme.heading)}>{OFFICE_HOURS}</p>
+            </div>
+            <div className={cx("rounded-lg border p-3", theme.surfaceMuted, theme.border)}>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className={cx("h-3.5 w-3.5", theme.accent)} strokeWidth={2} />
+                <p className={cx("text-[11px] font-semibold uppercase tracking-wide", theme.muted)}>On-site support</p>
+              </div>
+              <p className={cx("mt-1.5 text-[13px] font-semibold", theme.heading)}>Consultations and submissions</p>
+            </div>
+          </div>
         </div>
 
         <div className="min-w-0">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-                Office location
-              </p>
-              <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                {OFFICE_NAME}
-              </h3>
-              <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                {OFFICE_ADDRESS}
-              </p>
-              <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                {OFFICE_ADDRESS_DESCRIPTION}
-              </p>
+              <Eyebrow theme={theme}>Office location</Eyebrow>
+              <h3 className={cx("mt-2 text-sm font-semibold", theme.heading)}>{OFFICE_NAME}</h3>
             </div>
 
             <a
               href={openStreetMapHref}
               target="_blank"
               rel="noreferrer"
-              className={cx(
-                "inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border px-4 text-xs font-semibold shadow-sm transition-colors duration-200",
-                isDarkMode
-                  ? "border-slate-700 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
-                  : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
-              )}
+              className={buttonClass({ variant: "secondary", size: "sm", isDarkMode: theme.isDarkMode })}
             >
-              <MapPin className="h-4 w-4" strokeWidth={1.8} />
+              <MapPin className="h-3.5 w-3.5" strokeWidth={2} />
               Open map
             </a>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <div className={cx("rounded-lg border p-4", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
-              <p className={cx("text-[0.68rem] font-medium", isDarkMode ? "text-slate-400" : "text-slate-500")}>Office hours</p>
-              <p className={cx("mt-2 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{OFFICE_HOURS}</p>
-            </div>
-            <div className={cx("rounded-lg border p-4", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
-              <p className={cx("text-[0.68rem] font-medium", isDarkMode ? "text-slate-400" : "text-slate-500")}>On-site support</p>
-              <p className={cx("mt-2 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                Consultations and document submissions
-              </p>
-            </div>
-          </div>
+          <p className={cx("mt-3 text-[13px] leading-6", theme.body)}>{OFFICE_ADDRESS}</p>
+          <p className={cx("mt-2 text-[13px] leading-6", theme.body)}>{OFFICE_ADDRESS_DESCRIPTION}</p>
 
           {mapLoading ? (
             <div
               className={cx(
-                "mt-5 flex items-center gap-3 rounded-lg border px-4 py-4 text-xs",
-                isDarkMode ? "border-slate-800 bg-slate-950 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600"
+                "mt-4 flex items-center gap-2.5 rounded-lg border px-3.5 py-3 text-[13px]",
+                theme.surfaceMuted,
+                theme.border,
+                theme.body
               )}
             >
-              <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
               <span>Loading the office map...</span>
             </div>
           ) : mapError ? (
             <div
               className={cx(
-                "mt-5 rounded-lg border px-4 py-4 text-xs",
-                isDarkMode ? "border-rose-800 bg-rose-950 text-rose-100" : "border-rose-200 bg-rose-50 text-rose-700"
+                "mt-4 rounded-lg border px-3.5 py-3 text-[13px]",
+                theme.isDarkMode
+                  ? "border-[#5a2434] bg-[#24101a] text-rose-200"
+                  : "border-rose-200 bg-rose-50 text-rose-700"
               )}
             >
               {mapError}
             </div>
           ) : mapLocation ? (
-            <div className="mt-5 space-y-3">
-              <div className={cx("leaflet-map-surface overflow-hidden rounded-lg border", isDarkMode ? "border-slate-800" : "border-slate-200")}>
+            <div className="mt-4 space-y-2">
+              <div className={cx("leaflet-map-surface overflow-hidden rounded-lg border", theme.border)}>
                 <MapContainer
                   center={[mapLocation.lat, mapLocation.lng]}
                   zoom={DEFAULT_MAP_ZOOM}
                   scrollWheelZoom={false}
-                  className="h-[18rem] w-full"
+                  className="h-[17rem] w-full"
                 >
                   <LandingMapSizeController watchKey={mapLocation?.label || `${mapLocation.lat}:${mapLocation.lng}`} />
                   <TileLayer
@@ -570,17 +616,17 @@ function OfficeMapCard({ isDarkMode }) {
                   />
                   <Marker position={[mapLocation.lat, mapLocation.lng]} icon={LANDING_MARKER_ICON}>
                     <Popup>
+                      {/* Leaflet popups keep a white background in both themes, so
+                          these colours are pinned rather than theme-driven. */}
                       <div className="max-w-[14rem] text-xs">
-                        <div className="font-semibold text-slate-900">{OFFICE_NAME}</div>
-                        <div className="mt-1 text-[0.7rem] text-slate-600">{mapLocation.label}</div>
+                        <div className="font-semibold text-[#0f172a]">{OFFICE_NAME}</div>
+                        <div className="mt-1 text-[11px] text-[#475569]">{mapLocation.label}</div>
                       </div>
                     </Popup>
                   </Marker>
                 </MapContainer>
               </div>
-              <p className={cx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-                Map preview based on the office address above.
-              </p>
+              <p className={cx("text-xs", theme.muted)}>Map preview based on the office address above.</p>
             </div>
           ) : null}
         </div>
@@ -597,6 +643,7 @@ export default function LandingPage() {
   const [submitting, setSubmitting] = useState(false);
   const { user, isAuthReady } = useAuth();
   const { isDarkMode } = useTheme();
+  const theme = getTheme(isDarkMode);
   const redirectRoleId = getUserRole(user);
 
   const closeMenu = () => {
@@ -624,7 +671,7 @@ export default function LandingPage() {
 
   useEffect(() => {
     const updateActiveSection = () => {
-      const marker = window.scrollY + 180;
+      const marker = window.scrollY + SCROLL_SPY_OFFSET;
       const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
 
       let nextActiveSection = sectionIds[0];
@@ -724,527 +771,447 @@ export default function LandingPage() {
   }
 
   return (
-    <div className={cx("min-h-screen transition-colors duration-300", isDarkMode ? "bg-slate-950" : "bg-slate-50")}>
-      <header
-        className={cx(
-          "fixed inset-x-0 top-0 z-50 border-b shadow-sm transition-colors duration-300",
-          isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-white"
-        )}
-      >
-        <Container className="py-3">
-          <div className="flex items-center justify-between gap-3">
-            <a href="#home" onClick={() => handleNavClick("#home")} className="flex min-w-0 items-center gap-3">
+    <div className={cx("min-h-screen transition-colors duration-300", theme.page)}>
+      <header className={cx("fixed inset-x-0 top-0 z-50 border-b transition-colors duration-300", theme.header, theme.border)}>
+        <Container>
+          <div className="flex h-14 items-center justify-between gap-4">
+            <a
+              href="#home"
+              onClick={() => handleNavClick("#home")}
+              className="flex min-w-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
               <img
                 src={appLogo}
-                alt="Monitoring System"
-                className={cx(
-                  "h-10 w-10 rounded-lg border object-contain p-1 shadow-sm",
-                  isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-                )}
+                alt="Guibone Accounting Services"
+                className={cx("h-8 w-8 shrink-0 rounded-md border object-contain p-0.5", theme.surface, theme.border)}
               />
-              <div className="min-w-0">
-                <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>Guibone</p>
-                <p className={cx("truncate text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                  Guibone Accounting Services
-                </p>
-              </div>
+              <span className={cx("min-w-0 truncate text-[13px] font-semibold leading-tight", theme.heading)}>
+                Guibone Accounting Services
+              </span>
             </a>
 
-            <div className="hidden items-center gap-4 lg:flex">
-              <nav className="flex items-center gap-1" aria-label="Primary navigation">
-                {sectionLinks.map((item) => (
-                  <NavLink
-                    key={item.href}
-                    href={item.href}
-                    isDarkMode={isDarkMode}
-                    active={activeSection === getSectionIdFromHref(item.href)}
-                    onClick={() => handleNavClick(item.href)}
-                  >
-                    {item.label}
-                  </NavLink>
-                ))}
-              </nav>
-
-              <div className={cx("h-7 w-px", isDarkMode ? "bg-slate-800" : "bg-slate-200")} />
-
-              <div className="flex items-center gap-2">
-                <DarkModeToggle />
-                <Link
-                  to="/login"
-                  onClick={handleAuthLinkClick}
-                  className={cx(
-                    "inline-flex h-10 items-center justify-center rounded-lg border px-4 text-xs font-semibold shadow-sm transition-colors duration-200",
-                    isDarkMode
-                      ? "border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
-                      : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
-                  )}
+            <nav
+              className={cx("hidden items-center gap-0.5 rounded-lg border p-1 lg:flex", theme.surfaceMuted, theme.border)}
+              aria-label="Primary navigation"
+            >
+              {sectionLinks.map((item) => (
+                <NavLink
+                  key={item.href}
+                  href={item.href}
+                  theme={theme}
+                  active={activeSection === getSectionIdFromHref(item.href)}
+                  onClick={() => handleNavClick(item.href)}
                 >
-                  Sign in
-                </Link>
-                <button
-                  type="button"
-                  onClick={openSignupModal}
-                  className="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-emerald-800"
-                >
-                  Sign up
-                </button>
-              </div>
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+
+            <div className="hidden items-center gap-2 lg:flex">
+              <DarkModeToggle />
+              <span className={cx("mx-1 h-6 w-px", theme.divider)} aria-hidden="true" />
+              <Link
+                to="/login"
+                onClick={handleAuthLinkClick}
+                className={buttonClass({ variant: "secondary", size: "md", isDarkMode })}
+              >
+                Sign in
+              </Link>
+              <Button variant="primary" size="md" isDarkMode={isDarkMode} type="button" onClick={openSignupModal}>
+                Sign up
+              </Button>
             </div>
 
             <div className="flex items-center gap-2 lg:hidden">
               <DarkModeToggle showLabel={false} />
-              <MobileMenuButton open={menuOpen} onClick={() => setMenuOpen((v) => !v)} isDarkMode={isDarkMode} />
-            </div>
-          </div>
-
-          {menuOpen ? (
-            <div
-              className={cx(
-                "mt-3 rounded-lg border p-3 shadow-lg lg:hidden",
-                isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-              )}
-            >
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className={cx("text-xs font-semibold", isDarkMode ? "text-slate-100" : "text-slate-950")}>Menu</p>
-                  <button
-                    type="button"
-                    onClick={closeMenu}
-                    className={cx(
-                      "rounded-lg px-3 py-2 text-xs font-semibold transition-colors duration-200",
-                      isDarkMode ? "text-slate-200 hover:bg-slate-800" : "text-slate-700 hover:bg-slate-100"
-                    )}
-                  >
-                    Close
-                  </button>
-                </div>
-
-                <nav className="grid gap-1" aria-label="Mobile navigation">
-                  {sectionLinks.map((item) => (
-                    <NavLink
-                      key={item.href}
-                      href={item.href}
-                      isDarkMode={isDarkMode}
-                      active={activeSection === getSectionIdFromHref(item.href)}
-                      onClick={() => handleNavClick(item.href)}
-                    >
-                      {item.label}
-                    </NavLink>
-                  ))}
-                </nav>
-
-                <div className={cx("h-px", isDarkMode ? "bg-slate-800" : "bg-slate-200")} />
-
-                <div className="grid gap-2">
-                  <Link
-                    to="/login"
-                    onClick={handleAuthLinkClick}
-                    className={cx(
-                      "rounded-lg border px-4 py-3 text-center text-xs font-semibold transition-colors duration-200",
-                      isDarkMode
-                        ? "border-slate-800 text-slate-100 hover:bg-slate-950"
-                        : "border-slate-300 text-slate-700 hover:bg-slate-50"
-                    )}
-                  >
-                    Sign in
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={openSignupModal}
-                    className="rounded-lg bg-emerald-700 px-4 py-3 text-center text-xs font-semibold text-white transition-colors duration-200 hover:bg-emerald-800"
-                  >
-                    Sign up
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </Container>
-      </header>
-
-      <main className="pt-16">
-        <section id="home" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
-          <Container className="py-12 sm:py-16 lg:py-20">
-            <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
-              <div>
-                <div
-                  className={cx(
-                    "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm",
-                    isDarkMode ? "border-emerald-800 bg-slate-900 text-emerald-200" : "border-emerald-200 bg-white text-emerald-800"
-                  )}
-                >
-                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                  Professional accounting workflow support
-                </div>
-
-                <motion.h1
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45 }}
-                  className={cx("mt-5 max-w-3xl text-lg font-bold sm:text-xl lg:text-2xl", isDarkMode ? "text-white" : "text-slate-950")}
-                >
-                  Guibone Accounting Services
-                  <span className={cx("block", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-                    Monitoring System
-                  </span>
-                </motion.h1>
-
-                <motion.p
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, delay: 0.08 }}
-                  className={cx("mt-5 max-w-2xl text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}
-                >
-                  A centralized platform to manage client records, tasks, documents, and appointments for business registration and accounting services.
-                </motion.p>
-
-                <motion.div
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, delay: 0.16 }}
-                  className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center"
-                >
-                  <Link
-                    to="/login"
-                    onClick={handleAuthLinkClick}
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 text-xs font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-emerald-800"
-                  >
-                    Go to Sign in
-                    <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={openSignupModal}
-                    className={cx(
-                      "inline-flex h-11 items-center justify-center rounded-lg border px-5 text-xs font-semibold shadow-sm transition-colors duration-200",
-                      isDarkMode
-                        ? "border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
-                    )}
-                  >
-                    Create Client Account
-                  </button>
-                  <a
-                    href="#services"
-                    onClick={() => handleNavClick("#services")}
-                    className={cx(
-                      "inline-flex h-11 items-center justify-center rounded-lg px-4 text-xs font-semibold transition-colors duration-200",
-                      isDarkMode ? "text-slate-200 hover:bg-slate-900" : "text-slate-700 hover:bg-slate-100"
-                    )}
-                  >
-                    Explore services
-                  </a>
-                </motion.div>
-
-                <div className="mt-8 grid auto-rows-fr gap-3 sm:grid-cols-3">
-                  <StatPill label="Workflow" value="Role-based" isDarkMode={isDarkMode} />
-                  <StatPill label="Tracking" value="Real-time" isDarkMode={isDarkMode} />
-                  <StatPill label="Access" value="Secure" isDarkMode={isDarkMode} />
-                </div>
-              </div>
-
-              <div className="grid gap-4">
-                <motion.article
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, delay: 0.12 }}
-                  className={cx(
-                    "rounded-lg border p-5 shadow-md sm:p-6",
-                    isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-                  )}
-                >
-                  <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-                    What you can do
-                  </p>
-                  <h2 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                    Track clients, tasks, and appointments from one dashboard.
-                  </h2>
-                  <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                    Keep work organized with clear ownership, status visibility, and document follow-ups.
-                  </p>
-                </motion.article>
-
-                <div className="grid auto-rows-fr gap-4 sm:grid-cols-2">
-                  <FeatureCard
-                    isDarkMode={isDarkMode}
-                    title="Client records"
-                    description="Store profiles, requirements, and business details in a secure workspace."
-                    icon={Users}
-                  />
-                  <FeatureCard
-                    isDarkMode={isDarkMode}
-                    title="Task monitoring"
-                    description="Follow processing stages with updates and accountability across roles."
-                    icon={ClipboardList}
-                  />
-                </div>
-
-                <motion.article
-                  initial={{ opacity: 0, y: 16 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.4 }}
-                  className={cx(
-                    "rounded-lg border p-5 shadow-sm",
-                    isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-                  )}
-                >
-                  <p className={cx("text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>Included workflows</p>
-                  <ul className={cx("mt-4 grid gap-3 text-xs sm:grid-cols-2", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                    {["Document tracking", "Appointment scheduling", "Status updates", "Role-based access"].map((item) => (
-                      <li key={item} className="flex items-center gap-2">
-                        <CheckCircle2 className={cx("h-4 w-4 shrink-0", isDarkMode ? "text-emerald-300" : "text-emerald-700")} strokeWidth={1.8} />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </motion.article>
-              </div>
-            </div>
-          </Container>
-        </section>
-
-        <section id="services" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white")}>
-          <Container className="py-14 sm:py-16 lg:py-20">
-            <SectionHeader
-              eyebrow="Services"
-              title="Everything you need to track registration and accounting work"
-              description="Modernize your workflow with structured steps, clear progress visibility, and centralized documents for each service request."
-              isDarkMode={isDarkMode}
-            />
-
-            <div className="mt-8 grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {serviceItems.map((item) => (
-                <ServiceCard key={item.title} title={item.title} description={item.description} icon={item.icon} isDarkMode={isDarkMode} />
-              ))}
-            </div>
-
-            <div className="mt-10 grid gap-5 lg:grid-cols-[0.9fr_1.6fr] lg:items-stretch">
-              <div
+              <button
+                type="button"
+                onClick={() => setMenuOpen((open) => !open)}
+                aria-expanded={menuOpen}
+                aria-label="Toggle navigation"
                 className={cx(
-                  "rounded-lg border p-5 shadow-sm sm:p-6",
-                  isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50"
+                  "inline-flex h-9 w-9 items-center justify-center rounded-md border transition-colors duration-200",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                  isDarkMode
+                    ? "border-[#2c3c57] bg-[#111c2e] text-slate-100 hover:bg-[#16233a]"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                 )}
               >
-                <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>How it works</p>
-                <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                  Simple steps. Clear outcomes.
-                </h3>
-                <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                  Submit requirements, monitor progress, and receive confirmation once processing is complete.
+                {menuOpen ? <X className="h-4 w-4" strokeWidth={2} /> : <Menu className="h-4 w-4" strokeWidth={2} />}
+              </button>
+            </div>
+          </div>
+        </Container>
+
+        {menuOpen ? (
+          <div className={cx("border-t lg:hidden", theme.header, theme.border)}>
+            <Container className="py-3">
+              <nav className="grid gap-1" aria-label="Mobile navigation">
+                {sectionLinks.map((item) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => handleNavClick(item.href)}
+                    aria-current={activeSection === getSectionIdFromHref(item.href) ? "page" : undefined}
+                    className={cx(
+                      "rounded-md px-3 py-2.5 text-[13px] font-medium transition-colors duration-200",
+                      activeSection === getSectionIdFromHref(item.href)
+                        ? isDarkMode
+                          ? "bg-[#16233a] text-emerald-300"
+                          : "bg-emerald-50 text-emerald-800"
+                        : isDarkMode
+                          ? "text-slate-300 hover:bg-[#111c2e]"
+                          : "text-slate-600 hover:bg-slate-100"
+                    )}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+
+              <div className={cx("my-3 h-px", theme.divider)} />
+
+              <div className="grid gap-2">
+                <Link
+                  to="/login"
+                  onClick={handleAuthLinkClick}
+                  className={buttonClass({ variant: "secondary", size: "lg", isDarkMode, block: true })}
+                >
+                  Sign in
+                </Link>
+                <Button variant="primary" size="lg" isDarkMode={isDarkMode} block type="button" onClick={openSignupModal}>
+                  Sign up
+                </Button>
+              </div>
+            </Container>
+          </div>
+        ) : null}
+      </header>
+
+      <main className="pt-14">
+        <Section id="home" tone="base" theme={theme}>
+          <div className="grid gap-8 lg:grid-cols-[1fr_1fr] lg:items-center lg:gap-10">
+            <div>
+              <div
+                className={cx(
+                  "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold",
+                  theme.surface,
+                  theme.border,
+                  theme.accent
+                )}
+              >
+                <span className={cx("h-1.5 w-1.5 rounded-full", theme.dot)} />
+                Professional accounting workflow support
+              </div>
+
+              <motion.h1
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4 }}
+                className={cx("mt-4 text-2xl font-bold leading-tight tracking-tight sm:text-3xl", theme.heading)}
+              >
+                Guibone Accounting Services
+              </motion.h1>
+
+              <motion.p
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.08 }}
+                className={cx("mt-4 max-w-xl text-[13px] leading-6", theme.body)}
+              >
+                A centralized platform to manage client records, tasks, documents, and appointments for business
+                registration and accounting services.
+              </motion.p>
+
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.14 }}
+                className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+              >
+                <Link
+                  to="/login"
+                  onClick={handleAuthLinkClick}
+                  className={buttonClass({ variant: "primary", size: "lg", isDarkMode, className: "w-full sm:w-auto" })}
+                >
+                  Go to sign in
+                  <ArrowRight className="h-4 w-4" strokeWidth={2} />
+                </Link>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  isDarkMode={isDarkMode}
+                  type="button"
+                  onClick={openSignupModal}
+                  className="w-full sm:w-auto"
+                >
+                  Create client account
+                </Button>
+                <a
+                  href="#services"
+                  onClick={() => handleNavClick("#services")}
+                  className={buttonClass({ variant: "ghost", size: "lg", isDarkMode, className: "w-full sm:w-auto" })}
+                >
+                  Explore services
+                </a>
+              </motion.div>
+
+              <p className={cx("mt-5 text-xs", theme.muted)}>
+                Built for admins, accountants, secretaries, and clients in one shared workspace.
+              </p>
+            </div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.12 }}
+              className={cx("rounded-xl border p-4 shadow-sm sm:p-5", theme.surface, theme.border)}
+            >
+              <div className={cx("flex items-start justify-between gap-3 border-b pb-4", theme.border)}>
+                <div className="min-w-0">
+                  <Eyebrow theme={theme}>What you can do</Eyebrow>
+                  <h2 className={cx("mt-2 text-sm font-semibold", theme.heading)}>
+                    Track clients, tasks, and appointments from one dashboard.
+                  </h2>
+                </div>
+                <IconBadge icon={ShieldCheck} theme={theme} className="hidden sm:inline-flex" />
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {heroHighlights.map((item) => (
+                  <div
+                    key={item.title}
+                    className={cx("rounded-lg border p-3.5", theme.surfaceMuted, theme.border)}
+                  >
+                    <div className="flex items-center gap-2">
+                      <item.icon className={cx("h-4 w-4 shrink-0", theme.accent)} strokeWidth={1.9} />
+                      <h3 className={cx("text-[13px] font-semibold", theme.heading)}>{item.title}</h3>
+                    </div>
+                    <p className={cx("mt-1.5 text-xs leading-5", theme.body)}>{item.description}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className={cx("mt-4 grid grid-cols-3 gap-3 border-t pt-4", theme.border)}>
+                {heroFacts.map((fact) => (
+                  <div key={fact.label}>
+                    <p className={cx("text-[11px] font-medium uppercase tracking-wide", theme.muted)}>{fact.label}</p>
+                    <p className={cx("mt-1 text-[13px] font-semibold", theme.heading)}>{fact.value}</p>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </div>
+        </Section>
+
+        <Section id="services" tone="alt" theme={theme}>
+          <SectionHeading
+            theme={theme}
+            eyebrow="Services"
+            title="Everything you need to track registration and accounting work"
+            description="Structured steps, clear progress visibility, and centralized documents for each service request."
+          />
+
+          <div className="mt-6 grid auto-rows-fr gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {serviceItems.map((item) => (
+              <ServiceCard
+                key={item.title}
+                title={item.title}
+                description={item.description}
+                icon={item.icon}
+                theme={theme}
+              />
+            ))}
+          </div>
+
+          <div className={cx("mt-8 rounded-xl border p-4 sm:p-5", theme.surfaceMuted, theme.border)}>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <Eyebrow theme={theme}>How it works</Eyebrow>
+                <h3 className={cx("mt-2 text-sm font-semibold", theme.heading)}>Simple steps. Clear outcomes.</h3>
+              </div>
+              <p className={cx("max-w-md text-[13px] leading-6", theme.body)}>
+                Submit requirements, monitor progress, and receive confirmation once processing is complete.
+              </p>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {workflowSteps.map((item) => (
+                <motion.article
+                  key={item.step}
+                  initial={{ opacity: 0, y: 12 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.35 }}
+                  className={cx("rounded-lg border p-4", theme.surface, theme.border)}
+                >
+                  <span className={cx("text-[11px] font-bold tracking-[0.16em]", theme.accent)}>{item.step}</span>
+                  <h4 className={cx("mt-2 text-[13px] font-semibold", theme.heading)}>{item.title}</h4>
+                  <p className={cx("mt-1.5 text-xs leading-5", theme.body)}>{item.desc}</p>
+                </motion.article>
+              ))}
+            </div>
+          </div>
+        </Section>
+
+        <Section id="about" tone="base" theme={theme}>
+          <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
+            <div>
+              <SectionHeading
+                theme={theme}
+                eyebrow="About"
+                title="A professional monitoring workflow built for accounting teams"
+                description="Behind every successful business is an organized process. This platform helps teams manage tasks, clients, and schedules with clarity and accountability."
+              />
+
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Link
+                  to="/login"
+                  onClick={handleAuthLinkClick}
+                  className={buttonClass({ variant: "primary", size: "md", isDarkMode, className: "w-full sm:w-auto" })}
+                >
+                  Access your dashboard
+                  <ArrowRight className="h-4 w-4" strokeWidth={2} />
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="md"
+                  isDarkMode={isDarkMode}
+                  type="button"
+                  onClick={openSignupModal}
+                  className="w-full sm:w-auto"
+                >
+                  Create client account
+                </Button>
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {aboutStats.map((stat) => (
+                  <StatCard key={stat.label} label={stat.label} value={stat.value} theme={theme} />
+                ))}
+              </div>
+            </div>
+
+            <div className="grid auto-rows-fr gap-3 sm:grid-cols-2 lg:grid-cols-1">
+              {aboutHighlights.map((item) => (
+                <ServiceCard
+                  key={item.title}
+                  title={item.title}
+                  description={item.description}
+                  icon={item.icon}
+                  theme={theme}
+                />
+              ))}
+            </div>
+          </div>
+        </Section>
+
+        <Section id="office-location" tone="alt" theme={theme}>
+          <SectionHeading
+            theme={theme}
+            eyebrow="Office location"
+            title="Visit the accounting firm's office"
+            description="Office address, business hours, and map preview for in-person consultations and document submissions."
+          />
+
+          <div className="mt-6">
+            <OfficeMapCard theme={theme} />
+          </div>
+        </Section>
+
+        <Section id="contact" tone="base" theme={theme} divider={false}>
+          <SectionHeading
+            theme={theme}
+            align="center"
+            eyebrow="Contact"
+            title="Talk to the team"
+            description="Send a message for onboarding assistance, appointment coordination, account concerns, or status follow-ups."
+          />
+
+          <div className="mt-6 grid gap-5 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+            <div className={cx("rounded-xl border p-4 sm:p-5", theme.surface, theme.border)}>
+              <div className={cx("border-b pb-4", theme.border)}>
+                <Eyebrow theme={theme}>Send a message</Eyebrow>
+                <h3 className={cx("mt-2 text-sm font-semibold", theme.heading)}>We will direct your concern properly.</h3>
+                <p className={cx("mt-1.5 text-[13px] leading-6", theme.body)}>
+                  This form sends your message directly to our team for support, follow-up, and account assistance.
                 </p>
               </div>
 
-              <div className="grid auto-rows-fr gap-4 sm:grid-cols-3">
-                {workflowSteps.map((item) => (
-                  <motion.article
-                    key={item.step}
-                    initial={{ opacity: 0, y: 16 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.4 }}
-                    className={cx(
-                      "rounded-lg border p-5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md",
-                      isDarkMode
-                        ? "border-slate-800 bg-slate-950 hover:border-emerald-700"
-                        : "border-slate-200 bg-slate-50 hover:border-emerald-200"
-                    )}
-                  >
-                    <span className={cx("inline-flex h-9 w-9 items-center justify-center rounded-lg text-xs font-semibold", isDarkMode ? "bg-emerald-900 text-emerald-100" : "bg-emerald-50 text-emerald-700")}>
-                      {item.step}
-                    </span>
-                    <h4 className={cx("mt-4 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>{item.title}</h4>
-                    <p className={cx("mt-2 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>{item.desc}</p>
-                  </motion.article>
-                ))}
-              </div>
-            </div>
-          </Container>
-        </section>
-
-        <section id="about" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-950" : "border-slate-200 bg-slate-50")}>
-          <Container className="py-14 sm:py-16 lg:py-20">
-            <div className="grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
-              <div>
-                <SectionHeader
-                  eyebrow="About"
-                  title="A professional monitoring workflow built for accounting teams"
-                  description="Behind every successful business is an organized process. This platform helps teams manage tasks, clients, and schedules with clarity and accountability."
-                  isDarkMode={isDarkMode}
+              <form onSubmit={handleContactSubmit} className="mt-4 space-y-3.5">
+                <ContactInput
+                  label="Name"
+                  name="name"
+                  value={contactForm.name}
+                  onChange={handleContactChange}
+                  placeholder="Enter your full name"
+                  theme={theme}
+                />
+                <ContactInput
+                  label="Email"
+                  name="email"
+                  type="email"
+                  value={contactForm.email}
+                  onChange={handleContactChange}
+                  placeholder="Enter your email address"
+                  theme={theme}
+                />
+                <ContactInput
+                  label="Message"
+                  name="message"
+                  value={contactForm.message}
+                  onChange={handleContactChange}
+                  placeholder="Write your message here"
+                  multiline
+                  theme={theme}
                 />
 
-                <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <Link
-                    to="/login"
-                    onClick={handleAuthLinkClick}
-                    className={cx(
-                      "inline-flex h-11 items-center justify-center rounded-lg border px-5 text-xs font-semibold shadow-sm transition-colors duration-200",
-                      isDarkMode
-                        ? "border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-600 hover:text-emerald-200"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
-                    )}
-                  >
-                    Access your dashboard
-                  </Link>
-                  <p className={cx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-                    Already have an account? Sign in to continue.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid auto-rows-fr gap-4 sm:grid-cols-2">
-                {aboutHighlights.map((item) => (
-                  <FeatureCard
-                    key={item.title}
-                    title={item.title}
-                    description={item.description}
-                    icon={item.icon}
+                <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
                     isDarkMode={isDarkMode}
+                    disabled={submitting}
+                    className="w-full sm:w-auto"
+                  >
+                    {submitting ? (
+                      <>
+                        <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={2} />
+                        Sending...
+                      </>
+                    ) : (
+                      "Send message"
+                    )}
+                  </Button>
+                  <p className={cx("text-xs", theme.muted)}>Messages sent securely via our server.</p>
+                </div>
+              </form>
+            </div>
+
+            <div>
+              <Eyebrow theme={theme}>Contact information</Eyebrow>
+              <h3 className={cx("mt-2 text-sm font-semibold", theme.heading)}>Choose the best way to reach us.</h3>
+              <p className={cx("mt-1.5 text-[13px] leading-6", theme.body)}>
+                Use these direct details for account support, scheduling updates, and office visits.
+              </p>
+
+              <div className="mt-4 grid auto-rows-fr gap-3">
+                {contactItems.map((item) => (
+                  <ContactInfoItem
+                    key={item.label}
+                    label={item.label}
+                    value={item.value}
+                    description={item.description}
+                    href={item.href}
+                    icon={item.icon}
+                    theme={theme}
                   />
                 ))}
               </div>
             </div>
-
-            <div className="mt-10 grid auto-rows-fr gap-4 sm:grid-cols-3">
-              {[
-                { label: "Clients", value: "Organized" },
-                { label: "Tasks", value: "Trackable" },
-                { label: "Appointments", value: "Scheduled" },
-              ].map((stat) => (
-                <StatPill key={stat.label} label={stat.label} value={stat.value} isDarkMode={isDarkMode} />
-              ))}
-            </div>
-          </Container>
-        </section>
-
-        <section id="office-location" className={cx("scroll-mt-24 border-b", isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white")}>
-          <Container className="py-14 sm:py-16 lg:py-20">
-            <SectionHeader
-              eyebrow="Office location"
-              title="Visit the accounting firm's office"
-              description="Find the office location, business hours, and map preview for in-person consultations and document submissions."
-              isDarkMode={isDarkMode}
-            />
-
-            <div className="mt-8">
-              <OfficeMapCard isDarkMode={isDarkMode} />
-            </div>
-          </Container>
-        </section>
-
-        <section id="contact" className={cx("scroll-mt-24", isDarkMode ? "bg-slate-950" : "bg-slate-50")}>
-          <Container className="py-14 sm:py-16 lg:py-20">
-            <SectionHeader
-              eyebrow="Contact"
-              title="Talk to the team"
-              description="Send a message for onboarding assistance, appointment coordination, account concerns, or status follow-ups."
-              align="center"
-              isDarkMode={isDarkMode}
-            />
-
-            <div className="mt-8 grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
-              <div
-                className={cx(
-                  "rounded-lg border p-5 shadow-sm sm:p-6",
-                  isDarkMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"
-                )}
-              >
-                <div className={cx("border-b pb-5", isDarkMode ? "border-slate-800" : "border-slate-200")}>
-                  <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-                    Send a message
-                  </p>
-                  <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                    We will direct your concern properly.
-                  </h3>
-                  <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                    This form sends your message directly to our team for support, follow-up, and account assistance.
-                  </p>
-                </div>
-                <form onSubmit={handleContactSubmit} className="mt-5 space-y-5">
-                  <ContactInput
-                    label="Name"
-                    name="name"
-                    value={contactForm.name}
-                    onChange={handleContactChange}
-                    placeholder="Enter your full name"
-                    isDarkMode={isDarkMode}
-                  />
-                  <ContactInput
-                    label="Email"
-                    name="email"
-                    type="email"
-                    value={contactForm.email}
-                    onChange={handleContactChange}
-                    placeholder="Enter your email address"
-                    isDarkMode={isDarkMode}
-                  />
-                  <ContactInput
-                    label="Message"
-                    name="message"
-                    value={contactForm.message}
-                    onChange={handleContactChange}
-                    placeholder="Write your message here"
-                    multiline
-                    isDarkMode={isDarkMode}
-                  />
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className={cx(
-                        "inline-flex h-11 w-full items-center justify-center rounded-lg px-6 text-xs font-semibold shadow-sm transition-colors duration-200 sm:w-auto",
-                        submitting
-                          ? "cursor-not-allowed bg-emerald-600 text-emerald-100"
-                          : "bg-emerald-700 text-white hover:bg-emerald-800"
-                      )}
-                    >
-                      {submitting ? (
-                        <>
-                          <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                          Sending...
-                        </>
-                      ) : (
-                        "Send Message"
-                      )}
-                    </button>
-                    <p className={cx("text-xs", isDarkMode ? "text-slate-400" : "text-slate-500")}>
-                      Messages sent securely via our server.
-                    </p>
-                  </div>
-                </form>
-              </div>
-
-              <div>
-                <div className="mb-5">
-                  <p className={cx("text-[0.68rem] font-semibold uppercase", isDarkMode ? "text-emerald-300" : "text-emerald-700")}>
-                    Contact information
-                  </p>
-                  <h3 className={cx("mt-3 text-xs font-semibold", isDarkMode ? "text-white" : "text-slate-950")}>
-                    Choose the best way to reach us.
-                  </h3>
-                  <p className={cx("mt-3 text-xs leading-5", isDarkMode ? "text-slate-300" : "text-slate-600")}>
-                    Use these direct details for account support, scheduling updates, and office visits.
-                  </p>
-                </div>
-
-                <div className="grid auto-rows-fr gap-4">
-                  {contactItems.map((item) => (
-                    <ContactInfoItem
-                      key={item.label}
-                      label={item.label}
-                      value={item.value}
-                      description={item.description}
-                      href={item.href}
-                      icon={item.icon}
-                      isDarkMode={isDarkMode}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-          </Container>
-        </section>
+          </div>
+        </Section>
       </main>
 
       <SignUpModal open={signupModalOpen} onClose={closeSignupModal} />

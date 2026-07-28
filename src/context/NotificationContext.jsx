@@ -5,6 +5,9 @@ import { useAuth } from "../hooks/useAuth";
 
 export const NotificationContext = createContext(null);
 
+// Marks an id generated on the client for a notification with no database row.
+const CLIENT_NOTIFICATION_ID_PREFIX = "client:";
+
 function normalizeRole(role) {
   const value = String(role || "").trim().toLowerCase();
   if (!value) return null;
@@ -75,7 +78,7 @@ function hashString(value) {
 
 function buildDeterministicNotificationId(notification) {
   if (!notification || typeof notification !== "object") {
-    return `client:${hashString("empty")}`;
+    return `${CLIENT_NOTIFICATION_ID_PREFIX}${hashString("empty")}`;
   }
 
   const userId = resolveNotificationUserId(notification) || "";
@@ -87,7 +90,7 @@ function buildDeterministicNotificationId(notification) {
   const targetId =
     notification.targetId !== undefined && notification.targetId !== null ? String(notification.targetId) : "";
 
-  return `client:${hashString(
+  return `${CLIENT_NOTIFICATION_ID_PREFIX}${hashString(
     [userId, senderId, type, message, createdAt, targetRole, targetId].map((v) => String(v ?? "")).join("|")
   )}`;
 }
@@ -133,8 +136,11 @@ function countUnread(list) {
 export function NotificationProvider({ children }) {
   const { user, isAuthReady } = useAuth();
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [hasLoadedNotifications, setHasLoadedNotifications] = useState(false);
+  // Derived rather than stored. Keeping it in state meant calling setUnreadCount from
+  // inside a setNotifications updater, and updaters must stay pure - React 18 invokes
+  // them twice in StrictMode.
+  const unreadCount = useMemo(() => countUnread(notifications), [notifications]);
 
   const normalizeNotification = useCallback(
     (input) => {
@@ -210,11 +216,9 @@ export function NotificationProvider({ children }) {
     (incoming) => {
       const items = prepareNotifications(incoming);
       if (!items.length) return [];
-      setNotifications((prev) => {
-        const next = prepareNotifications([...items, ...(Array.isArray(prev) ? prev : [])]);
-        setUnreadCount(countUnread(next));
-        return next;
-      });
+      setNotifications((prev) =>
+        prepareNotifications([...items, ...(Array.isArray(prev) ? prev : [])])
+      );
       return items;
     },
     [prepareNotifications]
@@ -222,31 +226,21 @@ export function NotificationProvider({ children }) {
 
   const removeNotification = useCallback((id) => {
     if (!id) return;
-    setNotifications((prev) => {
-      const next = Array.isArray(prev) ? prev.filter((n) => n.id !== id) : [];
-      setUnreadCount(countUnread(next));
-      return next;
-    });
+    setNotifications((prev) => (Array.isArray(prev) ? prev.filter((n) => n.id !== id) : []));
   }, []);
 
   const clearNotifications = useCallback((predicate) => {
     if (typeof predicate !== "function") {
       setNotifications([]);
-      setUnreadCount(0);
       return;
     }
-    setNotifications((prev) => {
-      const next = Array.isArray(prev) ? prev.filter((n) => !predicate(n)) : [];
-      setUnreadCount(countUnread(next));
-      return next;
-    });
+    setNotifications((prev) => (Array.isArray(prev) ? prev.filter((n) => !predicate(n)) : []));
   }, []);
 
   const refreshNotifications = useCallback(async () => {
     const userId = normalizeIdValue(user?.id ?? user?.user_id ?? user?.User_ID);
     if (!isAuthReady || !userId) {
       setNotifications([]);
-      setUnreadCount(0);
       setHasLoadedNotifications(false);
       return;
     }
@@ -256,7 +250,6 @@ export function NotificationProvider({ children }) {
       const itemsRaw = Array.isArray(response?.data?.notifications) ? response.data.notifications : [];
       const items = prepareNotifications(itemsRaw);
       setNotifications(items);
-      setUnreadCount(countUnread(items));
       setHasLoadedNotifications(true);
     } catch (_) {
       setHasLoadedNotifications(true);
@@ -268,7 +261,6 @@ export function NotificationProvider({ children }) {
     const userId = normalizeIdValue(user?.id ?? user?.user_id ?? user?.User_ID);
     if (!isAuthReady || !userId) {
       setNotifications([]);
-      setUnreadCount(0);
       setHasLoadedNotifications(false);
       return undefined;
     }
@@ -308,21 +300,25 @@ export function NotificationProvider({ children }) {
       );
       if (!ids.length) return;
 
-      setNotifications((prev) => {
-        const next = (Array.isArray(prev) ? prev : []).map((item) => {
+      setNotifications((prev) =>
+        (Array.isArray(prev) ? prev : []).map((item) => {
           const itemIds = resolveNotificationIds(item);
           const shouldMarkRead = itemIds.some((itemId) => ids.includes(itemId));
           if (!shouldMarkRead) return item;
           return { ...item, is_read: 1, isRead: true };
-        });
-        setUnreadCount(countUnread(next));
-        return next;
-      });
+        })
+      );
+
+      // Locally-built notifications carry a synthetic "client:" id that no database row
+      // matches. Posting one made the backend reject the whole batch with a 422, and the
+      // error path then refreshed away the read state we just applied.
+      const persistedIds = ids.filter((id) => !id.startsWith(CLIENT_NOTIFICATION_ID_PREFIX));
+      if (!persistedIds.length) return;
 
       try {
         await api.post("notification_mark_read.php", {
-          notification_ids: ids,
-          notification_id: ids[0],
+          notification_ids: persistedIds,
+          notification_id: persistedIds[0],
         });
       } catch (_) {
         void refreshNotifications();

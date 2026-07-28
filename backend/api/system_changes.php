@@ -502,24 +502,34 @@ function change_user_resource(PDO $conn, array $user): array {
 }
 
 function change_refresh_notification_sources(PDO $conn, array $user): void {
+    require_once __DIR__ . '/../monitor_throttle.php';
     require_once __DIR__ . '/business_permit_expiry_monitor.php';
     require_once __DIR__ . '/task_deadline_monitor.php';
     require_once __DIR__ . '/payment_deadline_monitor.php';
 
+    // This endpoint is the change probe, so it runs even more often than the
+    // notification poll. It shares the throttle windows with notification_list.php.
+    $clientId = (int)($user['client_id'] ?? 0);
+
     try {
-        monitoring_run_task_deadline_monitor($conn);
+        if (monitoring_monitor_should_run('task_deadline')) {
+            monitoring_run_task_deadline_monitor($conn);
+        }
     } catch (Throwable $__) {
     }
 
     try {
-        monitoring_run_business_permit_expiry_monitor($conn);
+        if (monitoring_monitor_should_run('business_permit_expiry')) {
+            monitoring_run_business_permit_expiry_monitor($conn);
+        }
     } catch (Throwable $__) {
     }
 
     try {
-        $clientId = (int)($user['client_id'] ?? 0);
-        $appointmentIds = monitoring_payment_deadline_fetch_monitor_appointment_ids($conn, $clientId > 0 ? $clientId : null);
-        monitoring_run_payment_deadline_monitor($conn, $appointmentIds);
+        if (monitoring_monitor_should_run('payment_deadline:' . ($clientId > 0 ? $clientId : 'all'))) {
+            $appointmentIds = monitoring_payment_deadline_fetch_monitor_appointment_ids($conn, $clientId > 0 ? $clientId : null);
+            monitoring_run_payment_deadline_monitor($conn, $appointmentIds);
+        }
     } catch (Throwable $__) {
     }
 }

@@ -7,6 +7,8 @@ require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
 
 const MONITORING_PAYMENT_DEADLINE_TIMEZONE = 'Asia/Manila';
 const MONITORING_PAYMENT_EXTENSION_DAYS = 1;
+// Upper bound on how long a payment status email may hold a request open.
+const MONITORING_PAYMENT_EMAIL_TIMEOUT_SECONDS = 10;
 const MONITORING_PAYMENT_STATUS_PENDING = 'Pending';
 const MONITORING_PAYMENT_STATUS_DUE_TODAY = 'Due Today';
 const MONITORING_PAYMENT_STATUS_LAST_DAY_EXTENSION = 'Last Day Extension';
@@ -371,15 +373,21 @@ function monitoring_payment_deadline_task_due_raw(array $row): string
     return monitoring_payment_deadline_read_meta_line((string)($row['description'] ?? ''), 'Deadline');
 }
 
-function monitoring_payment_deadline_fetch_task_deadlines(PDO $conn, array $appointmentIds): array
+/**
+ * Builds the appointment -> task deadline map for the whole table, once per request.
+ *
+ * The underlying query is the same no matter which appointment IDs the caller wants
+ * (it filters on a leading-wildcard LIKE that cannot use an index, then narrows in
+ * PHP), so running it per caller meant one table scan of client_services per
+ * notification. Memoising the parsed map keeps the result identical while doing the
+ * scan a single time.
+ */
+function monitoring_payment_deadline_all_task_deadlines(PDO $conn): array
 {
-    $ids = monitoring_payment_deadline_normalize_ids($appointmentIds);
-    if (empty($ids)) {
-        return [];
+    static $cache = null;
+    if (is_array($cache)) {
+        return $cache;
     }
-
-    $idSet = array_fill_keys(array_map('strval', $ids), true);
-    $deadlinesByAppointment = [];
 
     try {
         monitoring_require_schema_columns(
@@ -399,13 +407,16 @@ function monitoring_payment_deadline_fetch_task_deadlines(PDO $conn, array $appo
         );
         $rows = $stmt ? ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
     } catch (Throwable $__) {
+        // Deliberately not memoised: the original retried on every call, so a transient
+        // failure must not disable deadline resolution for the rest of the request.
         return [];
     }
 
+    $deadlinesByAppointment = [];
     foreach ($rows as $row) {
         $description = (string)($row['description'] ?? '');
         $appointmentId = (int)monitoring_payment_deadline_read_meta_line($description, 'Appointment_ID');
-        if ($appointmentId <= 0 || !isset($idSet[(string)$appointmentId]) || isset($deadlinesByAppointment[$appointmentId])) {
+        if ($appointmentId <= 0 || isset($deadlinesByAppointment[$appointmentId])) {
             continue;
         }
 
@@ -420,6 +431,25 @@ function monitoring_payment_deadline_fetch_task_deadlines(PDO $conn, array $appo
             'due_date' => $dueDate->format('Y-m-d'),
             'due_date_raw' => $dueRaw,
         ];
+    }
+
+    $cache = $deadlinesByAppointment;
+    return $cache;
+}
+
+function monitoring_payment_deadline_fetch_task_deadlines(PDO $conn, array $appointmentIds): array
+{
+    $ids = monitoring_payment_deadline_normalize_ids($appointmentIds);
+    if (empty($ids)) {
+        return [];
+    }
+
+    $allDeadlines = monitoring_payment_deadline_all_task_deadlines($conn);
+    $deadlinesByAppointment = [];
+    foreach ($ids as $appointmentId) {
+        if (isset($allDeadlines[$appointmentId])) {
+            $deadlinesByAppointment[$appointmentId] = $allDeadlines[$appointmentId];
+        }
     }
 
     return $deadlinesByAppointment;
@@ -1056,6 +1086,11 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
         $mail->Password = $smtpPass;
         $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtpPort;
+        // This runs from notification_list.php, which the client polls, so an
+        // unreachable SMTP host must not hold the request open. PHPMailer defaults
+        // both of these to 300s; a failed send is retried on the next monitor pass.
+        $mail->Timeout = MONITORING_PAYMENT_EMAIL_TIMEOUT_SECONDS;
+        $mail->getSMTPInstance()->Timelimit = MONITORING_PAYMENT_EMAIL_TIMEOUT_SECONDS;
         $mail->CharSet = 'UTF-8';
         $mail->Encoding = \PHPMailer\PHPMailer\PHPMailer::ENCODING_QUOTED_PRINTABLE;
         $mail->WordWrap = 78;
@@ -1340,9 +1375,43 @@ function monitoring_filter_current_payment_status_notifications(PDO $conn, array
         return [];
     }
 
-    $filtered = [];
-    foreach ($notifications as $notification) {
+    // Resolve every appointment-sourced notification in one batch. Doing this inside the
+    // loop meant a full monitor run (and a client_services scan) per notification.
+    $parsedByIndex = [];
+    $appointmentIds = [];
+    foreach ($notifications as $index => $notification) {
         $parsed = monitoring_payment_deadline_parse_notification_type((string)($notification['type'] ?? ''));
+        $parsedByIndex[$index] = $parsed;
+        if ($parsed === null || (string)($parsed['source'] ?? 'payment') !== 'appointment') {
+            continue;
+        }
+
+        $appointmentId = (int)($parsed['appointment_id'] ?? 0);
+        if ($appointmentId > 0) {
+            $appointmentIds[$appointmentId] = true;
+        }
+    }
+
+    $appointmentIds = array_map('intval', array_keys($appointmentIds));
+    $paymentsByAppointment = $appointmentIds
+        ? monitoring_payment_deadline_fetch_latest_payments($conn, $appointmentIds)
+        : [];
+
+    // An appointment that already has a payment row is represented by a payment-sourced
+    // notification instead, so it never needs the appointment monitor pass.
+    $monitorIds = [];
+    foreach ($appointmentIds as $appointmentId) {
+        if (!isset($paymentsByAppointment[$appointmentId])) {
+            $monitorIds[] = $appointmentId;
+        }
+    }
+
+    $monitorSummary = $monitorIds ? monitoring_run_payment_deadline_monitor($conn, $monitorIds) : [];
+    $appointmentContexts = $monitorIds ? monitoring_payment_deadline_fetch_appointments($conn, $monitorIds) : [];
+
+    $filtered = [];
+    foreach ($notifications as $index => $notification) {
+        $parsed = $parsedByIndex[$index] ?? null;
         if ($parsed === null) {
             $filtered[] = $notification;
             continue;
@@ -1351,17 +1420,11 @@ function monitoring_filter_current_payment_status_notifications(PDO $conn, array
         $source = (string)($parsed['source'] ?? 'payment');
         if ($source === 'appointment') {
             $appointmentId = (int)($parsed['appointment_id'] ?? 0);
-            if ($appointmentId <= 0) {
+            if ($appointmentId <= 0 || isset($paymentsByAppointment[$appointmentId])) {
                 continue;
             }
 
-            $paymentsByAppointment = monitoring_payment_deadline_fetch_latest_payments($conn, [$appointmentId]);
-            if (isset($paymentsByAppointment[$appointmentId])) {
-                continue;
-            }
-
-            $summary = monitoring_run_payment_deadline_monitor($conn, [$appointmentId]);
-            $current = $summary[$appointmentId] ?? null;
+            $current = $monitorSummary[$appointmentId] ?? null;
             if (!is_array($current)) {
                 continue;
             }
@@ -1371,7 +1434,7 @@ function monitoring_filter_current_payment_status_notifications(PDO $conn, array
                 continue;
             }
 
-            $context = monitoring_payment_deadline_fetch_appointment_notification_context($conn, $appointmentId);
+            $context = $appointmentContexts[$appointmentId] ?? null;
             if (!is_array($context)) {
                 continue;
             }

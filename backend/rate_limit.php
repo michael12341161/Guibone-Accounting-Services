@@ -41,6 +41,20 @@ function monitoring_rate_limit_bool($value, bool $fallback): bool
     return $fallback;
 }
 
+/**
+ * getenv() returns boolean false for an unset variable, which monitoring_rate_limit_bool()
+ * would read as an explicit "false" instead of falling back. Resolve unset here first.
+ */
+function monitoring_rate_limit_env_bool(string $key, bool $fallback): bool
+{
+    $value = getenv($key);
+    if ($value === false) {
+        return $fallback;
+    }
+
+    return monitoring_rate_limit_bool($value, $fallback);
+}
+
 function monitoring_rate_limit_env_message(string $key, string $fallback): string
 {
     $value = getenv($key);
@@ -75,10 +89,9 @@ function monitoring_rate_limit_storage_driver(): string
 function monitoring_rate_limit_default_settings(): array
 {
     $defaultWindowSeconds = monitoring_rate_limit_positive_int(getenv('RATE_LIMIT_WINDOW_SECONDS'), 60);
-    $enabledEnv = getenv('RATE_LIMIT_ENABLED');
 
     return [
-        'enabled' => $enabledEnv === false ? false : monitoring_rate_limit_bool($enabledEnv, false),
+        'enabled' => monitoring_rate_limit_env_bool('RATE_LIMIT_ENABLED', false),
         'default_max_requests' => monitoring_rate_limit_positive_int(getenv('RATE_LIMIT_MAX_REQUESTS'), 100),
         'default_window_seconds' => $defaultWindowSeconds,
         'default_message' => monitoring_rate_limit_env_message(
@@ -192,10 +205,22 @@ function monitoring_rate_limit_database_settings(): array
 
 function monitoring_rate_limit_config(): array
 {
-    $settings = monitoring_rate_limit_default_settings();
+    // Saved settings (Settings > Rate Limiting) win over the environment defaults.
+    $settings = array_merge(
+        monitoring_rate_limit_default_settings(),
+        monitoring_rate_limit_database_settings()
+    );
+
+    $defaultMaxRequests = max(1, (int)$settings['default_max_requests']);
+    $defaultWindowSeconds = max(1, (int)$settings['default_window_seconds']);
+    $defaultMessage = monitoring_rate_limit_message(
+        $settings['default_message'],
+        'Too many requests. Please wait a moment and try again.'
+    );
+    $passiveMultiplier = monitoring_rate_limit_positive_int(getenv('RATE_LIMIT_PASSIVE_MULTIPLIER'), 5);
 
     return [
-        'enabled' => false,
+        'enabled' => !empty($settings['enabled']),
         'storage' => monitoring_rate_limit_storage_driver(),
         'redis' => [
             'scheme' => 'tcp',
@@ -208,13 +233,18 @@ function monitoring_rate_limit_config(): array
             'directory' => getenv('RATE_LIMIT_FILE_DIR') ?: __DIR__ . '/data/rate_limit',
         ],
         'default' => [
-            'max_requests' => max(1, (int)$settings['default_max_requests']),
-            'window_seconds' => max(1, (int)$settings['default_window_seconds']),
+            'max_requests' => $defaultMaxRequests,
+            'window_seconds' => $defaultWindowSeconds,
             'bucket_key' => 'regular',
-            'message' => monitoring_rate_limit_message(
-                $settings['default_message'],
-                'Too many requests. Please wait a moment and try again.'
-            ),
+            'message' => $defaultMessage,
+        ],
+        // Background polling gets its own larger budget instead of an exemption, so
+        // auto-refresh never burns the user's interactive allowance but stays bounded.
+        'passive' => [
+            'max_requests' => (int)min(1000000, max($defaultMaxRequests, $defaultMaxRequests * $passiveMultiplier)),
+            'window_seconds' => $defaultWindowSeconds,
+            'bucket_key' => 'passive',
+            'message' => $defaultMessage,
         ],
         'endpoints' => [
             'login.php' => [
@@ -225,6 +255,8 @@ function monitoring_rate_limit_config(): array
                     $settings['login_message'],
                     'Too many login attempts. Please wait a moment and try again.'
                 ),
+                // Brute-force protection must not disappear when the counter store breaks.
+                'fail_open' => false,
             ],
         ],
         'fail_open' => true,
@@ -289,13 +321,13 @@ function monitoring_rate_limit_start_session(): bool
     return @session_start();
 }
 
-function monitoring_rate_limit_user_subject(): string
+function monitoring_rate_limit_session_identity(): array
 {
     static $resolved = false;
-    static $subject = '';
+    static $identity = ['id' => 0, 'role_id' => 0];
 
     if ($resolved) {
-        return $subject;
+        return $identity;
     }
 
     $resolved = true;
@@ -304,7 +336,7 @@ function monitoring_rate_limit_user_subject(): string
     try {
         if (session_status() !== PHP_SESSION_ACTIVE) {
             if (!monitoring_rate_limit_start_session()) {
-                return $subject;
+                return $identity;
             }
 
             $startedSession = true;
@@ -312,13 +344,13 @@ function monitoring_rate_limit_user_subject(): string
 
         $raw = $_SESSION['monitoring_auth'] ?? null;
         if (!is_array($raw)) {
-            return $subject;
+            return $identity;
         }
 
         $userId = isset($raw['id']) ? (int)$raw['id'] : 0;
         $roleId = isset($raw['role_id']) ? (int)$raw['role_id'] : 0;
         if ($userId > 0 && $roleId > 0) {
-            $subject = 'user:' . $userId;
+            $identity = ['id' => $userId, 'role_id' => $roleId];
         }
     } catch (Throwable $e) {
         error_log('Rate limiter user scope fallback to IP: ' . $e->getMessage());
@@ -328,7 +360,27 @@ function monitoring_rate_limit_user_subject(): string
         }
     }
 
-    return $subject;
+    return $identity;
+}
+
+function monitoring_rate_limit_user_subject(): string
+{
+    $identity = monitoring_rate_limit_session_identity();
+
+    return $identity['id'] > 0 ? 'user:' . $identity['id'] : '';
+}
+
+function monitoring_rate_limit_session_is_admin(): bool
+{
+    $identity = monitoring_rate_limit_session_identity();
+    if ($identity['id'] <= 0) {
+        return false;
+    }
+
+    // auth.php is required after this file, so the constant may not be loaded yet.
+    $adminRoleId = defined('MONITORING_ROLE_ADMIN') ? (int)MONITORING_ROLE_ADMIN : 1;
+
+    return $identity['role_id'] === $adminRoleId;
 }
 
 function monitoring_rate_limit_subject(string $ip): string
@@ -360,12 +412,12 @@ function monitoring_rate_limit_has_auth_cookie(): bool
 
 function monitoring_rate_limit_skip_passive_requests(): bool
 {
-    return monitoring_rate_limit_bool(getenv('RATE_LIMIT_SKIP_PASSIVE_REQUESTS'), true);
+    return monitoring_rate_limit_env_bool('RATE_LIMIT_SKIP_PASSIVE_REQUESTS', true);
 }
 
 function monitoring_rate_limit_limit_read_requests(): bool
 {
-    return monitoring_rate_limit_bool(getenv('RATE_LIMIT_LIMIT_READ_REQUESTS'), true);
+    return monitoring_rate_limit_env_bool('RATE_LIMIT_LIMIT_READ_REQUESTS', true);
 }
 
 function monitoring_rate_limit_is_settings_update(string $endpoint): bool
@@ -373,6 +425,12 @@ function monitoring_rate_limit_is_settings_update(string $endpoint): bool
     $endpointName = strtolower(basename(trim($endpoint)));
     $method = strtoupper(trim((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')));
     if ($endpointName !== 'user_update.php' || $method !== 'POST') {
+        return false;
+    }
+
+    // This exemption exists so a rate-limited admin can still reach the settings
+    // form. Anonymous callers must never be able to claim it by shaping a body.
+    if (!monitoring_rate_limit_session_is_admin()) {
         return false;
     }
 
@@ -389,7 +447,7 @@ function monitoring_rate_limit_is_settings_update(string $endpoint): bool
     return strtolower(trim((string)($payload['action'] ?? ''))) === 'save_system_configuration';
 }
 
-function monitoring_rate_limit_should_skip_passive_request(string $endpoint): bool
+function monitoring_rate_limit_is_read_request(string $endpoint): bool
 {
     $method = strtoupper(trim((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')));
     if (!in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
@@ -397,15 +455,26 @@ function monitoring_rate_limit_should_skip_passive_request(string $endpoint): bo
     }
 
     $endpointName = strtolower(basename(trim($endpoint)));
-    if (in_array($endpointName, ['login.php', 'logout.php'], true)) {
+
+    return !in_array($endpointName, ['login.php', 'logout.php'], true);
+}
+
+/**
+ * Only a server-side setting may exempt a request entirely. The activity mode is a
+ * client-supplied header, so it can select a bucket but never skip the limiter.
+ */
+function monitoring_rate_limit_should_skip_request(string $endpoint): bool
+{
+    return monitoring_rate_limit_is_read_request($endpoint) && !monitoring_rate_limit_limit_read_requests();
+}
+
+function monitoring_rate_limit_is_passive_request(string $endpoint): bool
+{
+    if (!monitoring_rate_limit_skip_passive_requests()) {
         return false;
     }
 
-    if (!monitoring_rate_limit_limit_read_requests()) {
-        return true;
-    }
-
-    if (!monitoring_rate_limit_skip_passive_requests()) {
+    if (!monitoring_rate_limit_is_read_request($endpoint)) {
         return false;
     }
 
@@ -413,16 +482,17 @@ function monitoring_rate_limit_should_skip_passive_request(string $endpoint): bo
         return false;
     }
 
-    if (!monitoring_rate_limit_has_auth_cookie()) {
-        return false;
-    }
-
-    return true;
+    // Anonymous callers cannot claim the larger background-polling budget.
+    return monitoring_rate_limit_has_auth_cookie() && monitoring_rate_limit_user_subject() !== '';
 }
 
-function monitoring_rate_limit_settings_for_endpoint(array $config, string $endpoint): array
+function monitoring_rate_limit_settings_for_endpoint(array $config, string $endpoint, bool $isPassive = false): array
 {
     $default = is_array($config['default'] ?? null) ? $config['default'] : [];
+    if ($isPassive && is_array($config['passive'] ?? null)) {
+        $default = $config['passive'];
+    }
+
     $endpoints = is_array($config['endpoints'] ?? null) ? $config['endpoints'] : [];
     $endpointBaseName = pathinfo($endpoint, PATHINFO_FILENAME);
     $override = $endpoints[$endpoint] ?? $endpoints[$endpointBaseName] ?? [];
@@ -433,6 +503,7 @@ function monitoring_rate_limit_settings_for_endpoint(array $config, string $endp
         'window_seconds' => max(1, (int)($override['window_seconds'] ?? $default['window_seconds'] ?? 60)),
         'bucket_key' => trim((string)($override['bucket_key'] ?? $default['bucket_key'] ?? 'regular')),
         'message' => trim((string)($override['message'] ?? $default['message'] ?? 'Too many requests.')),
+        'fail_open' => (bool)($override['fail_open'] ?? $default['fail_open'] ?? $config['fail_open'] ?? true),
     ];
 }
 
@@ -756,15 +827,17 @@ function monitoring_enforce_rate_limit(?string $endpoint = null): void
         return;
     }
 
-    if (monitoring_rate_limit_should_skip_passive_request($currentEndpoint)) {
+    if (monitoring_rate_limit_should_skip_request($currentEndpoint)) {
         return;
     }
 
-    $settings = monitoring_rate_limit_settings_for_endpoint($config, $currentEndpoint);
+    $isPassive = monitoring_rate_limit_is_passive_request($currentEndpoint);
+    $settings = monitoring_rate_limit_settings_for_endpoint($config, $currentEndpoint, $isPassive);
     $maxRequests = $settings['max_requests'];
     $windowSeconds = $settings['window_seconds'];
     $bucketKey = trim((string)($settings['bucket_key'] ?? 'regular'));
     $message = $settings['message'] !== '' ? $settings['message'] : 'Too many requests.';
+    $failOpen = !empty($settings['fail_open']);
     $clientIp = monitoring_rate_limit_client_ip();
     $subject = monitoring_rate_limit_subject($clientIp);
     $key = monitoring_rate_limit_key($bucketKey, $subject);
@@ -784,7 +857,7 @@ function monitoring_enforce_rate_limit(?string $endpoint = null): void
                     . ') and Redis unavailable (' . $redisError->getMessage() . ')'
                 );
 
-                if (!empty($config['fail_open'])) {
+                if ($failOpen) {
                     return;
                 }
 
@@ -808,7 +881,7 @@ function monitoring_enforce_rate_limit(?string $endpoint = null): void
                     . ') and file store unavailable (' . $fileError->getMessage() . ')'
                 );
 
-                if (!empty($config['fail_open'])) {
+                if ($failOpen) {
                     return;
                 }
 

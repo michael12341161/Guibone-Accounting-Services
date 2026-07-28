@@ -34,6 +34,7 @@ export default function AuthButton({
     <button
       type={type}
       disabled={isDisabled}
+      aria-busy={loading || undefined}
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-4 disabled:opacity-70",
         VARIANT_STYLES[variant] || VARIANT_STYLES.primary,

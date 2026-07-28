@@ -591,6 +591,9 @@ $scope = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
 try {
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $sessionUser = monitoring_read_session_user(true);
+    // Read-only endpoint: drop the session lock so concurrent polls do not serialise.
+    // Safe on every branch below, none of which writes to $_SESSION.
+    monitoring_release_session_lock();
 
     if ($scope === 'security_settings') {
         $settings = monitoring_get_security_settings($conn);

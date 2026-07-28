@@ -262,7 +262,7 @@ function ChatAvatar({ user, className = "h-10 w-10", showOnlineStatus = false })
       ) : (
         <div
           className={cn(
-            "grid place-items-center rounded-full bg-gradient-to-br from-sky-500 to-blue-700 font-semibold text-white ring-1 ring-white/70",
+            "grid place-items-center rounded-full bg-sky-700 font-semibold text-white ring-1 ring-white/70",
             className
           )}
         >

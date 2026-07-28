@@ -7,6 +7,7 @@ require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
 require_once __DIR__ . '/management_catalog_settings_helper.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
+require_once __DIR__ . '/field_validation_helpers.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
@@ -292,6 +293,29 @@ try {
 
     if ($username === '' || $email === '' || $roleInput === '') {
         respond(422, ['success' => false, 'message' => 'username, email, and role are required']);
+    }
+
+    $fieldError = fv_first_error([
+        'username' => fv_validate_username($username, true),
+        'email' => fv_validate_email($email, true),
+        'first_name' => fv_validate_person_name($employeeDetails['first_name'] ?? null, false, 'First name'),
+        'middle_name' => fv_validate_person_name($employeeDetails['middle_name'] ?? null, false, 'Middle name'),
+        'last_name' => fv_validate_person_name($employeeDetails['last_name'] ?? null, false, 'Last name'),
+        'date_of_birth' => fv_validate_date_of_birth(
+            $employeeDetails['date_of_birth'] ?? null,
+            false,
+            'Date of birth',
+            18,
+            100,
+            'An employee'
+        ),
+        'phone_number' => fv_validate_phone($employeeDetails['phone_number'] ?? null, false, 'Phone number'),
+        'sss_account_number' => fv_validate_sss($employeeDetails['sss_account_number'] ?? null),
+        'pagibig_account_number' => fv_validate_pagibig($employeeDetails['pagibig_account_number'] ?? null),
+        'philhealth_account_number' => fv_validate_philhealth($employeeDetails['philhealth_account_number'] ?? null),
+    ]);
+    if ($fieldError !== null) {
+        respond(422, ['success' => false, 'message' => $fieldError['message'], 'field' => $fieldError['field']]);
     }
 
     if (monitoring_email_is_disposable_for_registration($email)) {

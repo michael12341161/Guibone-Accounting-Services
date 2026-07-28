@@ -18,9 +18,9 @@ import {
   ShieldCheck,
   UserCog,
   UserPlus,
-  UserRound,
   Users,
 } from "lucide-react";
+import { buildReportBreadcrumbEntries } from "../Pages/reports/report_registry";
 
 export const adminBreadcrumbConfig = {
   basePath: "/admin",
@@ -74,6 +74,7 @@ export const adminBreadcrumbConfig = {
       parentPath: "/admin/users",
     },
     "/admin/reports": { label: "Reports", icon: BarChart3 },
+    ...buildReportBreadcrumbEntries({ basePath: "/admin", roleKey: "admin" }),
     "/admin/scheduling": { label: "Consultation", icon: CalendarClock },
     "/admin/settings": { label: "Settings", icon: Settings },
     "/admin/new-specialization": {
@@ -113,19 +114,11 @@ export const adminBreadcrumbConfig = {
     users: { label: "Users", icon: Users },
     view: "View",
   },
-  // Add future parameterized routes here to keep labels in one place.
-  dynamicRoutes: [
-    {
-      pattern: "/admin/users/:userId",
-      label: "User Details",
-      icon: UserRound,
-    },
-    {
-      pattern: "/admin/users/:userId/edit",
-      label: "Edit User",
-      icon: PencilLine,
-    },
-  ],
+  // Add future parameterized routes here to keep labels in one place. Entries must
+  // correspond to routes that exist in AppRoutes.jsx - a label for a route that was
+  // never registered can never render, because unmatched URLs fall through to the
+  // top-level NotFoundPage, which is outside this layout.
+  dynamicRoutes: [],
 };
 
 export default adminBreadcrumbConfig;

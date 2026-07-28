@@ -218,11 +218,8 @@ export default function BusinessPage() {
   return (
     <div className="space-y-4">
       <Card className="overflow-hidden border-slate-200/80 bg-white/95 shadow-[0_24px_60px_-40px_rgba(15,23,42,0.35)] dark:border-slate-700/70 dark:bg-slate-900/95 dark:shadow-[0_28px_70px_-50px_rgba(0,0,0,0.85)]">
-        <div className="relative overflow-hidden px-5 py-5 sm:px-7 sm:py-6">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(148,163,184,0.12),_transparent_34%),radial-gradient(circle_at_top_right,_rgba(226,232,240,0.75),_transparent_36%)] dark:bg-[radial-gradient(circle_at_top_left,_rgba(148,163,184,0.18),_transparent_32%),radial-gradient(circle_at_top_right,_rgba(71,85,105,0.16),_transparent_35%),linear-gradient(135deg,rgba(2,6,23,0.96),rgba(15,23,42,0.94))]" />
-          <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-slate-300/70 to-transparent dark:via-slate-500/30" />
-
-          <div className="relative z-10 space-y-5">
+        <div className="border-b border-slate-200 bg-slate-50 px-5 py-5 dark:border-slate-700 dark:bg-slate-900 sm:px-7 sm:py-6">
+          <div className="space-y-5">
             <div className="space-y-2">
               <div className="inline-flex items-center rounded-full border border-slate-200 bg-white/90 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-700 backdrop-blur-sm dark:border-slate-600/60 dark:bg-slate-800/70 dark:text-slate-200">
                 Client Business Profile

@@ -1714,5 +1714,13 @@ export function resolveBackendAssetUrl(path) {
   if (/^https?:\/\//i.test(normalized)) return normalized;
   const cleanPath = normalized.replace(/^\/+/, "");
   const base = String(baseURL).replace(/api\/?$/, "");
+
+  // Uploaded files are not served directly by the web server. They go through an
+  // endpoint that checks the session and that the caller owns the file, so the
+  // browser must send credentials with the request.
+  if (/^(backend\/)?uploads\//i.test(cleanPath)) {
+    return `${base}api/file_view.php?path=${encodeURIComponent(cleanPath)}`;
+  }
+
   return `${base}${cleanPath}`;
 }

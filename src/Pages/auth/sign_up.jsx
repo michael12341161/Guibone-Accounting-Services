@@ -16,7 +16,22 @@ import {
 } from "../../services/api";
 import { useAddress } from "../../hooks/useAddress";
 import { validatePasswordValue } from "../../utils/passwordValidation";
-import { isValidEmail, isValidPhoneNumber } from "../../utils/helpers";
+import { isValidEmail } from "../../utils/helpers";
+import {
+  getFirstFieldError,
+  getMaxBirthDateValue,
+  getMinBirthDateValue,
+  hasFieldErrors,
+  validateDateOfBirth,
+  validateEmail,
+  validatePersonNameField,
+  validatePhoneNumberField,
+  validateSchemaField,
+  validateStreetAddress,
+  validateTinNumber,
+  validateTradeName,
+  validateWithSchema,
+} from "../../utils/field_validation";
 import { normalizeMiddleNameOrNull, normalizePersonName } from "../../utils/person_name";
 import { useTheme } from "../../context/ThemeContext";
 import { showInfoToast, useErrorToastState } from "../../utils/feedback";
@@ -81,6 +96,44 @@ const REQUIRED_SIGNUP_DOCUMENT_KEYS = new Set([
 const DUPLICATE_EMAIL_MESSAGE =
   "This email already has an account. Please use a different email or login instead.";
 const EMAIL_CHECK_DEBOUNCE_MS = 400;
+
+/**
+ * Per-field rules for the sign-up form. Keys match the input `name`
+ * attributes so a single `onBlur` handler can look up the right rule.
+ */
+const SIGNUP_FIELD_SCHEMA = {
+  first_name: (value) => validatePersonNameField(value, { required: true, label: "First name" }),
+  middle_name: (value) => validatePersonNameField(value, { label: "Middle name" }),
+  last_name: (value) => validatePersonNameField(value, { required: true, label: "Last name" }),
+  email: (value) => validateEmail(value, { required: true, label: "Email" }),
+  phone: (value) => validatePhoneNumberField(value, { label: "Phone number" }),
+  date_of_birth: (value) => validateDateOfBirth(value, { label: "Date of birth", subject: "You" }),
+  tin_no: (value) => validateTinNumber(value, { label: "TIN" }),
+  street: (value) => validateStreetAddress(value, { required: true, label: "Street address" }),
+  trade_name: (value) => validateTradeName(value, { label: "Trade name" }),
+  email_address: (value) => validateEmail(value, { label: "Business email" }),
+  tin_number: (value) => validateTinNumber(value, { label: "Business TIN" }),
+  contact_number: (value) => validatePhoneNumberField(value, { label: "Business contact number" }),
+};
+
+const SIGNUP_FIELD_ORDER = Object.keys(SIGNUP_FIELD_SCHEMA);
+
+function toSignupValidationValues(form) {
+  return {
+    first_name: form?.first_name,
+    middle_name: form?.middle_name,
+    last_name: form?.last_name,
+    email: form?.email,
+    phone: form?.phone,
+    date_of_birth: form?.date_of_birth,
+    tin_no: form?.tin_no,
+    street: form?.address?.street,
+    trade_name: form?.business?.trade_name,
+    email_address: form?.business?.email_address,
+    tin_number: form?.business?.tin_number,
+    contact_number: form?.business?.contact_number,
+  };
+}
 const STEP_CHANGE_SUBMIT_GUARD_MS = 900;
 
 const SIGNUP_STEPS = [
@@ -390,6 +443,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const [, setError] = useErrorToastState("");
   const [emailError, setEmailError] = useErrorToastState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [checkingEmail, setCheckingEmail] = useState(false);
   const emailCheckRequestRef = useRef(0);
   const lastStepChangeAtRef = useRef(0);
@@ -581,6 +635,19 @@ export default function SignUpPage({ embedded = false, onClose }) {
     ]
   );
 
+  // Errors clear as soon as the user edits the field again, then re-appear on
+  // blur if the value is still wrong.
+  const clearFieldError = useCallback((name) => {
+    setFieldErrors((prev) => (prev[name] ? { ...prev, [name]: "" } : prev));
+  }, []);
+
+  const handleFieldBlur = useCallback((event) => {
+    const { name, value } = event.target;
+    if (!name || !SIGNUP_FIELD_SCHEMA[name]) return;
+    const message = validateSchemaField(SIGNUP_FIELD_SCHEMA, name, value);
+    setFieldErrors((prev) => ({ ...prev, [name]: message }));
+  }, []);
+
   const handleChange = useCallback((event) => {
     const { name, value, type, checked } = event.target;
 
@@ -589,14 +656,16 @@ export default function SignUpPage({ embedded = false, onClose }) {
       setError((prev) => (prev === DUPLICATE_EMAIL_MESSAGE ? "" : prev));
     }
 
+    clearFieldError(name);
     setForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
     }));
-  }, [setEmailError, setError]);
+  }, [clearFieldError, setEmailError, setError]);
 
   const handleBusinessChange = useCallback((event) => {
     const { name, value } = event.target;
+    clearFieldError(name);
     setForm((prev) => ({
       ...prev,
       business: {
@@ -604,7 +673,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
         [name]: value,
       },
     }));
-  }, []);
+  }, [clearFieldError]);
 
   const handleBusinessLocationChange = useCallback((nextAddress) => {
     setForm((prev) => ({
@@ -623,6 +692,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
 
   const handleAddressChange = useCallback((event) => {
     const { name, value } = event.target;
+    clearFieldError(name);
     setForm((prev) => ({
       ...prev,
       address: {
@@ -630,7 +700,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
         [name]: value,
       },
     }));
-  }, []);
+  }, [clearFieldError]);
 
   const handleDocumentFileChange = useCallback((documentId, file) => {
     setDocumentFiles((prev) => ({
@@ -771,16 +841,12 @@ export default function SignUpPage({ embedded = false, onClose }) {
     const businessTypeId = normalizeIdValue(form.business.business_type_id);
     const hasSelectedBusinessType = businessTypes.some((option) => String(option.id) === String(businessTypeId ?? ""));
 
-    if (!form.first_name.trim() || !form.last_name.trim()) {
-      return "First name and last name are required.";
-    }
-
-    if (!form.email.trim()) {
-      return "Email is required.";
-    }
-
-    if (!isValidEmail(form.email.trim())) {
-      return "Enter a valid email address.";
+    // Field-level rules first, so the message the user sees below the input is
+    // the same one that blocks submission.
+    const schemaErrors = validateWithSchema(SIGNUP_FIELD_SCHEMA, toSignupValidationValues(form));
+    setFieldErrors(schemaErrors);
+    if (hasFieldErrors(schemaErrors)) {
+      return getFirstFieldError(schemaErrors, SIGNUP_FIELD_ORDER);
     }
 
     if (checkingEmail) {
@@ -806,14 +872,6 @@ export default function SignUpPage({ embedded = false, onClose }) {
       return "Password confirmation does not match.";
     }
 
-    if (form.phone.trim() && !isValidPhoneNumber(form.phone.trim())) {
-      return "Enter a valid phone number.";
-    }
-
-    if (!form.address.street.trim()) {
-      return "Street address is required.";
-    }
-
     if (!form.address.province) {
       return "Select a province.";
     }
@@ -828,14 +886,6 @@ export default function SignUpPage({ embedded = false, onClose }) {
 
     if (!form.address.country.trim()) {
       return "Country is required.";
-    }
-
-    if (form.business.email_address.trim() && !isValidEmail(form.business.email_address.trim())) {
-      return "Enter a valid business email address.";
-    }
-
-    if (form.business.contact_number.trim() && !isValidPhoneNumber(form.business.contact_number.trim())) {
-      return "Enter a valid business contact number.";
     }
 
     if (hasBusinessDetails(form.business) && !hasSelectedBusinessType) {
@@ -993,9 +1043,7 @@ export default function SignUpPage({ embedded = false, onClose }) {
         embedded
           ? "h-full bg-transparent"
           : `min-h-screen transition-colors duration-300 ${
-              isDarkMode
-                ? "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.18),_transparent_26%),radial-gradient(circle_at_bottom_right,_rgba(14,165,233,0.16),_transparent_24%),linear-gradient(180deg,_#020617_0%,_#0f172a_100%)]"
-                : "bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.12),_transparent_26%),radial-gradient(circle_at_bottom_right,_rgba(14,165,233,0.12),_transparent_22%),linear-gradient(180deg,_#f8fafc_0%,_#eff6ff_100%)]"
+              isDarkMode ? "bg-slate-950" : "bg-slate-50"
             }`
       }
     >
@@ -1011,11 +1059,9 @@ export default function SignUpPage({ embedded = false, onClose }) {
             className={
               embedded
                 ? "relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-lg bg-white"
-                : "relative overflow-hidden rounded-lg border border-slate-200 bg-white/70 p-5 shadow-[0_38px_110px_-80px_rgba(15,23,42,0.65)] backdrop-blur sm:p-8 lg:p-10"
+                : "relative overflow-hidden rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-8 lg:p-10"
             }
           >
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.10),_transparent_40%),radial-gradient(circle_at_bottom_right,_rgba(14,165,233,0.10),_transparent_40%)]" />
-
             <div className={embedded ? "relative flex h-full min-h-0 w-full flex-col" : "relative mx-auto max-w-4xl"}>
               <div className={embedded ? "shrink-0 border-b border-slate-200/70 px-4 py-3 sm:px-5" : "border-b border-slate-200/70 pb-6"}>
                 <div className={embedded ? "flex items-start justify-between gap-4" : "flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between"}>
@@ -1102,8 +1148,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="first_name"
                     value={form.first_name}
                     onChange={handleChange}
+                    onBlur={handleFieldBlur}
                     required
+                    maxLength={50}
                     autoComplete="given-name"
+                    error={fieldErrors.first_name}
                     compact={embedded}
                   />
                   <InputField
@@ -1111,7 +1160,10 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="middle_name"
                     value={form.middle_name}
                     onChange={handleChange}
+                    onBlur={handleFieldBlur}
+                    maxLength={50}
                     autoComplete="additional-name"
+                    error={fieldErrors.middle_name}
                     compact={embedded}
                   />
                   <InputField
@@ -1119,8 +1171,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="last_name"
                     value={form.last_name}
                     onChange={handleChange}
+                    onBlur={handleFieldBlur}
                     required
+                    maxLength={50}
                     autoComplete="family-name"
+                    error={fieldErrors.last_name}
                     compact={embedded}
                   />
                   <InputField
@@ -1129,10 +1184,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     type="email"
                     value={form.email}
                     onChange={handleChange}
+                    onBlur={handleFieldBlur}
                     required
                     autoComplete="email"
                     placeholder="you@example.com"
-                    error={emailError}
+                    error={fieldErrors.email || emailError}
                     helperText={checkingEmail ? "Checking email..." : ""}
                     compact={embedded}
                   />
@@ -1193,8 +1249,12 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="phone"
                     value={form.phone}
                     onChange={handleChange}
+                    onBlur={handleFieldBlur}
+                    inputMode="tel"
+                    maxLength={20}
                     autoComplete="tel"
-                    placeholder="+63 900 000 0000"
+                    placeholder="09171234567"
+                    error={fieldErrors.phone}
                     compact={embedded}
                   />
                   <InputField
@@ -1203,6 +1263,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     type="date"
                     value={form.date_of_birth}
                     onChange={handleChange}
+                    onBlur={handleFieldBlur}
+                    min={getMinBirthDateValue()}
+                    max={getMaxBirthDateValue()}
+                    error={fieldErrors.date_of_birth}
+                    helperText={fieldErrors.date_of_birth ? "" : "You must be at least 18 years old."}
                     compact={embedded}
                   />
                   <SelectField
@@ -1219,7 +1284,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="tin_no"
                     value={form.tin_no}
                     onChange={handleChange}
-                    placeholder="Optional"
+                    onBlur={handleFieldBlur}
+                    inputMode="numeric"
+                    maxLength={15}
+                    placeholder="Optional — e.g. 123-456-789-000"
+                    error={fieldErrors.tin_no}
                     compact={embedded}
                   />
                   <div className={nestedSectionClassName}>
@@ -1235,9 +1304,12 @@ export default function SignUpPage({ embedded = false, onClose }) {
                         name="street"
                         value={form.address.street}
                         onChange={handleAddressChange}
+                        onBlur={handleFieldBlur}
+                        maxLength={255}
                         placeholder="House no., street, subdivision"
                         autoComplete="address-line1"
                         required
+                        error={fieldErrors.street}
                         containerClassName="md:col-span-2"
                         compact={embedded}
                       />
@@ -1303,6 +1375,9 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="trade_name"
                     value={form.business.trade_name}
                     onChange={handleBusinessChange}
+                    onBlur={handleFieldBlur}
+                    maxLength={150}
+                    error={fieldErrors.trade_name}
                     compact={embedded}
                   />
                   <SelectField
@@ -1320,7 +1395,9 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     type="email"
                     value={form.business.email_address}
                     onChange={handleBusinessChange}
+                    onBlur={handleFieldBlur}
                     placeholder="business@example.com"
+                    error={fieldErrors.email_address}
                     compact={embedded}
                   />
                   <InputField
@@ -1328,6 +1405,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="tin_number"
                     value={form.business.tin_number}
                     onChange={handleBusinessChange}
+                    onBlur={handleFieldBlur}
+                    inputMode="numeric"
+                    maxLength={15}
+                    placeholder="123-456-789-000"
+                    error={fieldErrors.tin_number}
                     compact={embedded}
                   />
                   <InputField
@@ -1335,7 +1417,11 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     name="contact_number"
                     value={form.business.contact_number}
                     onChange={handleBusinessChange}
-                    placeholder="+63 900 000 0000"
+                    onBlur={handleFieldBlur}
+                    inputMode="tel"
+                    maxLength={20}
+                    placeholder="09171234567"
+                    error={fieldErrors.contact_number}
                     compact={embedded}
                   />
                   <div className={nestedSectionClassName}>

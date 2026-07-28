@@ -169,7 +169,7 @@ export function Navbar({
             aria-expanded={profileOpen}
             aria-label="Open profile menu"
           >
-            <span className="inline-flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 p-[0.12em]">
+            <span className="inline-flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full bg-indigo-600 p-[0.12em]">
               {avatarSrc ? (
                 <img
                   src={avatarSrc}
@@ -201,7 +201,7 @@ export function Navbar({
               }}
             >
               <div className="px-3 pb-2.5 pt-3.5 text-center">
-                <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-slate-200 via-slate-100 to-white p-1 shadow-sm ring-1 ring-slate-200 dark:from-slate-700 dark:via-slate-800 dark:to-slate-950 dark:ring-slate-700">
+                <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-100 p-1 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
                   {avatarSrc ? (
                     <img
                       src={avatarSrc}
@@ -209,7 +209,7 @@ export function Navbar({
                       className="h-full w-full rounded-full object-cover"
                     />
                   ) : (
-                    <span className="grid h-full w-full place-items-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-[2rem] font-semibold text-white shadow-sm">
+                    <span className="grid h-full w-full place-items-center rounded-full bg-indigo-600 text-[2rem] font-semibold text-white shadow-sm">
                       {initials}
                     </span>
                   )}

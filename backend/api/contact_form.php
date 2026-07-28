@@ -101,7 +101,7 @@ try {
         . '      <td align="center">'
         . '        <table role="presentation" cellpadding="0" cellspacing="0" width="640" style="max-width:640px;width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,0.08);">'
         . '          <tr>'
-        . '            <td style="padding:22px 24px;background:linear-gradient(135deg,#0f766e 0%,#115e59 100%);color:#ffffff;">'
+        . '            <td style="padding:22px 24px;background:#0f766e;color:#ffffff;">'
         . '              <table role="presentation" cellpadding="0" cellspacing="0" width="100%">'
         . '                <tr>'
         . '                  <td style="font-size:12px;line-height:1.4;letter-spacing:0.08em;text-transform:uppercase;opacity:0.82;">' . $safeCompanyName . '</td>'

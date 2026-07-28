@@ -1,9 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Clock3, Mail, Save, ShieldCheck, UserRound } from "lucide-react";
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Briefcase,
+  CalendarDays,
+  Camera,
+  Clock3,
+  Eye,
+  FileText,
+  Hash,
+  Info,
+  KeyRound,
+  Lock,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  Save,
+  ShieldCheck,
+  Tags,
+  UserRound,
+} from "lucide-react";
 import { Button } from "../../components/UI/buttons";
 import { Modal } from "../../components/UI/modal";
 import LoginCaptcha from "../../components/login_UI/login_captcha";
 import { api, resolveBackendAssetUrl } from "../../services/api";
+import { createCaptcha } from "../../utils/captcha";
 import {
   joinPersonName,
   normalizeMiddleName,
@@ -11,6 +33,14 @@ import {
   normalizePersonName,
 } from "../../utils/person_name";
 import { showSuccessToast, useErrorToastState } from "../../utils/feedback";
+import {
+  getFirstFieldError,
+  hasFieldErrors,
+  validatePersonNameField,
+  validatePhoneNumberField,
+  validateSchemaField,
+  validateWithSchema,
+} from "../../utils/field_validation";
 
 const EMPTY_FORM = Object.freeze({
   first_name: "",
@@ -19,33 +49,42 @@ const EMPTY_FORM = Object.freeze({
   phone_number: "",
 });
 
+const PROFILE_FIELD_SCHEMA = {
+  first_name: (value) => validatePersonNameField(value, { required: true, label: "First name" }),
+  middle_name: (value) => validatePersonNameField(value, { label: "Middle name" }),
+  last_name: (value) => validatePersonNameField(value, { required: true, label: "Last name" }),
+  phone_number: (value) => validatePhoneNumberField(value, { label: "Contact number" }),
+};
+
+const PROFILE_FIELD_ORDER = Object.keys(PROFILE_FIELD_SCHEMA);
+
 const ROLE_THEMES = Object.freeze({
   admin: {
-    hero: "bg-gradient-to-br from-slate-950 via-sky-700 to-cyan-800",
+    hero: "bg-sky-800",
     focus: "focus:border-sky-400 focus:ring-sky-100",
     notice: "border-sky-200 bg-sky-50 text-sky-800",
-    softPanel: "border-sky-200 bg-sky-50/70 text-sky-900",
+    iconTile: "border-sky-100 bg-sky-50 text-sky-700",
     button: "bg-sky-700 text-white hover:bg-sky-800",
   },
   secretary: {
-    hero: "bg-gradient-to-br from-slate-900 via-amber-700 to-orange-900",
+    hero: "bg-amber-800",
     focus: "focus:border-amber-400 focus:ring-amber-100",
     notice: "border-amber-200 bg-amber-50 text-amber-800",
-    softPanel: "border-amber-200 bg-amber-50/70 text-amber-900",
+    iconTile: "border-amber-100 bg-amber-50 text-amber-700",
     button: "bg-amber-700 text-white hover:bg-amber-800",
   },
   accountant: {
-    hero: "bg-gradient-to-br from-slate-900 via-emerald-800 to-teal-900",
+    hero: "bg-emerald-800",
     focus: "focus:border-emerald-400 focus:ring-emerald-100",
     notice: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    softPanel: "border-emerald-200 bg-emerald-50/70 text-emerald-900",
+    iconTile: "border-emerald-100 bg-emerald-50 text-emerald-700",
     button: "bg-emerald-700 text-white hover:bg-emerald-800",
   },
   client: {
-    hero: "bg-gradient-to-br from-slate-900 via-indigo-800 to-violet-900",
+    hero: "bg-indigo-800",
     focus: "focus:border-indigo-400 focus:ring-indigo-100",
     notice: "border-indigo-200 bg-indigo-50 text-indigo-800",
-    softPanel: "border-indigo-200 bg-indigo-50/70 text-indigo-900",
+    iconTile: "border-indigo-100 bg-indigo-50 text-indigo-700",
     button: "bg-indigo-700 text-white hover:bg-indigo-800",
   },
 });
@@ -100,13 +139,6 @@ const ROLE_CONFIG = Object.freeze({
     lockedNotice: "Client status and registration details are managed through Client Management.",
   },
 });
-
-function createCaptcha() {
-  return {
-    a: Math.floor(Math.random() * 90) + 10,
-    b: Math.floor(Math.random() * 9) + 1,
-  };
-}
 
 function createGmailFlowState() {
   return {
@@ -207,8 +239,8 @@ function formatProfileDateTime(value) {
   const timeLabel = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date).toLowerCase();
-  return `${dateLabel} and ${timeLabel}`;
+  }).format(date);
+  return `${dateLabel} · ${timeLabel}`;
 }
 
 function roleScopeLabel(roleKey) {
@@ -218,53 +250,160 @@ function roleScopeLabel(roleKey) {
   return "Client account access";
 }
 
-function buildDetailFields(roleKey, profile, user, displayName, roleLabel, roleInfoLabel) {
+function statusToneClasses(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (!normalized) return "";
+  if (/(approved|active|verified|complete)/.test(normalized)) {
+    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  }
+  if (/(pending|review|waiting|process)/.test(normalized)) {
+    return "border-amber-200 bg-amber-50 text-amber-700";
+  }
+  if (/(reject|declin|inactive|suspend|block|archive)/.test(normalized)) {
+    return "border-rose-200 bg-rose-50 text-rose-700";
+  }
+  return "border-slate-200 bg-white text-slate-700";
+}
+
+function buildDetailSections(roleKey, profile, displayName, roleLabel, roleInfoLabel) {
   if (roleKey === "client") {
     return [
-      ["Full Name", displayName],
-      ["Gmail", profileEmail(profile, user)],
-      ["Contact Number", profilePhone(profile)],
-      [roleInfoLabel, roleLabel],
-      ["Approval Status", profile?.approval_status || profile?.status],
-      ["TIN", profile?.tin_no],
-      ["Address", profile?.address],
-      ["Registered", formatProfileDateTime(profile?.registered_at)],
+      {
+        key: "personal",
+        title: "Personal Information",
+        hint: "Your name and contact details on record",
+        icon: UserRound,
+        fields: [
+          { label: "Full Name", value: displayName, icon: UserRound },
+          { label: "Contact Number", value: profilePhone(profile), icon: Phone },
+          { label: "Address", value: profile?.address, icon: MapPin, full: true },
+        ],
+      },
+      {
+        key: "account",
+        title: "Account Records",
+        hint: "Registration details managed by the office",
+        icon: FileText,
+        fields: [
+          { label: roleInfoLabel, value: roleLabel, icon: ShieldCheck },
+          {
+            label: "Approval Status",
+            value: profile?.approval_status || profile?.status,
+            icon: BadgeCheck,
+            asBadge: true,
+          },
+          { label: "TIN", value: profile?.tin_no, icon: Hash },
+          { label: "Registered", value: formatProfileDateTime(profile?.registered_at), icon: CalendarDays },
+        ],
+      },
     ];
   }
 
   return [
-    ["Full Name", displayName],
-    ["Gmail", profileEmail(profile, user)],
-    ["Contact Number", profilePhone(profile)],
-    ["Position", profile?.employee_position],
-    ["Specialization", specializationLabel(profile)],
-    [roleKey === "admin" ? "Permissions" : "Work Scope", roleKey === "admin" ? roleScopeLabel(roleKey) : roleScopeLabel(roleKey)],
-    [roleInfoLabel, roleLabel],
+    {
+      key: "personal",
+      title: "Personal Information",
+      hint: "Your name and contact details on record",
+      icon: UserRound,
+      fields: [
+        { label: "Full Name", value: displayName, icon: UserRound },
+        { label: "Contact Number", value: profilePhone(profile), icon: Phone },
+      ],
+    },
+    {
+      key: "role",
+      title: "Role & Access",
+      hint: "Assigned by the administrator",
+      icon: ShieldCheck,
+      fields: [
+        { label: "Position", value: profile?.employee_position, icon: Briefcase },
+        { label: "Specialization", value: specializationLabel(profile), icon: Tags },
+        { label: roleInfoLabel, value: roleLabel, icon: ShieldCheck },
+        {
+          label: roleKey === "admin" ? "Permissions" : "Work Scope",
+          value: roleScopeLabel(roleKey),
+          icon: KeyRound,
+          full: true,
+        },
+      ],
+    },
   ];
 }
 
-function InfoField({ label, value }) {
+function SectionCard({ icon: Icon, title, hint, action, theme, children }) {
   return (
-    <div className="min-h-[76px] rounded-lg border border-slate-200 bg-slate-50/80 px-4 py-3">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">{label}</div>
-      <div className="mt-1 break-words text-sm font-medium text-slate-900">{value || "-"}</div>
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border ${theme.iconTile}`}>
+            <Icon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
+            {hint ? <p className="text-xs text-slate-500">{hint}</p> : null}
+          </div>
+        </div>
+
+        {action}
+      </header>
+
+      <div className="px-4 py-4">{children}</div>
+    </section>
+  );
+}
+
+function FieldGrid({ children }) {
+  return <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>;
+}
+
+function InfoField({ label, value, icon: Icon, full = false, asBadge = false }) {
+  const text = String(value ?? "").trim();
+  const badgeTone = asBadge && text ? statusToneClasses(text) : "";
+
+  return (
+    <div
+      className={`rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-3 ${full ? "sm:col-span-2" : ""}`}
+    >
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+        {Icon ? <Icon className="h-3.5 w-3.5 shrink-0" /> : null}
+        <span className="truncate">{label}</span>
+      </div>
+
+      {badgeTone ? (
+        <span className={`mt-1.5 inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badgeTone}`}>
+          {text}
+        </span>
+      ) : (
+        <p className="mt-1 break-words text-sm font-medium text-slate-900">{text || "—"}</p>
+      )}
     </div>
   );
 }
 
-function ProfileInput({ label, value, onChange, placeholder, theme }) {
+function ProfileInput({ label, value, onChange, onBlur, placeholder, theme, hint, error, maxLength, inputMode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+      <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
         {label}
       </span>
       <input
         type="text"
         value={value}
         onChange={onChange}
-        className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:ring-4 ${theme.focus}`}
+        onBlur={onBlur}
+        maxLength={maxLength}
+        inputMode={inputMode}
+        aria-invalid={error ? "true" : "false"}
+        className={`w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:ring-4 ${
+          error ? "border-rose-400 focus:ring-rose-500/20" : `border-slate-300 ${theme.focus}`
+        }`}
         placeholder={placeholder}
       />
+      {error ? (
+        <span className="mt-1 block text-xs text-rose-600">{error}</span>
+      ) : hint ? (
+        <span className="mt-1 block text-xs text-slate-500">{hint}</span>
+      ) : null}
     </label>
   );
 }
@@ -298,6 +437,7 @@ export default function SharedProfileModal({
   const [error, setError] = useErrorToastState("");
   const [isEditing, setIsEditing] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [, setSaveError] = useErrorToastState("");
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -422,11 +562,13 @@ export default function SharedProfileModal({
     () => formatProfileDateTime(profile?.updated_at ?? user?.updated_at ?? profile?.registered_at),
     [profile, user]
   );
-  const detailFields = useMemo(
-    () => buildDetailFields(roleKey, profile || {}, user || {}, displayName, roleLabel, profileCopy.roleInfoLabel),
-    [displayName, profile, profileCopy.roleInfoLabel, roleKey, roleLabel, user]
+  const detailSections = useMemo(
+    () => buildDetailSections(roleKey, profile || {}, displayName, roleLabel, profileCopy.roleInfoLabel),
+    [displayName, profile, profileCopy.roleInfoLabel, roleKey, roleLabel]
   );
   const busy = saving || uploadingImage || gmailFlow.loading;
+  const heroSpecialization = specializationLabel(profile);
+  const canUploadImage = isEditing && !readOnly;
 
   const handleClose = () => {
     if (busy) return;
@@ -438,15 +580,25 @@ export default function SharedProfileModal({
 
   const handleChange = (field) => (event) => {
     const value = event?.target?.value ?? "";
+    setFieldErrors((current) => (current[field] ? { ...current, [field]: "" } : current));
     setForm((current) => ({
       ...current,
       [field]: value,
     }));
   };
 
+  const handleFieldBlur = (field) => (event) => {
+    const value = event?.target?.value ?? "";
+    setFieldErrors((current) => ({
+      ...current,
+      [field]: validateSchemaField(PROFILE_FIELD_SCHEMA, field, value),
+    }));
+  };
+
   const handleStartEdit = () => {
     if (readOnly) return;
     setForm(createFormState(profile));
+    setFieldErrors({});
     setSaveError("");
     setIsEditing(true);
   };
@@ -541,8 +693,10 @@ export default function SharedProfileModal({
     const lastName = normalizePersonName(form.last_name);
     const phoneNumber = String(form.phone_number || "").trim();
 
-    if (!firstName || !lastName) {
-      setSaveError("First name and last name are required.");
+    const validationErrors = validateWithSchema(PROFILE_FIELD_SCHEMA, form);
+    setFieldErrors(validationErrors);
+    if (hasFieldErrors(validationErrors)) {
+      setSaveError(getFirstFieldError(validationErrors, PROFILE_FIELD_ORDER));
       return;
     }
 
@@ -777,18 +931,15 @@ export default function SharedProfileModal({
         <Save className="h-4 w-4" />
         {saving ? "Saving..." : "Save Changes"}
       </Button>
-      <Button variant="secondary" onClick={handleClose} disabled={busy}>
-        Close
-      </Button>
     </>
   ) : (
     <>
-      <Button onClick={handleStartEdit} disabled={loading || busy || !profile} className={theme.button}>
-        <UserRound className="h-4 w-4" />
-        Edit Profile
-      </Button>
       <Button variant="secondary" onClick={handleClose} disabled={busy}>
         Close
+      </Button>
+      <Button onClick={handleStartEdit} disabled={loading || busy || !profile} className={theme.button}>
+        <Pencil className="h-4 w-4" />
+        Edit Profile
       </Button>
     </>
   );
@@ -801,23 +952,29 @@ export default function SharedProfileModal({
       description={readOnly ? "View this client account in read-only mode while signed in from a staff account." : profileCopy.description}
       size="lg"
       footer={footer}
+      bodyClassName="bg-slate-50/70"
     >
       {loading ? (
         <div className="space-y-4">
-          <div className="h-28 animate-pulse rounded-lg bg-slate-100" />
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="h-20 animate-pulse rounded-lg bg-slate-100" />
-            <div className="h-20 animate-pulse rounded-lg bg-slate-100" />
-            <div className="h-20 animate-pulse rounded-lg bg-slate-100" />
-            <div className="h-20 animate-pulse rounded-lg bg-slate-100" />
+          <div className="h-32 animate-pulse rounded-xl bg-slate-200/70" />
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div className="h-4 w-44 animate-pulse rounded bg-slate-200/70" />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+            </div>
           </div>
+          <div className="h-24 animate-pulse rounded-xl bg-slate-200/70" />
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
+        <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <input
             ref={fileInputRef}
             type="file"
@@ -826,130 +983,184 @@ export default function SharedProfileModal({
             className="hidden"
           />
 
-          <div className={`flex flex-col items-center gap-4 rounded-lg px-5 py-6 text-center text-white shadow-lg sm:flex-row sm:items-center sm:text-left ${theme.hero}`}>
-            {profileImageUrl ? (
-              <img
-                src={profileImageUrl}
-                alt={displayName}
-                className="h-24 w-24 rounded-lg border border-white/20 object-cover shadow-lg"
-              />
-            ) : (
-              <div className="grid h-24 w-24 place-items-center rounded-lg border border-white/15 bg-white/10 text-2xl font-bold tracking-wide">
-                {initials}
-              </div>
-            )}
+          <div className={`overflow-hidden rounded-xl px-5 py-5 text-white shadow-sm ring-1 ring-black/5 sm:px-6 ${theme.hero}`}>
+            <div className="flex flex-col gap-5 md:flex-row md:items-center">
+              <div className="flex min-w-0 flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-5 md:flex-1">
+                <div className="shrink-0">
+                  <div className="relative">
+                    {profileImageUrl ? (
+                      <img
+                        src={profileImageUrl}
+                        alt={displayName}
+                        className="h-20 w-20 rounded-xl object-cover ring-2 ring-white/25 sm:h-24 sm:w-24"
+                      />
+                    ) : (
+                      <div className="grid h-20 w-20 place-items-center rounded-xl bg-white/10 text-xl font-bold tracking-wide ring-2 ring-white/25 sm:h-24 sm:w-24 sm:text-2xl">
+                        {initials}
+                      </div>
+                    )}
 
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                <div className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-100">
-                  {roleLabel}
-                </div>
-                {specializationLabel(profile) ? (
-                  <div className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-100">
-                    {specializationLabel(profile)}
+                    {canUploadImage ? (
+                      <button
+                        type="button"
+                        onClick={handleChooseImage}
+                        disabled={uploadingImage || saving}
+                        title="Change profile photo"
+                        aria-label="Change profile photo"
+                        className="absolute -bottom-2 -right-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-700 shadow-md ring-1 ring-slate-200 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <Camera className="h-4 w-4" />
+                      </button>
+                    ) : null}
                   </div>
-                ) : null}
+
+                  {canUploadImage ? (
+                    <p className="mt-3 text-center text-[10px] font-medium text-white/70">
+                      {uploadingImage ? "Uploading..." : "JPG, PNG, GIF, WEBP"}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="min-w-0 flex-1 text-center sm:text-left">
+                  <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white ring-1 ring-white/20">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {roleLabel}
+                    </span>
+                    {heroSpecialization ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/90 ring-1 ring-white/15">
+                        <Tags className="h-3.5 w-3.5" />
+                        {heroSpecialization}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <h3 className="mt-3 break-words text-xl font-semibold leading-tight text-white sm:text-2xl">
+                    {displayName}
+                  </h3>
+
+                  <div className="mt-2 flex flex-col items-center gap-1.5 text-sm text-white/80 sm:items-start">
+                    <span className="inline-flex max-w-full items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 shrink-0" />
+                      <span className="break-all">{currentEmail || "—"}</span>
+                    </span>
+                    {profilePhone(profile) ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Phone className="h-3.5 w-3.5 shrink-0" />
+                        {profilePhone(profile)}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
               </div>
-              <h3 className="mt-3 break-words text-2xl font-semibold text-white">{displayName}</h3>
-              <p className="mt-1 break-all text-sm text-slate-200">{currentEmail || "-"}</p>
+
+              <div className="w-full shrink-0 border-t border-white/15 pt-4 md:w-auto md:max-w-[10.5rem] md:border-l md:border-t-0 md:pl-5 md:pt-0">
+                <div className="flex items-center justify-center gap-2.5 md:flex-col md:items-start md:gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/60">
+                    <Clock3 className="h-3.5 w-3.5" />
+                    Last Updated
+                  </span>
+                  <span className="break-words text-xs font-semibold text-white">{lastUpdatedLabel}</span>
+                </div>
+              </div>
             </div>
           </div>
 
           {readOnly ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Staff access to client accounts is view-only. Editing and uploads are disabled.
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <Eye className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Staff access to client accounts is view-only. Editing and uploads are disabled.</span>
             </div>
           ) : null}
 
           {isEditing && !readOnly ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <ProfileInput
-                label="First Name"
-                value={form.first_name}
-                onChange={handleChange("first_name")}
-                placeholder="Enter first name"
-                theme={theme}
-              />
-              <ProfileInput
-                label="Middle Name"
-                value={form.middle_name}
-                onChange={handleChange("middle_name")}
-                placeholder="Optional"
-                theme={theme}
-              />
-              <ProfileInput
-                label="Last Name"
-                value={form.last_name}
-                onChange={handleChange("last_name")}
-                placeholder="Enter last name"
-                theme={theme}
-              />
-              <ProfileInput
-                label="Contact Number"
-                value={form.phone_number}
-                onChange={handleChange("phone_number")}
-                placeholder="Enter contact number"
-                theme={theme}
-              />
+            <SectionCard
+              icon={Pencil}
+              title="Edit Personal Information"
+              hint="Only the fields below can be changed"
+              theme={theme}
+            >
+              <FieldGrid>
+                <ProfileInput
+                  label="First Name"
+                  value={form.first_name}
+                  onChange={handleChange("first_name")}
+                  onBlur={handleFieldBlur("first_name")}
+                  maxLength={50}
+                  error={fieldErrors.first_name}
+                  placeholder="Enter first name"
+                  theme={theme}
+                />
+                <ProfileInput
+                  label="Middle Name"
+                  value={form.middle_name}
+                  onChange={handleChange("middle_name")}
+                  onBlur={handleFieldBlur("middle_name")}
+                  maxLength={50}
+                  error={fieldErrors.middle_name}
+                  placeholder="Optional"
+                  theme={theme}
+                />
+                <ProfileInput
+                  label="Last Name"
+                  value={form.last_name}
+                  onChange={handleChange("last_name")}
+                  onBlur={handleFieldBlur("last_name")}
+                  maxLength={50}
+                  error={fieldErrors.last_name}
+                  placeholder="Enter last name"
+                  theme={theme}
+                />
+                <ProfileInput
+                  label="Contact Number"
+                  value={form.phone_number}
+                  onChange={handleChange("phone_number")}
+                  onBlur={handleFieldBlur("phone_number")}
+                  maxLength={20}
+                  inputMode="tel"
+                  error={fieldErrors.phone_number}
+                  placeholder="09171234567"
+                  theme={theme}
+                />
+              </FieldGrid>
 
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-4 sm:col-span-2">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                      Profile Image
-                    </div>
-                    <div className="mt-1 text-sm text-slate-600">JPG, PNG, GIF, WEBP up to 5MB</div>
-                  </div>
-
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleChooseImage}
-                    disabled={uploadingImage || saving}
-                  >
-                    <Camera className="h-4 w-4" />
-                    {uploadingImage ? "Uploading..." : "Upload Image"}
-                  </Button>
-                </div>
+              <div className={`mt-4 flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs ${theme.notice}`}>
+                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{profileCopy.lockedNotice}</span>
               </div>
-
-              <div className={`rounded-lg border px-4 py-4 text-sm sm:col-span-2 ${theme.notice}`}>
-                {profileCopy.lockedNotice}
-              </div>
-            </div>
+            </SectionCard>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {detailFields.map(([label, value]) => (
-                <InfoField key={label} label={label} value={value} />
-              ))}
-            </div>
+            detailSections.map((section) => (
+              <SectionCard
+                key={section.key}
+                icon={section.icon}
+                title={section.title}
+                hint={section.hint}
+                theme={theme}
+              >
+                <FieldGrid>
+                  {section.fields.map((field) => (
+                    <InfoField
+                      key={field.label}
+                      label={field.label}
+                      value={field.value}
+                      icon={field.icon}
+                      full={field.full}
+                      asBadge={field.asBadge}
+                    />
+                  ))}
+                </FieldGrid>
+              </SectionCard>
+            ))
           )}
 
-          <div className={`rounded-lg border px-4 py-4 ${theme.softPanel}`}>
-            <div className="flex items-center gap-3">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/80 text-slate-700">
-                <Clock3 className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                  Last Profile Updated
-                </div>
-                <div className="mt-0.5 break-words text-sm font-semibold text-slate-900">{lastUpdatedLabel}</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Mail className="h-4 w-4" />
-                  Gmail
-                </div>
-                <div className="mt-1 break-all text-sm text-slate-600">{currentEmail || "-"}</div>
-              </div>
-
-              {!readOnly ? (
+          <SectionCard
+            icon={Lock}
+            title="Account & Security"
+            hint="Sign-in address used for notifications and recovery"
+            theme={theme}
+            action={
+              !readOnly ? (
                 <Button
                   size="sm"
                   onClick={handleStartGmailChange}
@@ -957,15 +1168,35 @@ export default function SharedProfileModal({
                   className={theme.button}
                 >
                   <ShieldCheck className="h-4 w-4" />
-                  {gmailFlow.loadingAction === "send-code" ? "Sending..." : gmailFlow.loadingAction === "verify-code" ? "Verifying..." : "Change Gmail"}
+                  {gmailFlow.loadingAction === "send-code"
+                    ? "Sending..."
+                    : gmailFlow.loadingAction === "verify-code"
+                      ? "Verifying..."
+                      : "Change Gmail"}
                 </Button>
-              ) : null}
+              ) : null
+            }
+          >
+            <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600">
+                <Mail className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                  Gmail Address
+                </div>
+                <div className="break-all text-sm font-medium text-slate-900">{currentEmail || "—"}</div>
+              </div>
             </div>
 
             {gmailFlow.step === "new-email" ? (
-              <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-3.5">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                  Step 1 of 2 &middot; Request Code
+                </div>
+
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                     New Gmail
                   </span>
                   <input
@@ -985,6 +1216,9 @@ export default function SharedProfileModal({
                     className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:ring-4 ${theme.focus}`}
                     placeholder="name@gmail.com"
                   />
+                  <span className="mt-1 block text-xs text-slate-500">
+                    A confirmation code will be sent to your current Gmail.
+                  </span>
                 </label>
 
                 <LoginCaptcha
@@ -1007,15 +1241,21 @@ export default function SharedProfileModal({
                   }
                 />
 
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
                   <Button
                     variant="secondary"
+                    size="sm"
                     onClick={() => setGmailFlow(createGmailFlowState())}
                     disabled={gmailFlow.loading}
                   >
                     Cancel
                   </Button>
-                  <Button onClick={handleConfirmGmailChange} disabled={gmailFlow.loading} className={theme.button}>
+                  <Button
+                    size="sm"
+                    onClick={handleConfirmGmailChange}
+                    disabled={gmailFlow.loading}
+                    className={theme.button}
+                  >
                     <Mail className="h-4 w-4" />
                     {gmailFlow.loadingAction === "send-code" ? "Sending..." : "Send Code"}
                   </Button>
@@ -1024,7 +1264,11 @@ export default function SharedProfileModal({
             ) : null}
 
             {gmailFlow.step === "code" ? (
-              <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-3.5">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                  Step 2 of 2 &middot; Confirm Code
+                </div>
+
                 {gmailFlow.notice ? (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
                     {gmailFlow.notice}
@@ -1033,7 +1277,7 @@ export default function SharedProfileModal({
                 ) : null}
 
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                     Confirmation Code
                   </span>
                   <input
@@ -1047,18 +1291,23 @@ export default function SharedProfileModal({
                         error: "",
                       })
                     }
-                    className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:ring-4 ${theme.focus}`}
-                    placeholder="6-digit code"
+                    className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-center text-base font-semibold tracking-[0.4em] text-slate-900 outline-none transition focus:ring-4 ${theme.focus}`}
+                    placeholder="000000"
                   />
                 </label>
 
-                <div className="text-xs text-slate-500">
-                  Pending Gmail: <span className="break-all font-semibold text-slate-700">{gmailFlow.pendingEmail || gmailFlow.newEmail}</span>
+                <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <Mail className="h-3.5 w-3.5 shrink-0" />
+                  Pending Gmail:
+                  <span className="break-all font-semibold text-slate-700">
+                    {gmailFlow.pendingEmail || gmailFlow.newEmail}
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
                   <Button
                     variant="secondary"
+                    size="sm"
                     onClick={() =>
                       updateGmailFlow({
                         step: "new-email",
@@ -1078,24 +1327,32 @@ export default function SharedProfileModal({
                   </Button>
                   <Button
                     variant="secondary"
+                    size="sm"
                     onClick={() => setGmailFlow(createGmailFlowState())}
                     disabled={gmailFlow.loading}
                   >
                     Cancel
                   </Button>
-                  <Button onClick={handleVerifyGmailChangeCode} disabled={gmailFlow.loading} className={theme.button}>
+                  <Button
+                    size="sm"
+                    onClick={handleVerifyGmailChangeCode}
+                    disabled={gmailFlow.loading}
+                    className={theme.button}
+                  >
                     <ShieldCheck className="h-4 w-4" />
                     {gmailFlow.loadingAction === "verify-code" ? "Verifying..." : "Verify and Change"}
                   </Button>
                 </div>
               </div>
             ) : null}
+
             {gmailFlow.error ? (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                {gmailFlow.error}
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{gmailFlow.error}</span>
               </div>
             ) : null}
-          </div>
+          </SectionCard>
         </div>
       )}
     </Modal>

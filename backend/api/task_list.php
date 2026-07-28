@@ -274,6 +274,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 try {
     $sessionUser = monitoring_require_auth();
+    // Read-only endpoint: drop the session lock so concurrent polls do not serialise.
+    monitoring_release_session_lock();
     $clientId = isset($_GET['client_id']) ? (int)$_GET['client_id'] : 0;
     $listView = normalizeTaskListView($_GET['view'] ?? '');
     $isLeanList = $listView !== 'full';

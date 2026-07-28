@@ -66,14 +66,20 @@ export default function LoginForm({
         <p className="mt-0.5 text-[11px] text-slate-500">Sign in to continue to your account.</p>
       </div>
 
-      <form className="relative space-y-3.5 p-4 sm:p-5" onSubmit={onSubmit}>
+      {/* noValidate keeps submit handling in JS: the account identifier is an
+          email, but the browser's own bubble would pre-empt the server message. */}
+      <form className="relative space-y-3.5 p-4 sm:p-5" onSubmit={onSubmit} noValidate>
         <AuthInput
           id="username"
           inputRef={usernameRef}
           label="Email"
+          type="email"
           value={username}
           onChange={onUsernameChange}
           placeholder="Enter your email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           rightAdornment={
             <span className="pointer-events-none text-slate-400">
               <UserIcon />
@@ -88,12 +94,14 @@ export default function LoginForm({
           value={password}
           onChange={onPasswordChange}
           placeholder="Enter your password"
+          autoComplete="current-password"
           rightAdornment={
             <button
               type="button"
               onClick={onTogglePassword}
               className="rounded-lg px-1.5 py-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
               aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
             >
               {showPassword ? <EyeIcon /> : <EyeOffIcon />}
             </button>

@@ -44,6 +44,7 @@ import {
   buildPendingNewClientRegistrationMessage,
 } from "../utils/client_attention";
 import { filterNavItemsByAccess } from "../utils/module_permissions";
+import { buildReportNavChildren } from "../Pages/reports/report_registry";
 import { buildPendingPaymentProcessingMessage } from "../utils/payment_attention";
 import {
   buildPendingAppointmentRequestMessage,
@@ -233,10 +234,14 @@ export const adminNavItems = [
   {
     key: "reports",
     label: "Reports",
-    to: "/admin/reports",
     icon: <BarChart3 {...sidebarIconProps} />,
     sectionLabel: "Insights",
     accessKey: "reports",
+    children: buildReportNavChildren({
+      basePath: "/admin",
+      roleKey: "admin",
+      iconProps: sidebarIconProps,
+    }),
   },
   {
     key: "user-management",

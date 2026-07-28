@@ -450,18 +450,6 @@ function getClientDisplayName(client) {
   return fullName || client?.email || (clientId ? `Client #${clientId}` : "Client");
 }
 
-function getPersonDisplayName(person, fallback = "") {
-  if (!person || typeof person !== "object") return fallback;
-  const fullName = joinPersonName([
-    person?.first_name ?? person?.employee_first_name,
-    person?.middle_name ?? person?.employee_middle_name,
-    person?.last_name ?? person?.employee_last_name,
-  ]);
-  if (fullName) return fullName;
-  const alt = String(person?.username || person?.email || person?.name || "").trim();
-  return alt || fallback;
-}
-
 function getClientSecondaryLabel(client) {
   const clientId = getClientId(client);
   return String(
@@ -1592,24 +1580,9 @@ export default function SecretaryTaskManagement() {
           await refreshTasks({ force: true });
         } catch (_) { }
 
-        const selectedAccountant =
-          (Array.isArray(matchingAccountants) ? matchingAccountants : []).find(
-            (accountant) => String(accountant?.id) === String(form.accountant_id)
-          ) ||
-          (Array.isArray(accountants) ? accountants : []).find(
-            (accountant) => String(accountant?.id) === String(form.accountant_id)
-          );
-        const selectedClient = findClientById(activeClients, selectedClientId) || findClientById(clients, selectedClientId);
-
-        notifyTaskCreated({
-          secretaryName: getPersonDisplayName(user, ""),
-          accountantName: getPersonDisplayName(selectedAccountant, ""),
-          clientName: selectedClient ? getClientDisplayName(selectedClient) : "",
-          secretaryId: user?.id,
-          accountantId: form.accountant_id,
-          clientId: selectedClientId,
-          clientUserId: selectedClient?.user_id,
-        });
+        // task_create.php writes the notification rows; this just pulls them in. It takes
+        // no arguments - the descriptive payload that used to be passed here was discarded.
+        notifyTaskCreated();
 
         showSuccessToast("Task created successfully.");
         // After creating, reset the whole create-task form (client/assignee/priority/due date/etc.)

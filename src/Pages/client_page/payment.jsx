@@ -375,18 +375,18 @@ function PaymentMethodSkeleton() {
     <section className="rounded-[28px] border border-slate-200 bg-white px-5 py-5 sm:px-6 sm:py-6">
       <div className="animate-pulse space-y-4">
         <div className="space-y-2">
-          <div className="h-5 w-36 rounded bg-slate-200" />
+          <div className="h-5 w-36 rounded bg-slate-200 dark:bg-slate-700" />
           <div className="h-4 w-72 rounded bg-slate-100" />
         </div>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.95fr)]">
           <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <div className="h-3 w-24 rounded bg-slate-200" />
+                <div className="h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
                 <div className="h-11 rounded-2xl bg-white" />
               </div>
               <div className="space-y-2">
-                <div className="h-3 w-20 rounded bg-slate-200" />
+                <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-700" />
                 <div className="h-11 rounded-2xl bg-white" />
               </div>
             </div>
@@ -966,7 +966,7 @@ export default function PaymentPage() {
           <section className="rounded-[28px] border border-slate-200 bg-white px-5 py-5 sm:px-6 sm:py-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1">
-                <h2 className="text-lg font-semibold text-slate-950">Payment method</h2>
+                <h2 className="text-lg font-semibold text-slate-900">Payment method</h2>
                 <p className="text-sm text-slate-500">
                   Choose from the payment methods currently stored in the database.
                 </p>
@@ -1038,7 +1038,7 @@ export default function PaymentPage() {
                   <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-700">
                     Selected method
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-slate-950">
+                  <div className="mt-1 text-sm font-semibold text-slate-900">
                     {paymentMethodSummaryLabel}
                   </div>
                   <div className="mt-1 text-sm leading-6 text-slate-500">
@@ -1128,11 +1128,11 @@ export default function PaymentPage() {
             </div>
           </section>
 
-          <section className="rounded-[28px] border border-slate-200 bg-[linear-gradient(180deg,rgba(248,250,252,0.88),rgba(255,255,255,1))] px-5 py-5 sm:px-6 sm:py-6">
+          <section className="rounded-[28px] border border-slate-200 bg-white px-5 py-5 transition-colors sm:px-6 sm:py-6">
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]">
               <div className="space-y-4">
                 <div className="space-y-1">
-                  <h2 className="text-lg font-semibold text-slate-950">Upload receipt</h2>
+                  <h2 className="text-lg font-semibold text-slate-900">Upload receipt</h2>
                   <p className="text-sm leading-6 text-slate-500">
                     {isPaymentPaid
                       ? "This payment is complete. No further receipt upload is needed."
@@ -1167,7 +1167,7 @@ export default function PaymentPage() {
                         setFileError("");
                       }}
                       placeholder={selectedMethod ? getReferencePlaceholder(selectedMethod) : "Select method first"}
-                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400"
+                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                     />
                     {selectedMethod && normalizedReferenceNumber && referenceValidationMessage ? (
                       <span className="block text-xs leading-5 text-rose-600">
@@ -1189,7 +1189,7 @@ export default function PaymentPage() {
                         setPaymentDate(event.target.value);
                         setFileError("");
                       }}
-                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400"
+                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                     />
                   </label>
                 </div>
@@ -1217,7 +1217,7 @@ export default function PaymentPage() {
                       </div>
 
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-950">
+                        <div className="text-sm font-semibold text-slate-900">
                           {receiptFile
                             ? receiptFile.name
                             : existingReceiptPreviewUrl

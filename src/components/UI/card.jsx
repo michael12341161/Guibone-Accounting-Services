@@ -2,11 +2,11 @@ import React from "react";
 import { cn } from "../../lib/utils";
 
 const CARD_VARIANTS = {
-  default: "border-slate-200 bg-white text-slate-900",
-  muted: "border-slate-200 bg-slate-50 text-slate-900",
-  success: "border-emerald-200/60 bg-emerald-50/50 text-emerald-800",
-  warning: "border-amber-200/60 bg-amber-50/60 text-amber-800",
-  danger: "border-rose-200/60 bg-rose-50/60 text-rose-800",
+  default: "border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100",
+  muted: "border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100",
+  success: "border-emerald-200/60 bg-emerald-50/50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200",
+  warning: "border-amber-200/60 bg-amber-50/60 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200",
+  danger: "border-rose-200/60 bg-rose-50/60 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200",
 };
 
 export function Card({
@@ -22,7 +22,7 @@ export function Card({
   return (
     <Component
       className={cn(
-        "w-full rounded-xl border shadow-sm",
+        "w-full rounded-xl border shadow-sm transition-colors duration-200",
         variantClass,
         compact ? "p-4" : "p-5",
         interactive &&
@@ -55,7 +55,7 @@ export function CardHeader({
           <h3 className="text-sm font-semibold leading-none tracking-tight">{title}</h3>
         )}
         {description && (
-          <p className="text-xs text-slate-500">{description}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{description}</p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -73,7 +73,7 @@ export function CardTitle({ children, className = "" }) {
 
 export function CardDescription({ children, className = "" }) {
   return (
-    <p className={cn("text-xs text-slate-500", className)}>
+    <p className={cn("text-xs text-slate-500 dark:text-slate-400", className)}>
       {children}
     </p>
   );
@@ -98,7 +98,7 @@ export function CardFooter({
   return (
     <div
       className={cn(
-        "mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4",
+        "mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 dark:border-slate-700",
         alignment,
         className
       )}

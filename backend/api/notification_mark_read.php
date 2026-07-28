@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/notification_query.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -71,14 +72,11 @@ try {
     );
     $stmt->execute($params);
 
-    $countStmt = $conn->prepare(
-        'SELECT COUNT(*)
-         FROM notifications
-         WHERE user_id = :uid
-           AND is_read = 0'
+    // Counted through the same path as notification_list.php so the two endpoints
+    // cannot report different unread totals for the same user.
+    $unreadCount = monitoring_count_unread_notifications(
+        monitoring_fetch_current_notifications($conn, $userId)
     );
-    $countStmt->execute([':uid' => $userId]);
-    $unreadCount = (int)($countStmt->fetchColumn() ?: 0);
 
     respond(200, [
         'success' => true,

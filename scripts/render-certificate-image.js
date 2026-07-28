@@ -22,57 +22,47 @@ const FONT_FAMILIES = {
 const THEMES = {
   none: {
     hasDecorations: false,
-    sheet: ["#ffffff", "#ffffff"],
+    sheet: "#ffffff",
     outerBorder: "#e2e8f0",
     innerBorder: "transparent",
     accentStart: "transparent",
-    accentEnd: "transparent",
     sealBorder: "transparent",
-    sealGlow: "transparent",
     footerRule: "transparent",
   },
   classic: {
     hasDecorations: true,
-    sheet: ["#fffdf7", "#fff7ea"],
+    sheet: "#fffaf0",
     outerBorder: "rgba(180, 138, 62, 0.44)",
     innerBorder: "rgba(180, 138, 62, 0.24)",
-    accentStart: "rgba(180, 138, 62, 0.22)",
-    accentEnd: "rgba(244, 200, 94, 0.12)",
+    accentStart: "rgba(180, 138, 62, 0.16)",
     sealBorder: "rgba(180, 138, 62, 0.18)",
-    sealGlow: "rgba(244, 200, 94, 0.2)",
     footerRule: "rgba(180, 138, 62, 0.46)",
   },
   royal: {
     hasDecorations: true,
-    sheet: ["#fbfdff", "#edf4ff"],
+    sheet: "#f5f9ff",
     outerBorder: "rgba(37, 99, 235, 0.4)",
     innerBorder: "rgba(37, 99, 235, 0.2)",
-    accentStart: "rgba(37, 99, 235, 0.24)",
-    accentEnd: "rgba(147, 197, 253, 0.14)",
+    accentStart: "rgba(37, 99, 235, 0.16)",
     sealBorder: "rgba(37, 99, 235, 0.16)",
-    sealGlow: "rgba(96, 165, 250, 0.18)",
     footerRule: "rgba(37, 99, 235, 0.42)",
   },
   emerald: {
     hasDecorations: true,
-    sheet: ["#fbfefb", "#eefcf4"],
+    sheet: "#f5fdf8",
     outerBorder: "rgba(5, 150, 105, 0.4)",
     innerBorder: "rgba(5, 150, 105, 0.2)",
-    accentStart: "rgba(5, 150, 105, 0.2)",
-    accentEnd: "rgba(110, 231, 183, 0.14)",
+    accentStart: "rgba(5, 150, 105, 0.14)",
     sealBorder: "rgba(5, 150, 105, 0.16)",
-    sealGlow: "rgba(52, 211, 153, 0.18)",
     footerRule: "rgba(5, 150, 105, 0.42)",
   },
   rose: {
     hasDecorations: true,
-    sheet: ["#fffdfd", "#fff1f3"],
+    sheet: "#fff7f8",
     outerBorder: "rgba(190, 24, 93, 0.32)",
     innerBorder: "rgba(190, 24, 93, 0.16)",
-    accentStart: "rgba(190, 24, 93, 0.18)",
-    accentEnd: "rgba(253, 164, 175, 0.14)",
+    accentStart: "rgba(190, 24, 93, 0.12)",
     sealBorder: "rgba(190, 24, 93, 0.14)",
-    sealGlow: "rgba(244, 114, 182, 0.16)",
     footerRule: "rgba(190, 24, 93, 0.36)",
   },
 };
@@ -206,10 +196,7 @@ function strokeRoundedRect(ctx, x, y, width, height, radius, strokeStyle, lineWi
 }
 
 function drawTheme(ctx, page, theme) {
-  const sheetGradient = ctx.createLinearGradient(0, 0, 0, page.height);
-  sheetGradient.addColorStop(0, theme.sheet[0]);
-  sheetGradient.addColorStop(1, theme.sheet[1]);
-  ctx.fillStyle = sheetGradient;
+  ctx.fillStyle = theme.sheet;
   ctx.fillRect(0, 0, page.width, page.height);
 
   if (theme.outerBorder !== "transparent") {
@@ -225,32 +212,20 @@ function drawTheme(ctx, page, theme) {
   strokeRoundedRect(ctx, 18, 18, page.width - 36, page.height - 36, 28, theme.outerBorder, 2);
   strokeRoundedRect(ctx, 34, 34, page.width - 68, page.height - 68, 22, theme.innerBorder, 1);
 
-  const accentGradient = ctx.createLinearGradient(56, 42, page.width - 56, 154);
-  accentGradient.addColorStop(0, theme.accentStart);
-  accentGradient.addColorStop(1, theme.accentEnd);
-  fillRoundedRect(ctx, 56, 42, page.width - 112, 112, 34, accentGradient);
+  fillRoundedRect(ctx, 56, 42, page.width - 112, 112, 34, theme.accentStart);
 
-  const sealX = page.width / 2;
-  const sealY = 169;
-  const sealGradient = ctx.createRadialGradient(sealX, sealY, 0, sealX, sealY, 85);
-  sealGradient.addColorStop(0, theme.sealGlow);
-  sealGradient.addColorStop(0.68, "rgba(255, 255, 255, 0)");
-  sealGradient.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.beginPath();
-  ctx.arc(sealX, sealY, 85, 0, Math.PI * 2);
-  ctx.fillStyle = sealGradient;
-  ctx.fill();
+  // The seal is an unfilled ring now that the themes carry no gradient glow.
   if (theme.sealBorder !== "transparent") {
+    const sealX = page.width / 2;
+    const sealY = 169;
+    ctx.beginPath();
+    ctx.arc(sealX, sealY, 85, 0, Math.PI * 2);
     ctx.strokeStyle = theme.sealBorder;
     ctx.lineWidth = 1;
     ctx.stroke();
   }
 
-  const footerGradient = ctx.createLinearGradient(72, page.height - 64, page.width - 72, page.height - 64);
-  footerGradient.addColorStop(0, "rgba(255, 255, 255, 0)");
-  footerGradient.addColorStop(0.5, theme.footerRule);
-  footerGradient.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.fillStyle = footerGradient;
+  ctx.fillStyle = theme.footerRule;
   ctx.fillRect(72, page.height - 64, page.width - 144, 1);
 }
 

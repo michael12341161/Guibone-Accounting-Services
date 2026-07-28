@@ -5,6 +5,7 @@ import RateLimitingSection from "./Rate_Limiting";
 import SecuritySettingsSection from "./Security_Settings";
 import TempMailBlockerSection from "./Tempmail_blocker";
 import { Ban } from "lucide-react";
+import { cn } from "../lib/utils";
 import { useAuth } from "../hooks/useAuth";
 import {
   cleanupDatabaseBackups,
@@ -1862,52 +1863,100 @@ export default function AdminSettings() {
     auditLogs,
   };
 
+  // One button, two shapes: a labelled row for the desktop rail and a compact
+  // pill for the scroller that replaces the rail on narrow screens.
+  const renderSectionNavButton = (card, variant) => {
+    const isActive = activeTab === card.key;
+    const isRail = variant === "rail";
+
+    return (
+      <button
+        key={card.key}
+        type="button"
+        onClick={card.onClick}
+        aria-current={isActive ? "page" : undefined}
+        title={card.desc}
+        className={cn(
+          "group flex gap-3 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
+          isRail
+            ? "w-full items-start px-3 py-2.5"
+            : "shrink-0 items-center whitespace-nowrap border px-3 py-2",
+          isActive && isRail && "bg-indigo-50 text-indigo-900",
+          isActive && !isRail && "border-indigo-200 bg-indigo-50 text-indigo-900 shadow-sm",
+          !isActive && isRail && "text-slate-700 hover:bg-slate-50",
+          !isActive &&
+            !isRail &&
+            "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+        )}
+      >
+        <span
+          className={cn(
+            "flex shrink-0 items-center justify-center rounded-lg transition-colors",
+            isRail ? "h-9 w-9" : "h-7 w-7",
+            isActive ? card.iconBg : "bg-slate-100 text-slate-500 group-hover:text-slate-700"
+          )}
+          aria-hidden
+        >
+          {card.icon}
+        </span>
+
+        <span className="min-w-0">
+          <span className={cn("block text-sm font-semibold", isRail && "truncate")}>{card.title}</span>
+          {isRail ? (
+            <span
+              className={cn(
+                "mt-0.5 line-clamp-2 block text-xs leading-4",
+                isActive ? "text-indigo-700/80" : "text-slate-500"
+              )}
+            >
+              {card.desc}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    );
+  };
+
   return (
-    <div className="p-6">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-slate-800">Settings</h1>
-        <p className="mt-1 text-sm text-slate-500">Administration and configuration</p>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-slate-900">Settings</h1>
+        <p className="mt-1 max-w-2xl text-sm text-slate-600">
+          Administration and configuration for the whole system. Pick a section to review or update it.
+        </p>
       </div>
 
-      <div className="mb-6 overflow-x-auto">
-        <div className="inline-flex min-w-full sm:min-w-0 sm:flex-none rounded-lg bg-slate-100 p-1">
-          <nav className="flex flex-1 gap-1" aria-label="Tabs">
-            {cards.map((card) => (
-              <button
-                key={card.key}
-                type="button"
-                onClick={card.onClick}
-                className={`flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-all ${activeTab === card.key
-                  ? "bg-white text-slate-800 shadow-sm ring-1 ring-black/5"
-                  : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
-                  }`}
-              >
-                <div
-                  className={`flex h-4 w-4 items-center justify-center ${activeTab === card.key ? "text-indigo-600" : "text-slate-400"
-                    }`}
-                  aria-hidden
-                >
-                  {card.icon}
-                </div>
-                <span className="whitespace-nowrap">{card.title}</span>
-              </button>
-            ))}
-          </nav>
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <nav
+          aria-label="Settings sections"
+          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden"
+        >
+          {cards.map((card) => renderSectionNavButton(card, "pill"))}
+        </nav>
+
+        {/* The rail stays in view beside the longer panels, such as Backup. */}
+        <nav
+          aria-label="Settings sections"
+          className="hidden w-72 shrink-0 lg:sticky lg:top-20 lg:block"
+        >
+          <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+            {cards.map((card) => renderSectionNavButton(card, "rail"))}
+          </div>
+        </nav>
+
+        <div className="min-w-0 flex-1">
+          {showSecurity ? <SecuritySettingsSection {...sectionProps} /> : null}
+
+          {showBackup ? <BackupSection {...sectionProps} /> : null}
+
+          {showSystem ? <SystemConfigurationSection {...sectionProps} /> : null}
+
+          {showRateLimit ? <RateLimitingSection {...sectionProps} /> : null}
+
+          {showTempMail ? <TempMailBlockerSection /> : null}
+
+          {showAudit ? <AuditLogsSection {...sectionProps} /> : null}
         </div>
-      </div>
-
-      <div className="min-w-0">
-        {showSecurity ? <SecuritySettingsSection {...sectionProps} /> : null}
-
-        {showBackup ? <BackupSection {...sectionProps} /> : null}
-
-        {showSystem ? <SystemConfigurationSection {...sectionProps} /> : null}
-
-        {showRateLimit ? <RateLimitingSection {...sectionProps} /> : null}
-
-        {showTempMail ? <TempMailBlockerSection /> : null}
-
-        {showAudit ? <AuditLogsSection {...sectionProps} /> : null}
       </div>
     </div>
   );

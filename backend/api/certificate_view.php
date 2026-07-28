@@ -59,7 +59,14 @@ function certificate_view_merge_template_assets(array $template, array $assetTem
     return $merged;
 }
 
-function certificate_view_build_html(PDO $conn, array $row, array $tokens): string
+/**
+ * Builds the certificate once and returns both renderings of it: the HTML used
+ * for on-screen preview and the token-resolved template the PNG renderer needs.
+ *
+ * Certificates stored before templates existed only have `certificate_html`, so
+ * the template comes back empty for those and no image can be produced.
+ */
+function certificate_view_build_document(PDO $conn, array $row, array $tokens): array
 {
     $storedHtml = trim((string)($row['certificate_html'] ?? ''));
     $template = [];
@@ -81,12 +88,31 @@ function certificate_view_build_html(PDO $conn, array $row, array $tokens): stri
     }
 
     if (empty($template)) {
-        return $storedHtml;
+        return ['html' => $storedHtml, 'template' => []];
     }
 
-    return monitoring_certificate_build_html(
-        monitoring_certificate_render_template($template, $tokens)
-    );
+    $renderedTemplate = monitoring_certificate_render_template($template, $tokens);
+
+    return [
+        'html' => monitoring_certificate_build_html($renderedTemplate),
+        'template' => $renderedTemplate,
+    ];
+}
+
+function certificate_view_download_filename(array $row): string
+{
+    $baseName = trim((string)($row['certificate_id'] ?? ''));
+    if ($baseName === '') {
+        $baseName = trim((string)($row['service_name'] ?? ''));
+    }
+    if ($baseName === '') {
+        $baseName = 'certificate';
+    }
+
+    $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '-', $baseName);
+    $safeName = trim(preg_replace('/-+/', '-', (string)$safeName), '-');
+
+    return ($safeName !== '' ? strtolower($safeName) : 'certificate') . '.png';
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
@@ -186,9 +212,40 @@ try {
         ])
     );
 
-    $html = certificate_view_build_html($conn, $row, $tokens);
+    $document = certificate_view_build_document($conn, $row, $tokens);
+    $html = $document['html'];
     if ($html === '') {
         certificate_view_respond(404, ['success' => false, 'message' => 'Certificate preview is not available.']);
+    }
+
+    if (strtolower(trim((string)($_GET['format'] ?? ''))) === 'png') {
+        if (empty($document['template'])) {
+            certificate_view_respond(422, [
+                'success' => false,
+                'message' => 'This certificate was issued without a template, so it cannot be saved as an image.',
+            ]);
+        }
+
+        $png = monitoring_certificate_render_png_attachment($document['template']);
+        if ($png === '') {
+            certificate_view_respond(503, [
+                'success' => false,
+                'message' => 'Certificate image could not be generated. Please contact the administrator.',
+            ]);
+        }
+
+        // Any buffered bytes from an include would corrupt the PNG, so drop them
+        // before the image goes out.
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        header('Content-Type: image/png');
+        header('Content-Disposition: attachment; filename="' . certificate_view_download_filename($row) . '"');
+        header('Content-Length: ' . strlen($png));
+        header('Cache-Control: private, no-store');
+        echo $png;
+        exit;
     }
 
     certificate_view_respond(200, [

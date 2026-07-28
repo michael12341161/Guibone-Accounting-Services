@@ -21,6 +21,24 @@ import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { formatDate } from "../../utils/helpers";
 import { validatePasswordValue } from "../../utils/passwordValidation";
 import {
+  collectFieldErrors,
+  formatPagibigNumber,
+  formatPhilhealthNumber,
+  formatSssNumber,
+  getFirstFieldError,
+  getMaxBirthDateValue,
+  getMinBirthDateValue,
+  hasFieldErrors,
+  validateDateOfBirth,
+  validateEmail,
+  validatePagibigNumber,
+  validatePersonNameField,
+  validatePhilhealthNumber,
+  validatePhoneNumberField,
+  validateSssNumber,
+  validateUsername,
+} from "../../utils/field_validation";
+import {
   showConfirmDialog,
   showDangerConfirmDialog,
   showErrorToast,
@@ -149,6 +167,7 @@ function createInitialForm() {
     username: "",
     email: "",
     password: "",
+    confirm_password: "",
     role: "",
     employee: {
       first_name: "",
@@ -233,50 +252,63 @@ function syncEmployeeSpecializationForRole(employee, role, roleChoices = [], spe
   };
 }
 
-function isValidPhoneNumber(value) {
-  const normalized = String(value || "").trim();
-  if (!normalized) return true;
-  return /^(\+63|0)?\d{10}$/.test(normalized.replace(/[^\d+]/g, ""));
-}
+const USER_FIELD_ORDER = [
+  "username",
+  "email",
+  "password",
+  "confirm_password",
+  "role",
+  "first_name",
+  "middle_name",
+  "last_name",
+  "date_of_birth",
+  "phone_number",
+  "sss_account_number",
+  "pagibig_account_number",
+  "philhealth_account_number",
+];
 
-function isValidDateOfBirth(value) {
-  const normalized = String(value || "").trim();
-  if (!normalized) return true;
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return false;
-  const today = new Date();
-  if (date > today) return false;
-  let age = today.getFullYear() - date.getFullYear();
-  const monthDelta = today.getMonth() - date.getMonth();
-  if (monthDelta < 0 || (monthDelta === 0 && today.getDate() < date.getDate())) {
-    age -= 1;
-  }
-  return age >= 18 && age <= 100;
-}
+/**
+ * Field-level rules for the whole user form. Returns `{ field: message }` so
+ * each message can be rendered under its own input instead of in a toast.
+ */
+function validateUserForm(form, { isCreateMode = true, maxPasswordLength } = {}) {
+  const employee = form?.employee || {};
 
-function isValidGovernmentAccountNumber(value) {
-  const normalized = String(value || "").trim();
-  if (!normalized) return true;
-  return /^[0-9-]{6,20}$/.test(normalized);
-}
-
-function validateEmployeeDetails(employee) {
-  if (!isValidPhoneNumber(employee?.phone_number)) {
-    return "Enter a valid phone number.";
-  }
-  if (!isValidDateOfBirth(employee?.date_of_birth)) {
-    return "Enter a valid date of birth for an employee aged 18 to 100.";
-  }
-  if (!isValidGovernmentAccountNumber(employee?.sss_account_number)) {
-    return "Enter a valid SSS account number.";
-  }
-  if (!isValidGovernmentAccountNumber(employee?.pagibig_account_number)) {
-    return "Enter a valid Pag-IBIG account number.";
-  }
-  if (!isValidGovernmentAccountNumber(employee?.philhealth_account_number)) {
-    return "Enter a valid PhilHealth account number.";
-  }
-  return "";
+  return collectFieldErrors({
+    username: () => validateUsername(form?.username, { required: true, label: "Username" }),
+    email: () => validateEmail(form?.email, { required: true, label: "Email" }),
+    role: () => (String(form?.role || "").trim() ? "" : "Select a role for this user."),
+    password: () =>
+      isCreateMode
+        ? ""
+        : validatePasswordValue(form?.password, { maxPasswordLength, required: false }),
+    // Only meaningful once a new password has been typed: leaving both blank
+    // keeps the current password, which is the documented default here.
+    confirm_password: () => {
+      if (isCreateMode) return "";
+      const password = String(form?.password || "");
+      if (!password) return "";
+      const confirmation = String(form?.confirm_password || "");
+      if (!confirmation) return "Re-enter the new password to confirm it.";
+      return password === confirmation ? "" : "Passwords do not match.";
+    },
+    first_name: () =>
+      validatePersonNameField(employee.first_name, { required: true, label: "First name" }),
+    middle_name: () => validatePersonNameField(employee.middle_name, { label: "Middle name" }),
+    last_name: () =>
+      validatePersonNameField(employee.last_name, { required: true, label: "Last name" }),
+    date_of_birth: () =>
+      validateDateOfBirth(employee.date_of_birth, {
+        label: "Date of birth",
+        subject: "An employee",
+      }),
+    phone_number: () =>
+      validatePhoneNumberField(employee.phone_number, { label: "Phone number" }),
+    sss_account_number: () => validateSssNumber(employee.sss_account_number),
+    pagibig_account_number: () => validatePagibigNumber(employee.pagibig_account_number),
+    philhealth_account_number: () => validatePhilhealthNumber(employee.philhealth_account_number),
+  });
 }
 
 function isAdminRoleName(value) {
@@ -401,6 +433,7 @@ function prepareUserFormState(source, roleChoices = [], specializationTypes = []
     username: String(source?.username || ""),
     email: String(source?.email || ""),
     password: String(source?.password || ""),
+    confirm_password: String(source?.confirm_password || ""),
     role,
     employee: syncEmployeeSpecializationForRole(nextEmployee, role, roleChoices, specializationTypes),
   };
@@ -425,6 +458,8 @@ const UserFormModal = React.memo(function UserFormModal({
   const [form, setForm] = useState(() => prepareUserFormState(initialForm, roleChoices, specializationTypes));
   const [emailCheckError, setEmailCheckError] = useState("");
   const [emailChecking, setEmailChecking] = useState(false);
+  const [touched, setTouched] = useState({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const emailCheckRequestRef = useRef(0);
   const previousOpenRef = useRef(open);
   const previousInitialFormRef = useRef(initialForm);
@@ -447,6 +482,35 @@ const UserFormModal = React.memo(function UserFormModal({
   );
   const hasSelectedRole = Boolean(normalizedFormRole);
 
+  const fieldErrors = useMemo(
+    () => validateUserForm(form, { isCreateMode, maxPasswordLength }),
+    [form, isCreateMode, maxPasswordLength]
+  );
+
+  // Show a message only once the user has left the field, or once they have
+  // tried to submit — the same moment Gmail reveals its inline errors.
+  const errorFor = useCallback(
+    (field) => {
+      if (!submitAttempted && !touched[field]) return "";
+      return fieldErrors[field] || "";
+    },
+    [fieldErrors, submitAttempted, touched]
+  );
+
+  const markTouched = useCallback((event) => {
+    const field = event?.target?.name;
+    if (!field) return;
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  }, []);
+
+  const inputClassFor = useCallback(
+    (field) =>
+      errorFor(field)
+        ? fieldClassName.replace("border-slate-300", "border-rose-300")
+        : fieldClassName,
+    [errorFor, fieldClassName]
+  );
+
   useEffect(() => {
     const isOpening = open && !previousOpenRef.current;
     const initialFormChanged = open && previousInitialFormRef.current !== initialForm;
@@ -455,6 +519,8 @@ const UserFormModal = React.memo(function UserFormModal({
       setForm(prepareUserFormState(initialForm, roleChoices, specializationTypes));
       setEmailCheckError("");
       setEmailChecking(false);
+      setTouched({});
+      setSubmitAttempted(false);
     }
 
     previousOpenRef.current = open;
@@ -534,6 +600,12 @@ const UserFormModal = React.memo(function UserFormModal({
           };
         }
 
+        // Clearing the password backs out of the change entirely, so a stale
+        // confirmation must not linger in the now-disabled field.
+        if (name === "password" && !value) {
+          return { ...prev, password: "", confirm_password: "" };
+        }
+
         return { ...prev, [name]: value };
       });
     },
@@ -542,12 +614,17 @@ const UserFormModal = React.memo(function UserFormModal({
 
   const handleEmployeeChange = useCallback((event) => {
     const { name, value, options, multiple } = event.target;
-    const nextValue =
+    let nextValue =
       multiple && options
         ? Array.from(options)
             .filter((option) => option.selected)
             .map((option) => option.value)
         : value;
+
+    // Keep government IDs in their canonical grouping while the user types.
+    if (name === "sss_account_number") nextValue = formatSssNumber(nextValue);
+    if (name === "pagibig_account_number") nextValue = formatPagibigNumber(nextValue);
+    if (name === "philhealth_account_number") nextValue = formatPhilhealthNumber(nextValue);
 
     setForm((prev) => ({
       ...prev,
@@ -587,17 +664,22 @@ const UserFormModal = React.memo(function UserFormModal({
   const handleSubmit = useCallback(
     (event) => {
       event.preventDefault();
+      setSubmitAttempted(true);
       if (isCreateMode && (emailCheckError || emailChecking)) {
+        return;
+      }
+      if (hasFieldErrors(fieldErrors)) {
         return;
       }
       void onSubmit(form);
     },
-    [emailCheckError, emailChecking, form, isCreateMode, onSubmit]
+    [emailCheckError, emailChecking, fieldErrors, form, isCreateMode, onSubmit]
   );
 
-  const emailFieldClassName = emailCheckError
-    ? fieldClassName.replace("border-slate-300", "border-rose-300")
-    : fieldClassName;
+  const emailFieldClassName =
+    emailCheckError || errorFor("email")
+      ? fieldClassName.replace("border-slate-300", "border-rose-300")
+      : fieldClassName;
 
   return (
     <Modal
@@ -628,9 +710,12 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="username"
                 value={form.username}
                 onChange={handleChange}
-                className={fieldClassName}
+                onBlur={markTouched}
+                aria-invalid={errorFor("username") ? "true" : "false"}
+                className={inputClassFor("username")}
                 placeholder="e.g., johndoe"
               />
+              {errorFor("username") ? <p className="mt-1 text-xs text-rose-600">{errorFor("username")}</p> : null}
             </div>
 
             <div>
@@ -640,11 +725,16 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="email"
                 value={form.email}
                 onChange={handleChange}
+                onBlur={markTouched}
+                aria-invalid={emailCheckError || errorFor("email") ? "true" : "false"}
                 className={emailFieldClassName}
                 placeholder="e.g., john@example.com"
               />
               {emailChecking ? <p className="mt-1 text-xs text-slate-500">Checking email...</p> : null}
-              {emailCheckError ? <p className="mt-1 text-xs text-rose-600">{emailCheckError}</p> : null}
+              {errorFor("email") ? <p className="mt-1 text-xs text-rose-600">{errorFor("email")}</p> : null}
+              {emailCheckError && !errorFor("email") ? (
+                <p className="mt-1 text-xs text-rose-600">{emailCheckError}</p>
+              ) : null}
             </div>
 
             {!isCreateMode ? (
@@ -655,16 +745,49 @@ const UserFormModal = React.memo(function UserFormModal({
                   name="password"
                   value={form.password}
                   onChange={handleChange}
+                  onBlur={markTouched}
                   maxLength={maxPasswordLength}
-                  className={fieldClassName}
+                  autoComplete="new-password"
+                  aria-invalid={errorFor("password") ? "true" : "false"}
+                  className={inputClassFor("password")}
                   placeholder="Leave blank to keep current password"
                 />
+                {errorFor("password") ? <p className="mt-1 text-xs text-rose-600">{errorFor("password")}</p> : null}
+              </div>
+            ) : null}
+
+            {!isCreateMode ? (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Confirm New Password</label>
+                <input
+                  type="password"
+                  name="confirm_password"
+                  value={form.confirm_password}
+                  onChange={handleChange}
+                  onBlur={markTouched}
+                  maxLength={maxPasswordLength}
+                  autoComplete="new-password"
+                  disabled={!form.password}
+                  aria-invalid={errorFor("confirm_password") ? "true" : "false"}
+                  className={`${inputClassFor("confirm_password")} disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400`}
+                  placeholder={form.password ? "Re-enter the new password" : "Enter a new password first"}
+                />
+                {errorFor("confirm_password") ? (
+                  <p className="mt-1 text-xs text-rose-600">{errorFor("confirm_password")}</p>
+                ) : null}
               </div>
             ) : null}
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Role</label>
-              <select name="role" value={form.role} onChange={handleChange} className={fieldClassName}>
+              <select
+                name="role"
+                value={form.role}
+                onChange={handleChange}
+                onBlur={markTouched}
+                aria-invalid={errorFor("role") ? "true" : "false"}
+                className={inputClassFor("role")}
+              >
                 <option value="">Select Role</option>
                 {roleChoices.map((role) => (
                   <option key={role.id} value={role.name}>
@@ -672,13 +795,16 @@ const UserFormModal = React.memo(function UserFormModal({
                   </option>
                 ))}
               </select>
+              {errorFor("role") ? <p className="mt-1 text-xs text-rose-600">{errorFor("role")}</p> : null}
             </div>
 
             {!isCreateMode ? (
               <div className="sm:col-span-2">
                 <PasswordRequirementsPanel
                   password={form.password}
+                  confirmPassword={form.confirm_password}
                   maxPasswordLength={maxPasswordLength}
+                  showConfirmation
                   active={Boolean(form.password)}
                 />
               </div>
@@ -698,9 +824,13 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="first_name"
                 value={form.employee?.first_name || ""}
                 onChange={handleEmployeeChange}
-                className={fieldClassName}
+                onBlur={markTouched}
+                maxLength={50}
+                aria-invalid={errorFor("first_name") ? "true" : "false"}
+                className={inputClassFor("first_name")}
                 placeholder="e.g., John"
               />
+              {errorFor("first_name") ? <p className="mt-1 text-xs text-rose-600">{errorFor("first_name")}</p> : null}
             </div>
 
             <div>
@@ -710,9 +840,13 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="middle_name"
                 value={form.employee?.middle_name || ""}
                 onChange={handleEmployeeChange}
-                className={fieldClassName}
+                onBlur={markTouched}
+                maxLength={50}
+                aria-invalid={errorFor("middle_name") ? "true" : "false"}
+                className={inputClassFor("middle_name")}
                 placeholder="e.g., A."
               />
+              {errorFor("middle_name") ? <p className="mt-1 text-xs text-rose-600">{errorFor("middle_name")}</p> : null}
             </div>
 
             <div>
@@ -722,9 +856,13 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="last_name"
                 value={form.employee?.last_name || ""}
                 onChange={handleEmployeeChange}
-                className={fieldClassName}
+                onBlur={markTouched}
+                maxLength={50}
+                aria-invalid={errorFor("last_name") ? "true" : "false"}
+                className={inputClassFor("last_name")}
                 placeholder="e.g., Doe"
               />
+              {errorFor("last_name") ? <p className="mt-1 text-xs text-rose-600">{errorFor("last_name")}</p> : null}
             </div>
 
             <div>
@@ -734,8 +872,17 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="date_of_birth"
                 value={form.employee?.date_of_birth || ""}
                 onChange={handleEmployeeChange}
-                className={fieldClassName}
+                onBlur={markTouched}
+                min={getMinBirthDateValue()}
+                max={getMaxBirthDateValue()}
+                aria-invalid={errorFor("date_of_birth") ? "true" : "false"}
+                className={inputClassFor("date_of_birth")}
               />
+              {errorFor("date_of_birth") ? (
+                <p className="mt-1 text-xs text-rose-600">{errorFor("date_of_birth")}</p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">Employee must be 18 to 100 years old.</p>
+              )}
             </div>
 
             <div>
@@ -745,9 +892,16 @@ const UserFormModal = React.memo(function UserFormModal({
                 name="phone_number"
                 value={form.employee?.phone_number || ""}
                 onChange={handleEmployeeChange}
-                className={fieldClassName}
-                placeholder="e.g., +63 900 000 0000"
+                onBlur={markTouched}
+                inputMode="tel"
+                maxLength={20}
+                aria-invalid={errorFor("phone_number") ? "true" : "false"}
+                className={inputClassFor("phone_number")}
+                placeholder="e.g., 09171234567"
               />
+              {errorFor("phone_number") ? (
+                <p className="mt-1 text-xs text-rose-600">{errorFor("phone_number")}</p>
+              ) : null}
             </div>
 
             <div>
@@ -791,9 +945,16 @@ const UserFormModal = React.memo(function UserFormModal({
                     name="sss_account_number"
                     value={form.employee?.sss_account_number || ""}
                     onChange={handleEmployeeChange}
-                    className={fieldClassName}
-                    placeholder="SSS Account Number"
+                    onBlur={markTouched}
+                    inputMode="numeric"
+                    maxLength={12}
+                    aria-invalid={errorFor("sss_account_number") ? "true" : "false"}
+                    className={inputClassFor("sss_account_number")}
+                    placeholder="34-1234567-8"
                   />
+                  {errorFor("sss_account_number") ? (
+                    <p className="mt-1 text-xs text-rose-600">{errorFor("sss_account_number")}</p>
+                  ) : null}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Pag-IBIG</label>
@@ -802,9 +963,16 @@ const UserFormModal = React.memo(function UserFormModal({
                     name="pagibig_account_number"
                     value={form.employee?.pagibig_account_number || ""}
                     onChange={handleEmployeeChange}
-                    className={fieldClassName}
-                    placeholder="Pag-IBIG Account Number"
+                    onBlur={markTouched}
+                    inputMode="numeric"
+                    maxLength={14}
+                    aria-invalid={errorFor("pagibig_account_number") ? "true" : "false"}
+                    className={inputClassFor("pagibig_account_number")}
+                    placeholder="1234-5678-9012"
                   />
+                  {errorFor("pagibig_account_number") ? (
+                    <p className="mt-1 text-xs text-rose-600">{errorFor("pagibig_account_number")}</p>
+                  ) : null}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">PhilHealth</label>
@@ -813,9 +981,16 @@ const UserFormModal = React.memo(function UserFormModal({
                     name="philhealth_account_number"
                     value={form.employee?.philhealth_account_number || ""}
                     onChange={handleEmployeeChange}
-                    className={fieldClassName}
-                    placeholder="PhilHealth Account Number"
+                    onBlur={markTouched}
+                    inputMode="numeric"
+                    maxLength={14}
+                    aria-invalid={errorFor("philhealth_account_number") ? "true" : "false"}
+                    className={inputClassFor("philhealth_account_number")}
+                    placeholder="12-345678901-2"
                   />
+                  {errorFor("philhealth_account_number") ? (
+                    <p className="mt-1 text-xs text-rose-600">{errorFor("philhealth_account_number")}</p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -1136,17 +1311,9 @@ export default function UserManagement({
       return;
     }
 
-    if (!submittedForm.username || !submittedForm.email || !submittedForm.role) {
-      reportError("Username, email, and role are required.");
-      return;
-    }
-    if (!String(submittedForm?.employee?.first_name || "").trim() || !String(submittedForm?.employee?.last_name || "").trim()) {
-      reportError("Employee first and last name are required.");
-      return;
-    }
-    const employeeValidationMessage = validateEmployeeDetails(submittedForm?.employee);
-    if (employeeValidationMessage) {
-      reportError(employeeValidationMessage);
+    const validationErrors = validateUserForm(submittedForm, { isCreateMode: true });
+    if (hasFieldErrors(validationErrors)) {
+      reportError(getFirstFieldError(validationErrors, USER_FIELD_ORDER));
       return;
     }
 
@@ -1200,26 +1367,12 @@ export default function UserManagement({
       return;
     }
 
-    if (!submittedForm.username || !submittedForm.email || !submittedForm.role) {
-      reportError("All fields are required.");
-      return;
-    }
-    if (!String(submittedForm?.employee?.first_name || "").trim() || !String(submittedForm?.employee?.last_name || "").trim()) {
-      reportError("Employee first and last name are required.");
-      return;
-    }
-    const employeeValidationMessage = validateEmployeeDetails(submittedForm?.employee);
-    if (employeeValidationMessage) {
-      reportError(employeeValidationMessage);
-      return;
-    }
-
-    const passwordValidationError = validatePasswordValue(submittedForm.password, {
+    const validationErrors = validateUserForm(submittedForm, {
+      isCreateMode: false,
       maxPasswordLength: securitySettings.maxPasswordLength,
-      required: false,
     });
-    if (passwordValidationError) {
-      reportError(passwordValidationError);
+    if (hasFieldErrors(validationErrors)) {
+      reportError(getFirstFieldError(validationErrors, USER_FIELD_ORDER));
       return;
     }
 

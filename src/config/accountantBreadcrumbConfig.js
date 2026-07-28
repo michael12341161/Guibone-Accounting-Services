@@ -18,9 +18,9 @@ import {
   ShieldCheck,
   UserCog,
   UserPlus,
-  UserRound,
   Users,
 } from "lucide-react";
+import { buildReportBreadcrumbEntries } from "../Pages/reports/report_registry";
 
 export const accountantBreadcrumbConfig = {
   basePath: "/accountant",
@@ -64,6 +64,7 @@ export const accountantBreadcrumbConfig = {
       parentPath: "/accountant/users",
     },
     "/accountant/reports": { label: "Reports", icon: BarChart3 },
+    ...buildReportBreadcrumbEntries({ basePath: "/accountant", roleKey: "accountant" }),
     "/accountant/scheduling": { label: "Consultation", icon: CalendarClock },
     "/accountant/settings": { label: "Settings", icon: Settings },
     "/accountant/tasks": { label: "Task Management", icon: ClipboardList },
@@ -88,18 +89,9 @@ export const accountantBreadcrumbConfig = {
     users: { label: "Users", icon: Users },
     view: "View",
   },
-  dynamicRoutes: [
-    {
-      pattern: "/accountant/users/:userId",
-      label: "User Details",
-      icon: UserRound,
-    },
-    {
-      pattern: "/accountant/users/:userId/edit",
-      label: "Edit User",
-      icon: PencilLine,
-    },
-  ],
+  // Entries must correspond to routes registered in AppRoutes.jsx; see the note in
+  // adminBreadcrumbConfig.js.
+  dynamicRoutes: [],
 };
 
 export default accountantBreadcrumbConfig;

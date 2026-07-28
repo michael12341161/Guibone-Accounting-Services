@@ -3,6 +3,7 @@ import { IconButton } from "../UI/buttons";
 import { useNotification } from "../../hooks/useNotification";
 import NotificationList from "./NotificationList";
 import { getTaskDeadlineNotificationKind } from "../../utils/task_deadline";
+import { countUnreadDisplayNotifications } from "../../utils/notification_display";
 
 function pluralizeTask(count) {
   return count === 1 ? "task" : "tasks";
@@ -18,10 +19,12 @@ export default function NotificationBell({
   buttonClass = "",
   panelClass = "absolute right-0 top-[3em] w-[22em] max-w-[92vw] rounded-xl border border-slate-200 bg-white shadow-xl z-50",
 }) {
-  const { notifications, total, refreshNotifications, markNotificationRead } = useNotification();
+  const { notifications, refreshNotifications, markNotificationRead } = useNotification();
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
-  const count = total || 0;
+  // Count the rows the panel actually renders, not the raw rows. The panel collapses
+  // multiple business-permit notifications into one, so raw counts disagreed with it.
+  const count = countUnreadDisplayNotifications(notifications);
   const badgeText = count > 99 ? "99+" : String(count);
   const overdueCount = (Array.isArray(notifications) ? notifications : []).reduce((totalCount, notification) => {
     return totalCount + (getTaskDeadlineNotificationKind(notification?.type ?? notification?.kind) === "overdue" ? 1 : 0);

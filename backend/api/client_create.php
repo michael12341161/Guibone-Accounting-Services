@@ -8,6 +8,7 @@ require_once __DIR__ . '/document_helpers.php';
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/status_helpers.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
+require_once __DIR__ . '/field_validation_helpers.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
 require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
@@ -811,6 +812,57 @@ function normalizeOptionalDate($value): ?string {
     return checkdate($month, $day, $year) ? $raw : null;
 }
 
+/**
+ * Validates the client and business fields with the same rules the UI applies.
+ *
+ * On update, `$currentClient` lets us skip a value the request did not actually
+ * change, so a legacy row stored before these rules existed can still be edited
+ * without the user being forced to fix an unrelated field.
+ */
+function validateClientWriteFields(array $fields, array $businessFields = [], ?array $currentClient = null): void {
+    $unchanged = static function (?string $key, $value) use ($currentClient): bool {
+        if ($currentClient === null || $key === null || !array_key_exists($key, $currentClient)) {
+            return false;
+        }
+        return trim((string)$value) === trim((string)$currentClient[$key]);
+    };
+
+    $checks = [
+        'first_name' => [$fields['first_name'] ?? null, 'first_name', static fn($v) => fv_validate_person_name($v, true, 'First name')],
+        'middle_name' => [$fields['middle_name'] ?? null, 'middle_name', static fn($v) => fv_validate_person_name($v, false, 'Middle name')],
+        'last_name' => [$fields['last_name'] ?? null, 'last_name', static fn($v) => fv_validate_person_name($v, true, 'Last name')],
+        'email' => [$fields['email'] ?? null, 'email', static fn($v) => fv_validate_email($v, false, 'Email')],
+        'phone' => [$fields['phone'] ?? null, 'phone', static fn($v) => fv_validate_phone($v, false, 'Phone')],
+        'date_of_birth' => [
+            $fields['date_of_birth'] ?? null,
+            'date_of_birth',
+            static fn($v) => fv_validate_date_of_birth($v, false, 'Date of birth', 18, 100, 'A client'),
+        ],
+        'tin_no' => [$fields['tin_no'] ?? null, 'tin_no', static fn($v) => fv_validate_tin($v, false, 'TIN')],
+        'street_address' => [$fields['street_address'] ?? null, 'street_address', static fn($v) => fv_validate_street_address($v, false, 'Street address')],
+        'postal_code' => [$fields['postal_code'] ?? null, 'postal_code', static fn($v) => fv_validate_postal_code($v, false, 'Postal code')],
+        // Business rows live in a separate table, so they are always re-checked.
+        'trade_name' => [$businessFields['trade_name'] ?? null, null, static fn($v) => fv_validate_trade_name($v, false, 'Trade name')],
+        'email_address' => [$businessFields['email_address'] ?? null, null, static fn($v) => fv_validate_email($v, false, 'Business email')],
+        'tin_number' => [$businessFields['tin_number'] ?? null, null, static fn($v) => fv_validate_tin($v, false, 'Business TIN')],
+        'contact_number' => [$businessFields['contact_number'] ?? null, null, static fn($v) => fv_validate_phone($v, false, 'Contact number')],
+    ];
+
+    foreach ($checks as $field => [$value, $currentKey, $validator]) {
+        if ($value === null) {
+            continue;
+        }
+        if ($unchanged($currentKey, $value)) {
+            continue;
+        }
+
+        $message = $validator($value);
+        if ($message !== '') {
+            respond(422, ['success' => false, 'message' => $message, 'field' => $field]);
+        }
+    }
+}
+
 function syncOwnClientSession(array $sessionUser, int $targetClientId, array $patch): void {
     $sessionUserId = isset($sessionUser['id']) ? (int)$sessionUser['id'] : 0;
     $sessionClientId = isset($sessionUser['client_id']) && $sessionUser['client_id'] !== null
@@ -1588,6 +1640,22 @@ try {
             respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
         }
 
+        validateClientWriteFields(
+            [
+                'first_name' => $first,
+                'middle_name' => $middle,
+                'last_name' => $last,
+                'email' => $email,
+                'phone' => $phone,
+                'date_of_birth' => $hasDateOfBirth ? ($data['date_of_birth'] ?? null) : null,
+                'tin_no' => $tin,
+                'street_address' => $streetAddress,
+                'postal_code' => $postalCode,
+            ],
+            isset($data['business_details']) && is_array($data['business_details']) ? $data['business_details'] : [],
+            $currentClient
+        );
+
         $currentClientEmail = strtolower(trim((string)($currentClient['email'] ?? '')));
         $requestedClientEmail = strtolower(trim((string)($email ?? '')));
         if (!$staffCanManageClient && $requestedClientEmail !== '' && $requestedClientEmail !== $currentClientEmail) {
@@ -1732,6 +1800,21 @@ try {
     if ($first === '' || $last === '') {
         respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
     }
+
+    validateClientWriteFields(
+        [
+            'first_name' => $first,
+            'middle_name' => $middle,
+            'last_name' => $last,
+            'email' => $email,
+            'phone' => $phone,
+            'date_of_birth' => $data['date_of_birth'] ?? null,
+            'tin_no' => $tin,
+            'street_address' => $streetAddress,
+            'postal_code' => $postalCode,
+        ],
+        isset($data['business_details']) && is_array($data['business_details']) ? $data['business_details'] : []
+    );
 
     if ($rawUserPassword !== '' && $trimmedEmail === '') {
         respond(422, ['success' => false, 'message' => 'Email is required when setting an account password.']);

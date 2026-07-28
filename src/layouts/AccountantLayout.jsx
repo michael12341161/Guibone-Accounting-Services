@@ -35,6 +35,7 @@ import ForgotPasswordModal from "../Pages/auth/forgot_password";
 import AccountantProfile from "../Pages/profile/AccountantProfile";
 import { resolveBackendAssetUrl } from "../services/api";
 import { filterNavItemsByAccess } from "../utils/module_permissions";
+import { buildReportNavChildren } from "../Pages/reports/report_registry";
 import {
   buildPendingClientAppointmentTaskMessage,
   buildPendingMyTaskStepMessage,
@@ -202,10 +203,14 @@ export const accountantNavItems = [
   {
     key: "reports",
     label: "Reports",
-    to: "/accountant/reports",
     icon: <BarChart3 {...sidebarIconProps} />,
     sectionLabel: "Insights",
     accessKey: "reports",
+    children: buildReportNavChildren({
+      basePath: "/accountant",
+      roleKey: "accountant",
+      iconProps: sidebarIconProps,
+    }),
   },
   {
     key: "user-management",

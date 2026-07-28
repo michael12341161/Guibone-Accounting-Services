@@ -32,8 +32,31 @@ import {
 import { showConfirmDialog, showDangerConfirmDialog, showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { formatDate } from "../../utils/helpers";
+import {
+  DUPLICATE_EMAIL_MESSAGE,
+  getFirstFieldError,
+  getMaxBirthDateValue,
+  getMinBirthDateValue,
+  hasFieldErrors,
+  validateSchemaField,
+  validateWithSchema,
+} from "../../utils/field_validation";
+import {
+  CLIENT_FIELD_ORDER,
+  CLIENT_FIELD_SCHEMA,
+  CLIENT_TIN_DUPLICATE_MESSAGE,
+  validateClientValues,
+} from "../../utils/client_form_validation";
 
 const PAGE_SIZE = 10;
+const ADD_FIELD_BASE_CLASS =
+  "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30";
+const ADD_FIELD_ERROR_CLASS =
+  "w-full rounded-lg border border-rose-300 px-3 py-2 text-sm outline-none focus:border-rose-500/50 focus:ring-2 focus:ring-rose-500/30";
+const EDIT_FIELD_BASE_CLASS =
+  "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30";
+const EDIT_FIELD_ERROR_CLASS =
+  "w-full rounded-lg border border-rose-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-500/30";
 const EMAIL_CHECK_DEBOUNCE_MS = 400;
 const FALLBACK_BUSINESS_TYPES = [
   { id: 1, name: "Sole Proprietor" },
@@ -307,6 +330,7 @@ function AddClientModal({
   const [emailValue, setEmailValue] = useState("");
   const [emailCheckError, setEmailCheckError] = useState("");
   const [emailChecking, setEmailChecking] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
   const emailCheckRequestRef = useRef(0);
   const {
     provinceOptions,
@@ -359,6 +383,7 @@ function AddClientModal({
     setEmailValue("");
     setEmailCheckError("");
     setEmailChecking(false);
+    setFieldErrors({});
   }, [open]);
 
   useEffect(() => {
@@ -415,6 +440,14 @@ function AddClientModal({
 
   const handleEmailChange = useCallback((event) => {
     setEmailValue(event.target.value);
+    setFieldErrors((prev) => (prev.email ? { ...prev, email: "" } : prev));
+  }, []);
+
+  const handleFieldBlur = useCallback((event) => {
+    const { name, value } = event.target;
+    if (!name || !CLIENT_FIELD_SCHEMA[name]) return;
+    const message = validateSchemaField(CLIENT_FIELD_SCHEMA, name, value);
+    setFieldErrors((prev) => ({ ...prev, [name]: message }));
   }, []);
 
   const handleSubmit = useCallback(
@@ -424,6 +457,25 @@ function AddClientModal({
         return;
       }
       const formData = new FormData(event.currentTarget);
+
+      const nextErrors = validateWithSchema(CLIENT_FIELD_SCHEMA, {
+        first_name: formData.get("first_name"),
+        middle_name: formData.get("middle_name"),
+        last_name: formData.get("last_name"),
+        email: emailValue,
+        phone: formData.get("phone"),
+        date_of_birth: formData.get("date_of_birth"),
+        tin_no: formData.get("tin_no"),
+        street_address: formData.get("street_address"),
+        trade_name: formData.get("trade_name"),
+        email_address: formData.get("email_address"),
+        tin_number: formData.get("tin_number"),
+        contact_number: formData.get("contact_number"),
+      });
+      setFieldErrors(nextErrors);
+      if (hasFieldErrors(nextErrors)) {
+        return;
+      }
 
       onSubmit({
         values: {
@@ -475,12 +527,16 @@ function AddClientModal({
       selectedProvinceName,
       emailCheckError,
       emailChecking,
+      emailValue,
     ]
   );
 
-  const emailInputClassName = emailCheckError
-    ? "w-full rounded-lg border border-rose-300 px-3 py-2 text-sm outline-none focus:border-rose-500/50 focus:ring-2 focus:ring-rose-500/30"
-    : "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30";
+  const inputClassFor = useCallback(
+    (field) => (fieldErrors[field] ? ADD_FIELD_ERROR_CLASS : ADD_FIELD_BASE_CLASS),
+    [fieldErrors]
+  );
+  const emailInputClassName =
+    emailCheckError || fieldErrors.email ? ADD_FIELD_ERROR_CLASS : ADD_FIELD_BASE_CLASS;
 
   return (
     <Modal
@@ -504,29 +560,39 @@ function AddClientModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">First Name</label>
-            <input type="text" name="first_name" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., John" />
+            <input type="text" name="first_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} aria-invalid={fieldErrors.first_name ? "true" : "false"} className={inputClassFor("first_name")} placeholder="e.g., John" />
+            {fieldErrors.first_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.first_name}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Middle Name</label>
-            <input type="text" name="middle_name" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., A." />
+            <input type="text" name="middle_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} aria-invalid={fieldErrors.middle_name ? "true" : "false"} className={inputClassFor("middle_name")} placeholder="e.g., A." />
+            {fieldErrors.middle_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.middle_name}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Last Name</label>
-            <input type="text" name="last_name" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., Doe" />
+            <input type="text" name="last_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} aria-invalid={fieldErrors.last_name ? "true" : "false"} className={inputClassFor("last_name")} placeholder="e.g., Doe" />
+            {fieldErrors.last_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.last_name}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Email</label>
-            <input type="email" name="email" value={emailValue} onChange={handleEmailChange} className={emailInputClassName} placeholder="e.g., john@example.com" required />
+            <input type="email" name="email" value={emailValue} onChange={handleEmailChange} onBlur={handleFieldBlur} aria-invalid={emailCheckError || fieldErrors.email ? "true" : "false"} className={emailInputClassName} placeholder="e.g., john@example.com" required />
             {emailChecking ? <p className="mt-1 text-xs text-slate-500">Checking email...</p> : null}
-            {emailCheckError ? <p className="mt-1 text-xs text-rose-600">{emailCheckError}</p> : null}
+            {fieldErrors.email ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.email}</p> : null}
+            {emailCheckError && !fieldErrors.email ? <p className="mt-1 text-xs text-rose-600">{emailCheckError}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Phone</label>
-            <input type="text" name="phone" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., +63 900 000 0000" />
+            <input type="text" name="phone" defaultValue="" onBlur={handleFieldBlur} inputMode="tel" maxLength={20} aria-invalid={fieldErrors.phone ? "true" : "false"} className={inputClassFor("phone")} placeholder="e.g., 09171234567" />
+            {fieldErrors.phone ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.phone}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Birthday</label>
-            <input type="date" name="date_of_birth" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" />
+            <input type="date" name="date_of_birth" defaultValue="" onBlur={handleFieldBlur} min={getMinBirthDateValue()} max={getMaxBirthDateValue()} aria-invalid={fieldErrors.date_of_birth ? "true" : "false"} className={inputClassFor("date_of_birth")} />
+            {fieldErrors.date_of_birth ? (
+              <p className="mt-1 text-xs text-rose-600">{fieldErrors.date_of_birth}</p>
+            ) : (
+              <p className="mt-1 text-xs text-slate-500">Client must be 18 to 100 years old.</p>
+            )}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Civil Status</label>
@@ -545,7 +611,8 @@ function AddClientModal({
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">TIN No.</label>
-            <input type="text" name="tin_no" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., 123-456-789" />
+            <input type="text" name="tin_no" defaultValue="" onBlur={handleFieldBlur} inputMode="numeric" maxLength={15} aria-invalid={fieldErrors.tin_no ? "true" : "false"} className={inputClassFor("tin_no")} placeholder="e.g., 123-456-789" />
+            {fieldErrors.tin_no ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.tin_no}</p> : null}
           </div>
           <div className="sm:col-span-2">
             <div>
@@ -560,9 +627,19 @@ function AddClientModal({
                     type="text"
                     name="street_address"
                     defaultValue=""
+                    onBlur={handleFieldBlur}
+                    maxLength={255}
                     placeholder="House no., street, subdivision"
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                    aria-invalid={fieldErrors.street_address ? "true" : "false"}
+                    className={`w-full rounded-2xl border bg-white px-4 py-3.5 text-sm text-slate-900 shadow-sm outline-none transition ${
+                      fieldErrors.street_address
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/15"
+                        : "border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                    }`}
                   />
+                  {fieldErrors.street_address ? (
+                    <p className="mt-2 text-xs text-rose-600">{fieldErrors.street_address}</p>
+                  ) : null}
                 </div>
                 <AddressFields
                   provinceValue={addressSelection.province}
@@ -609,7 +686,8 @@ function AddClientModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Trade Name</label>
-              <input type="text" name="trade_name" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., ABC Corp" />
+              <input type="text" name="trade_name" defaultValue="" onBlur={handleFieldBlur} maxLength={150} aria-invalid={fieldErrors.trade_name ? "true" : "false"} className={inputClassFor("trade_name")} placeholder="e.g., ABC Corp" />
+              {fieldErrors.trade_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.trade_name}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Type of Business</label>
@@ -628,15 +706,18 @@ function AddClientModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Business Email</label>
-              <input type="email" name="email_address" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., biz@example.com" />
+              <input type="email" name="email_address" defaultValue="" onBlur={handleFieldBlur} aria-invalid={fieldErrors.email_address ? "true" : "false"} className={inputClassFor("email_address")} placeholder="e.g., biz@example.com" />
+              {fieldErrors.email_address ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.email_address}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Business TIN</label>
-              <input type="text" name="tin_number" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., 987-654-321" />
+              <input type="text" name="tin_number" defaultValue="" onBlur={handleFieldBlur} inputMode="numeric" maxLength={15} aria-invalid={fieldErrors.tin_number ? "true" : "false"} className={inputClassFor("tin_number")} placeholder="e.g., 987-654-321" />
+              {fieldErrors.tin_number ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.tin_number}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Contact Number</label>
-              <input type="text" name="contact_number" defaultValue="" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30" placeholder="e.g., +63 900 111 2222" />
+              <input type="text" name="contact_number" defaultValue="" onBlur={handleFieldBlur} inputMode="tel" maxLength={20} aria-invalid={fieldErrors.contact_number ? "true" : "false"} className={inputClassFor("contact_number")} placeholder="e.g., 09171234567" />
+              {fieldErrors.contact_number ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.contact_number}</p> : null}
             </div>
             <div className="sm:col-span-2">
               <BusinessAddressMapSelector
@@ -701,6 +782,7 @@ export default function ClientManagementSecretary() {
   const [businessTypeFilter, setBusinessTypeFilter] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
   const [form, setForm] = useState(createEmptyForm);
+  const [editFieldErrors, setEditFieldErrors] = useState({});
   const [addressSelection, setAddressSelection] = useState(createEmptyAddressSelection);
   const [editingClient, setEditingClient] = useState(null);
   const [viewOpen, setViewOpen] = useState(false);
@@ -872,6 +954,7 @@ export default function ClientManagementSecretary() {
     setDocumentFiles({});
     setEditDocuments([]);
     setEditingClient(null);
+    setEditFieldErrors({});
     if (clearMessages) {
       setError("");
       setSuccess("");
@@ -896,12 +979,28 @@ export default function ClientManagementSecretary() {
   const handleChange = useCallback((event) => {
     const { name, value } = event.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    setEditFieldErrors((prev) => (prev[name] ? { ...prev, [name]: "" } : prev));
   }, []);
 
   const handleBizChange = useCallback((event) => {
     const { name, value } = event.target;
     setForm((prev) => ({ ...prev, business: { ...prev.business, [name]: value } }));
+    setEditFieldErrors((prev) => (prev[name] ? { ...prev, [name]: "" } : prev));
   }, []);
+
+  // Personal and business inputs share one flat error map because their field
+  // names do not collide.
+  const handleEditFieldBlur = useCallback((event) => {
+    const { name, value } = event.target;
+    if (!name || !CLIENT_FIELD_SCHEMA[name]) return;
+    const message = validateSchemaField(CLIENT_FIELD_SCHEMA, name, value);
+    setEditFieldErrors((prev) => ({ ...prev, [name]: message }));
+  }, []);
+
+  const editInputClassFor = useCallback(
+    (field) => (editFieldErrors[field] ? EDIT_FIELD_ERROR_CLASS : EDIT_FIELD_BASE_CLASS),
+    [editFieldErrors]
+  );
 
   const handleBusinessAddressChange = useCallback((nextAddress) => {
     setForm((prev) => ({
@@ -1027,25 +1126,21 @@ export default function ClientManagementSecretary() {
     setError("");
     setSuccess("");
 
-    if (!values.first_name || !values.last_name) {
-      setError("First and last name are required.");
+    const validationErrors = validateClientValues(values);
+    if (hasFieldErrors(validationErrors)) {
+      setError(getFirstFieldError(validationErrors, CLIENT_FIELD_ORDER));
       return;
     }
 
     const email = normalizeEmail(values.email);
     if (email && clients.some((client) => normalizeEmail(client?.email) === email)) {
-      showErrorToast("Client email already exists.");
+      showErrorToast(DUPLICATE_EMAIL_MESSAGE);
       return;
     }
 
     const tin = normalizeTin(values.tin_no);
     if (tin && clients.some((client) => normalizeTin(client?.tin_no) === tin)) {
-      setError("Client TIN already exists.");
-      return;
-    }
-
-    if (!email) {
-      setError("Client email is required.");
+      setError(CLIENT_TIN_DUPLICATE_MESSAGE);
       return;
     }
 
@@ -1283,20 +1378,24 @@ export default function ClientManagementSecretary() {
     setError("");
     setSuccess("");
 
-    if (!form.first_name || !form.last_name) {
-      setError("First and last name are required.");
+    const validationErrors = validateClientValues(form);
+    setEditFieldErrors(validationErrors);
+    if (hasFieldErrors(validationErrors)) {
+      setError(getFirstFieldError(validationErrors, CLIENT_FIELD_ORDER));
       return;
     }
 
     const email = normalizeEmail(form.email);
     if (email && clients.some((client) => client.id !== editingClient.id && normalizeEmail(client?.email) === email)) {
-      showErrorToast("Client email already exists.");
+      setEditFieldErrors((prev) => ({ ...prev, email: DUPLICATE_EMAIL_MESSAGE }));
+      showErrorToast(DUPLICATE_EMAIL_MESSAGE);
       return;
     }
 
     const tin = normalizeTin(form.tin_no);
     if (tin && clients.some((client) => client.id !== editingClient.id && normalizeTin(client?.tin_no) === tin)) {
-      setError("Client TIN already exists.");
+      setEditFieldErrors((prev) => ({ ...prev, tin_no: CLIENT_TIN_DUPLICATE_MESSAGE }));
+      setError(CLIENT_TIN_DUPLICATE_MESSAGE);
       return;
     }
 
@@ -1795,23 +1894,28 @@ export default function ClientManagementSecretary() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">First Name</label>
-              <input type="text" name="first_name" value={form.first_name} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <input type="text" name="first_name" value={form.first_name} onChange={handleChange} onBlur={handleEditFieldBlur} maxLength={50} aria-invalid={editFieldErrors.first_name ? "true" : "false"} className={editInputClassFor("first_name")} />
+              {editFieldErrors.first_name ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.first_name}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Middle Name</label>
-              <input type="text" name="middle_name" value={form.middle_name} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <input type="text" name="middle_name" value={form.middle_name} onChange={handleChange} onBlur={handleEditFieldBlur} maxLength={50} aria-invalid={editFieldErrors.middle_name ? "true" : "false"} className={editInputClassFor("middle_name")} />
+              {editFieldErrors.middle_name ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.middle_name}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Last Name</label>
-              <input type="text" name="last_name" value={form.last_name} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <input type="text" name="last_name" value={form.last_name} onChange={handleChange} onBlur={handleEditFieldBlur} maxLength={50} aria-invalid={editFieldErrors.last_name ? "true" : "false"} className={editInputClassFor("last_name")} />
+              {editFieldErrors.last_name ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.last_name}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Email</label>
-              <input type="email" name="email" value={form.email} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <input type="email" name="email" value={form.email} onChange={handleChange} onBlur={handleEditFieldBlur} aria-invalid={editFieldErrors.email ? "true" : "false"} className={editInputClassFor("email")} />
+              {editFieldErrors.email ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.email}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Phone</label>
-              <input type="text" name="phone" value={form.phone} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <input type="text" name="phone" value={form.phone} onChange={handleChange} onBlur={handleEditFieldBlur} inputMode="tel" maxLength={20} placeholder="09171234567" aria-invalid={editFieldErrors.phone ? "true" : "false"} className={editInputClassFor("phone")} />
+              {editFieldErrors.phone ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.phone}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Civil Status</label>
@@ -1831,7 +1935,8 @@ export default function ClientManagementSecretary() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">TIN No.</label>
-              <input type="text" name="tin_no" value={form.tin_no} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <input type="text" name="tin_no" value={form.tin_no} onChange={handleChange} onBlur={handleEditFieldBlur} inputMode="numeric" maxLength={15} placeholder="123-456-789-000" aria-invalid={editFieldErrors.tin_no ? "true" : "false"} className={editInputClassFor("tin_no")} />
+              {editFieldErrors.tin_no ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.tin_no}</p> : null}
             </div>
             <div className="sm:col-span-2">
               <div>
@@ -1847,9 +1952,19 @@ export default function ClientManagementSecretary() {
                       name="street_address"
                       value={form.street_address}
                       onChange={handleChange}
+                      onBlur={handleEditFieldBlur}
+                      maxLength={255}
                       placeholder="House no., street, subdivision"
-                      className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                      aria-invalid={editFieldErrors.street_address ? "true" : "false"}
+                      className={`w-full rounded-2xl border bg-white px-4 py-3.5 text-sm text-slate-900 shadow-sm outline-none transition ${
+                        editFieldErrors.street_address
+                          ? "border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/15"
+                          : "border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                      }`}
                     />
+                    {editFieldErrors.street_address ? (
+                      <p className="mt-2 text-xs text-rose-600">{editFieldErrors.street_address}</p>
+                    ) : null}
                   </div>
                   <AddressFields
                     provinceValue={addressSelection.province}
@@ -1903,7 +2018,8 @@ export default function ClientManagementSecretary() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Trade Name</label>
-                <input type="text" name="trade_name" value={form.business.trade_name} onChange={handleBizChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                <input type="text" name="trade_name" value={form.business.trade_name} onChange={handleBizChange} onBlur={handleEditFieldBlur} maxLength={150} aria-invalid={editFieldErrors.trade_name ? "true" : "false"} className={editInputClassFor("trade_name")} />
+                {editFieldErrors.trade_name ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.trade_name}</p> : null}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Type of Business</label>
@@ -1923,15 +2039,18 @@ export default function ClientManagementSecretary() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Business Email</label>
-                <input type="email" name="email_address" value={form.business.email_address} onChange={handleBizChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                <input type="email" name="email_address" value={form.business.email_address} onChange={handleBizChange} onBlur={handleEditFieldBlur} aria-invalid={editFieldErrors.email_address ? "true" : "false"} className={editInputClassFor("email_address")} />
+                {editFieldErrors.email_address ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.email_address}</p> : null}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Business TIN</label>
-                <input type="text" name="tin_number" value={form.business.tin_number} onChange={handleBizChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                <input type="text" name="tin_number" value={form.business.tin_number} onChange={handleBizChange} onBlur={handleEditFieldBlur} inputMode="numeric" maxLength={15} placeholder="123-456-789-000" aria-invalid={editFieldErrors.tin_number ? "true" : "false"} className={editInputClassFor("tin_number")} />
+                {editFieldErrors.tin_number ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.tin_number}</p> : null}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Contact Number</label>
-                <input type="text" name="contact_number" value={form.business.contact_number} onChange={handleBizChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                <input type="text" name="contact_number" value={form.business.contact_number} onChange={handleBizChange} onBlur={handleEditFieldBlur} inputMode="tel" maxLength={20} placeholder="09171234567" aria-invalid={editFieldErrors.contact_number ? "true" : "false"} className={editInputClassFor("contact_number")} />
+                {editFieldErrors.contact_number ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.contact_number}</p> : null}
               </div>
               <div className="sm:col-span-2">
                 <BusinessAddressMapSelector

@@ -3240,10 +3240,23 @@ export default function EditCertificate() {
                         />
                       </label>
 
-                      <div className="flex flex-wrap gap-2">
-                        <Button variant="secondary" size="sm" onClick={() => openSignaturePad(block.id)}>
-                          {normalizedBlock.signatureSrc ? "Replace drawing" : "Draw signature"}
-                        </Button>
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="secondary" size="sm" onClick={() => openSignaturePad(block.id)}>
+                            {normalizedBlock.signatureSrc ? "Replace drawing" : "Draw signature"}
+                          </Button>
+                          {normalizedBlock.signatureSrc ? (
+                            <Button variant="secondary" size="sm" onClick={() => clearSavedSignature(block.id)}>
+                              <Trash2 className="h-4 w-4" />
+                              Remove drawing
+                            </Button>
+                          ) : null}
+                        </div>
+
+                        {/* A native select sizes itself to its widest option, and the saved
+                            signature labels carry a service name plus an editor name. It gets
+                            its own full-width row with `min-w-0` so that intrinsic width can
+                            never push it over the buttons or out of the 320px panel. */}
                         {reusableSignatureAssets.length ? (
                           <select
                             value=""
@@ -3251,7 +3264,7 @@ export default function EditCertificate() {
                               applyReusableSignature(block.id, event.target.value);
                               event.target.value = "";
                             }}
-                            className={HEADER_SELECT_CLASS}
+                            className={`${HEADER_SELECT_CLASS} w-full min-w-0`}
                           >
                             <option value="">Use saved signature</option>
                             {reusableSignatureAssets.map((asset) => (
@@ -3260,12 +3273,6 @@ export default function EditCertificate() {
                               </option>
                             ))}
                           </select>
-                        ) : null}
-                        {normalizedBlock.signatureSrc ? (
-                          <Button variant="secondary" size="sm" onClick={() => clearSavedSignature(block.id)}>
-                            <Trash2 className="h-4 w-4" />
-                            Remove drawing
-                          </Button>
                         ) : null}
                       </div>
 

@@ -4,7 +4,7 @@ import { appLogo } from "../../assets/branding";
 export default function LoginVisualPanel() {
   return (
     <div className="relative hidden overflow-hidden lg:flex">
-      <div className="absolute inset-0 bg-gradient-to-br from-slate-950/70 via-emerald-950/30 to-transparent" />
+      <div className="absolute inset-0 bg-slate-950/60" />
       <div className="absolute inset-y-0 right-0 w-px bg-white/20" />
 
       <div className="relative z-10 flex w-full flex-col justify-between p-7">

@@ -111,8 +111,9 @@ if (!function_exists('monitoring_default_security_settings')) {
 }
 
 if (!function_exists('monitoring_password_min_length')) {
+    // Must stay in sync with MIN_PASSWORD_LENGTH in src/utils/passwordValidation.js.
     function monitoring_password_min_length(): int {
-        return 6;
+        return 12;
     }
 }
 

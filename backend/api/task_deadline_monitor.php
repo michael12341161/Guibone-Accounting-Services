@@ -185,11 +185,29 @@ function monitoring_task_deadline_recipient_ids(PDO $conn, array $row): array
     return array_values(array_unique(array_filter($recipientIds, static fn($id) => (int)$id > 0)));
 }
 
-function monitoring_task_deadline_notification_exists(PDO $conn, int $userId, string $type): bool
+/**
+ * Request-scoped memo of which (user, type) notifications already exist.
+ *
+ * Returned by reference so the insert helper can record the row it just wrote. Without
+ * that, a lookup that answered "missing" stayed cached as missing even after the insert,
+ * and a second insert attempt for the same pair in one request would duplicate the row.
+ */
+function &monitoring_task_deadline_notification_cache(): array
 {
     static $cache = [];
+    return $cache;
+}
 
-    $cacheKey = $userId . '|' . $type;
+function monitoring_task_deadline_notification_cache_key(int $userId, string $type): string
+{
+    return $userId . '|' . $type;
+}
+
+function monitoring_task_deadline_notification_exists(PDO $conn, int $userId, string $type): bool
+{
+    $cache = &monitoring_task_deadline_notification_cache();
+
+    $cacheKey = monitoring_task_deadline_notification_cache_key($userId, $type);
     if (array_key_exists($cacheKey, $cache)) {
         return $cache[$cacheKey];
     }
@@ -229,6 +247,10 @@ function monitoring_task_deadline_insert_notification(PDO $conn, int $userId, st
         ':type' => $type,
         ':message' => $message,
     ]);
+
+    // Record the row so a later lookup in this request does not re-insert it.
+    $cache = &monitoring_task_deadline_notification_cache();
+    $cache[monitoring_task_deadline_notification_cache_key($userId, $type)] = true;
 
     return true;
 }

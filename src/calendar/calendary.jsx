@@ -351,7 +351,7 @@ export default function Calendar() {
     margin-bottom: 0.75rem;
     padding: 0.75rem 0.75rem 0.25rem;
     border-bottom: 1px solid #e2e8f0;
-    background: linear-gradient(to bottom, rgba(248,250,252,0.9), rgba(255,255,255,0));
+    background: #f8fafc; /* slate-50 */
     border-top-left-radius: 0.75rem;
     border-top-right-radius: 0.75rem;
   }
@@ -461,7 +461,7 @@ export default function Calendar() {
   }
   html.dark .acct-calendar-card .fc .fc-toolbar {
     border-bottom-color: rgba(148, 163, 184, 0.18);
-    background: linear-gradient(to bottom, rgba(15,23,42,0.92), rgba(15,23,42,0));
+    background: #0f172a; /* slate-900 */
   }
   html.dark .acct-calendar-card .fc .fc-toolbar-title {
     color: #e2e8f0;
