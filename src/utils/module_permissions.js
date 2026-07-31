@@ -404,9 +404,10 @@ export const FEATURE_SECTIONS = [
             defaultAccess: { admin: true, secretary: false, accountant: false, client: false },
           },
           {
+            // The stored key stays "decline" so existing role settings keep working.
             key: "decline",
-            label: "Decline",
-            description: "Allow the role to decline consultation requests.",
+            label: "Reject",
+            description: "Allow the role to reject consultation requests.",
             defaultAccess: { admin: true, secretary: false, accountant: false, client: false },
           },
           {

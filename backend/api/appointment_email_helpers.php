@@ -85,12 +85,17 @@ if (!function_exists('monitoring_appointment_email_time_label')) {
 if (!function_exists('monitoring_send_appointment_client_email')) {
     function monitoring_send_appointment_client_email(PDO $conn, array $appointment, string $action): array
     {
+        // Consultations reuse this mailer, so the wording follows the record type
+        // instead of always saying "appointment".
+        $recordLabel = trim((string)($appointment['record_label'] ?? 'Appointment')) ?: 'Appointment';
+        $recordLabelLower = strtolower($recordLabel);
+
         $recipientEmail = trim((string)($appointment['client_email'] ?? ''));
         if ($recipientEmail === '' || !filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
             return [
                 'attempted' => false,
                 'sent' => false,
-                'message' => 'No valid client email was found, so no appointment email was sent.',
+                'message' => 'No valid client email was found, so no ' . $recordLabelLower . ' email was sent.',
             ];
         }
 
@@ -99,23 +104,23 @@ if (!function_exists('monitoring_send_appointment_client_email')) {
             return [
                 'attempted' => false,
                 'sent' => false,
-                'message' => 'The appointment was updated, but the email service is not configured.',
+                'message' => 'The ' . $recordLabelLower . ' was updated, but the email service is not configured.',
             ];
         }
 
         $normalizedAction = strtolower(trim($action));
         $titleMap = [
-            'approved' => 'Appointment Approved',
-            'rejected' => 'Appointment Rejected',
-            'rescheduled' => 'Appointment Rescheduled',
+            'approved' => $recordLabel . ' Approved',
+            'rejected' => $recordLabel . ' Rejected',
+            'rescheduled' => $recordLabel . ' Rescheduled',
         ];
-        $title = $titleMap[$normalizedAction] ?? 'Appointment Update';
+        $title = $titleMap[$normalizedAction] ?? $recordLabel . ' Update';
         $introMap = [
-            'approved' => 'Your appointment request has been approved.',
-            'rejected' => 'Your appointment request has been rejected.',
-            'rescheduled' => 'Your appointment has been rescheduled.',
+            'approved' => 'Your ' . $recordLabelLower . ' request has been approved.',
+            'rejected' => 'Your ' . $recordLabelLower . ' request has been rejected.',
+            'rescheduled' => 'Your ' . $recordLabelLower . ' has been rescheduled.',
         ];
-        $intro = $introMap[$normalizedAction] ?? 'Your appointment has been updated.';
+        $intro = $introMap[$normalizedAction] ?? 'Your ' . $recordLabelLower . ' has been updated.';
 
         $companyName = monitoring_get_system_company_name($conn);
         $supportEmail = monitoring_get_system_support_email($conn);
@@ -213,14 +218,14 @@ if (!function_exists('monitoring_send_appointment_client_email')) {
             return [
                 'attempted' => true,
                 'sent' => true,
-                'message' => 'Appointment email sent to ' . $recipientEmail . '.',
+                'message' => $recordLabel . ' email sent to ' . $recipientEmail . '.',
             ];
         } catch (Throwable $e) {
-            error_log('appointment email error: ' . $e->getMessage());
+            error_log(strtolower($recordLabel) . ' email error: ' . $e->getMessage());
             return [
                 'attempted' => true,
                 'sent' => false,
-                'message' => 'The appointment was updated, but the appointment email could not be sent.',
+                'message' => 'The ' . $recordLabelLower . ' was updated, but the email could not be sent.',
             ];
         }
     }

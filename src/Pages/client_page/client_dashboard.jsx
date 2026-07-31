@@ -4,7 +4,7 @@ import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import { fetchPhilippinePublicHolidays, getCalendarYearsFromRange } from "../../services/publicHolidays";
 import ClientLayout from "../../layouts/ClientLayout";
@@ -412,7 +412,7 @@ export default function ClientDashboard({ user, onLogout }) {
   const [, setLoadingAppointments] = useState(true);
   const [workProgressRows, setWorkProgressRows] = useState([]);
   const [loadingWorkProgress, setLoadingWorkProgress] = useState(true);
-  const [workProgressError, setWorkProgressError] = useErrorToastState("");
+  const [, setWorkProgressError] = useErrorToastState("");
   const [selectedCalendarTaskId, setSelectedCalendarTaskId] = useState(null);
 
   const consultationQueryParams = {
@@ -575,7 +575,7 @@ export default function ClientDashboard({ user, onLogout }) {
     };
 
     tick();
-    const intv = window.setInterval(() => tick(), AUTO_REFRESH_INTERVAL_MS);
+    const intv = startAutoRefresh(() => tick(), AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
       mounted = false;
@@ -597,7 +597,7 @@ export default function ClientDashboard({ user, onLogout }) {
     };
 
     tick();
-    const intv = window.setInterval(() => tick(), AUTO_REFRESH_INTERVAL_MS);
+    const intv = startAutoRefresh(() => tick(), AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
       mounted = false;
@@ -661,7 +661,7 @@ export default function ClientDashboard({ user, onLogout }) {
       await loadAppointments({ silent: false });
     })();
 
-    const intv = window.setInterval(() => {
+    const intv = startAutoRefresh(() => {
       if (mounted) loadAppointments({ silent: true });
     }, AUTO_REFRESH_INTERVAL_MS);
 
@@ -684,7 +684,7 @@ export default function ClientDashboard({ user, onLogout }) {
       await loadWorkProgress({ silent: false });
     })();
 
-    const intv = window.setInterval(() => {
+    const intv = startAutoRefresh(() => {
       if (mounted) loadWorkProgress({ silent: true });
     }, AUTO_REFRESH_INTERVAL_MS);
 
@@ -932,111 +932,111 @@ export default function ClientDashboard({ user, onLogout }) {
             <DashboardHero user={user} />
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card compact>
-                <CardHeader
-                  title="Services"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-indigo-50 text-indigo-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M3 21h18M4.5 21V7.5a1.5 1.5 0 0 1 1.5-1.5H18a1.5 1.5 0 0 1 1.5 1.5V21M8.25 10.5h.008v.008H8.25V10.5Zm3.75 0h.008v.008H12V10.5Zm3.75 0h.008v.008H15.75V10.5Z" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 21h18M4.5 21V7.5a1.5 1.5 0 0 1 1.5-1.5H18a1.5 1.5 0 0 1 1.5 1.5V21M8.25 10.5h.008v.008H8.25V10.5Zm3.75 0h.008v.008H12V10.5Zm3.75 0h.008v.008H15.75V10.5Z" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Services
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{activeWorkProgressRows.length}</p>
-                  <CardDescription>Open services</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{activeWorkProgressRows.length}</p>
+                    <p className="mt-1.5 text-xs text-slate-500">Open services</p>
+                  </div>
+                </div>
               </Card>
 
-              <Card compact>
-                <CardHeader
-                  title="Appointments"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-sky-50 text-sky-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0 2-2H5a2 2 0 0 0 2 2v12a2 2 0 0 0 2 2Z" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Appointments
                     </div>
-                  }
-                />
-                <CardContent className="space-y-2">
-                  <p className="text-3xl font-bold text-slate-900">{appointmentStats.total}</p>
-                  <div className="flex flex-wrap gap-1 text-[11px]">
-                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">
-                      Pending {appointmentStats.pending}
-                    </span>
-                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                      Approved {appointmentStats.approved}
-                    </span>
-                    <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">
-                      Declined {appointmentStats.declined}
-                    </span>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{appointmentStats.total}</p>
+                    <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">
+                        Pending {appointmentStats.pending}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                        Approved {appointmentStats.approved}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">
+                        Declined {appointmentStats.declined}
+                      </span>
+                    </div>
                   </div>
-                </CardContent>
+                </div>
               </Card>
 
               <Card
                 compact
-                className={workProgressStats.overdue > 0 ? "border-rose-300 bg-rose-50/40" : ""}
+                className={`h-full ${workProgressStats.overdue > 0 ? "border-rose-300 bg-rose-50/40" : ""}`}
               >
-                <CardHeader
-                  title="Work Progress"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 4.5 4.5 10.5-10.5" />
-                      </svg>
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 4.5 4.5 10.5-10.5" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Work Progress
                     </div>
-                  }
-                />
-                <CardContent>
-                  {loadingWorkProgress ? (
-                    <div className="text-sm text-slate-600">Loading...</div>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${workProgressStats.overallMeta.pill}`}>
+                    {loadingWorkProgress ? (
+                      <div className="mt-1 text-sm text-slate-600">Loading...</div>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">
+                          {workProgressStats.overallPercent}%
+                        </p>
+                        <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className={`h-2 rounded-full ${workProgressStats.overallMeta.bar}`}
+                            style={{ width: `${workProgressStats.overallPercent}%` }}
+                          />
+                        </div>
+                        <span className={`mt-2 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${workProgressStats.overallMeta.pill}`}>
                           {workProgressStats.overallMeta.label}
                         </span>
-                        <span className="font-medium text-slate-700">{workProgressStats.overallPercent}%</span>
-                      </div>
-                      <div className="mt-2 h-2 rounded-full bg-slate-100">
-                        <div
-                          className={`h-2 rounded-full ${workProgressStats.overallMeta.bar}`}
-                          style={{ width: `${workProgressStats.overallPercent}%` }}
-                        />
-                      </div>
-                    </>
-                  )}
-                </CardContent>
+                      </>
+                    )}
+                  </div>
+                </div>
               </Card>
 
-              <Card compact>
-                <CardHeader
-                  title="Scheduling"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-amber-50 text-amber-700">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0 2-2H5a2 2 0 0 0 2 2v12a2 2 0 0 0 2 2Z" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Scheduling
                     </div>
-                  }
-                />
-                <CardContent className="space-y-2">
-                  <p className="text-3xl font-bold text-slate-900">{scheduleStats.total}</p>
-                  <div className="flex flex-wrap gap-1 text-[11px]">
-                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                      Confirmed {scheduleStats.confirmed}
-                    </span>
-                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">
-                      Pending {scheduleStats.pending}
-                    </span>
-                    <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">
-                      Declined {scheduleStats.declined}
-                    </span>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{scheduleStats.total}</p>
+                    <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+                      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                        Confirmed {scheduleStats.confirmed}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">
+                        Pending {scheduleStats.pending}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">
+                        Declined {scheduleStats.declined}
+                      </span>
+                    </div>
                   </div>
-                </CardContent>
+                </div>
               </Card>
             </div>
 

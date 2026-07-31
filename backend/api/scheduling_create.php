@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/client_service_access.php';
 require_once __DIR__ . '/service_type_helpers.php';
+require_once __DIR__ . '/consultation_slot_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -252,6 +253,13 @@ try {
 
     $pendingId = resolveStatusId($conn, 'CONSULTATION', ['Pending', 'Not Started'], 15);
     $rejectedId = resolveStatusId($conn, 'CONSULTATION', ['Reject', 'Rejected', 'Declined', 'Cancelled'], 16);
+
+    if (monitoring_consultation_slot_is_blocked($conn, $date, $time)) {
+        respond(409, [
+            'success' => false,
+            'message' => monitoring_consultation_blocked_slot_message(),
+        ]);
+    }
 
     $dup = $conn->prepare(
         'SELECT Consultation_ID

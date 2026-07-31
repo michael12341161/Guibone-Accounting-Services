@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
-import { TASK_STATUS_COLORS, formatReportDate as formatDate, normalizeTaskStatus } from "../../utils/reports";
+import {
+  CHART_PALETTE,
+  TASK_STATUS_COLORS,
+  createDefaultReportRange,
+  formatReportDate as formatDate,
+  normalizeTaskStatus,
+} from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import {
   ALL_WORK_EMPLOYEES,
+  ALL_WORK_SERVICES,
   ALL_WORK_STATUSES,
   WORK_STATUS_OPTIONS,
   resolveEmployeeDisplayName,
   resolveTaskAssigneeName,
   resolveTaskEmployeeFilterValue,
+  resolveTaskServiceFilterValue,
+  resolveTaskServiceName,
   resolveUserId,
   toChartSeries,
 } from "./report_helpers";
@@ -23,12 +32,18 @@ const COLUMNS = [
   { key: "assignee", header: "Assigned To" },
 ];
 
+// Beyond this the bars stop being readable, so the rest is folded into a single
+// bucket rather than dropped from the totals.
+const MAX_SERVICE_BARS = 8;
+const OTHER_SERVICES_LABEL = "Other services";
+
 // Total Tasks. `withEmployeeFilter` is what separates the admin view (which can
 // break work down per staff member, using the user directory) from the
 // secretary/accountant view, which never loaded that directory.
 export default function TasksReport({ withEmployeeFilter = false }) {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createDefaultReportRange);
   const [employeeFilter, setEmployeeFilter] = useState(ALL_WORK_EMPLOYEES);
+  const [serviceFilter, setServiceFilter] = useState(ALL_WORK_SERVICES);
   const [statusFilter, setStatusFilter] = useState(ALL_WORK_STATUSES);
   const [isEmployeePickerOpen, setIsEmployeePickerOpen] = useState(false);
   const [employeeSearch, setEmployeeSearch] = useState("");
@@ -101,6 +116,34 @@ export default function TasksReport({ withEmployeeFilter = false }) {
     [employeeFilter, employeeOptions]
   );
 
+  // Services come from the tasks themselves: the report never needs the full
+  // catalogue, only the services actually worked on inside the window.
+  const serviceOptions = useMemo(() => {
+    const optionsByValue = new Map();
+
+    filteredTasks.forEach((task) => {
+      const value = resolveTaskServiceFilterValue(task);
+      if (!optionsByValue.has(value)) {
+        optionsByValue.set(value, { value, label: resolveTaskServiceName(task) });
+      }
+    });
+
+    return [
+      { value: ALL_WORK_SERVICES, label: "All services" },
+      ...Array.from(optionsByValue.values()).sort((left, right) => left.label.localeCompare(right.label)),
+    ];
+  }, [filteredTasks]);
+
+  // Drop a stale selection when the service disappears from the current range.
+  useEffect(() => {
+    if (
+      serviceFilter !== ALL_WORK_SERVICES &&
+      !serviceOptions.some((option) => option.value === serviceFilter)
+    ) {
+      setServiceFilter(ALL_WORK_SERVICES);
+    }
+  }, [serviceFilter, serviceOptions]);
+
   const visibleEmployeeOptions = useMemo(() => {
     const query = employeeSearch.trim().toLowerCase();
     if (!query) return employeeOptions;
@@ -114,11 +157,13 @@ export default function TasksReport({ withEmployeeFilter = false }) {
           !withEmployeeFilter ||
           employeeFilter === ALL_WORK_EMPLOYEES ||
           resolveTaskEmployeeFilterValue(task) === employeeFilter;
+        const matchesService =
+          serviceFilter === ALL_WORK_SERVICES || resolveTaskServiceFilterValue(task) === serviceFilter;
         const matchesStatus =
           statusFilter === ALL_WORK_STATUSES || normalizeTaskStatus(task?.status) === statusFilter;
-        return matchesEmployee && matchesStatus;
+        return matchesEmployee && matchesService && matchesStatus;
       }),
-    [employeeFilter, filteredTasks, statusFilter, withEmployeeFilter]
+    [employeeFilter, filteredTasks, serviceFilter, statusFilter, withEmployeeFilter]
   );
 
   const statusBreakdown = useMemo(() => {
@@ -140,13 +185,45 @@ export default function TasksReport({ withEmployeeFilter = false }) {
     return toChartSeries(counts);
   }, [reportTasks]);
 
+  const serviceBreakdown = useMemo(() => {
+    const counts = new Map();
+    reportTasks.forEach((task) => {
+      const label = resolveTaskServiceName(task);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    });
+
+    const ranked = Array.from(counts.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((left, right) => right.value - left.value || left.name.localeCompare(right.name));
+
+    if (ranked.length <= MAX_SERVICE_BARS) return ranked;
+
+    const remainder = ranked
+      .slice(MAX_SERVICE_BARS)
+      .reduce((total, item) => total + item.value, 0);
+
+    return [...ranked.slice(0, MAX_SERVICE_BARS), { name: OTHER_SERVICES_LABEL, value: remainder }];
+  }, [reportTasks]);
+
+  const serviceColors = useMemo(() => {
+    const colors = {};
+    serviceBreakdown.forEach((item, index) => {
+      colors[item.name] = CHART_PALETTE[index % CHART_PALETTE.length];
+    });
+    colors[OTHER_SERVICES_LABEL] = "#94a3b8";
+    colors.Other = "#94a3b8";
+    return colors;
+  }, [serviceBreakdown]);
+
   const rows = useMemo(
     () =>
       reportTasks.map((task, idx) => ({
         id: String(task?.id ?? task?.task_id ?? `w-${idx}`),
         task: task?.title || task?.name || "—",
         client: task?.client_name || "—",
-        service: task?.service_name || task?.service || "—",
+        // Same label the service filter and the service chart use, so a row
+        // always reads back the bucket it was counted under.
+        service: resolveTaskServiceName(task),
         status: normalizeTaskStatus(task?.status),
         due: formatDate(task?.due_date || task?.deadline),
         assignee: withEmployeeFilter
@@ -227,6 +304,24 @@ export default function TasksReport({ withEmployeeFilter = false }) {
         </div>
       ) : null}
 
+      <div className="flex min-w-0 flex-col gap-1 sm:w-52">
+        <label className={LABEL_CLASS} htmlFor="tasks-report-service">
+          Service
+        </label>
+        <select
+          id="tasks-report-service"
+          value={serviceFilter}
+          onChange={(event) => setServiceFilter(event.target.value)}
+          className={CONTROL_CLASS}
+        >
+          {serviceOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <div className="flex min-w-0 flex-col gap-1 sm:w-44">
         <label className={LABEL_CLASS} htmlFor="tasks-report-status">
           Status
@@ -249,19 +344,34 @@ export default function TasksReport({ withEmployeeFilter = false }) {
 
   return (
     <ReportShell
-      reportKey={`tasks-${employeeFilter}-${statusFilter}`}
+      reportKey={`tasks-${employeeFilter}-${serviceFilter}-${statusFilter}`}
       title="Total Tasks"
       description="Task status mix and work records in the selected report window."
       range={range}
       onRangeChange={setRange}
       filters={filters}
       exportPrefix="tasks-report"
-      chart={{
-        kind: "pie",
-        data: statusBreakdown,
-        colors: TASK_STATUS_COLORS,
-        emptyLabel: "No work records match the selected filters.",
-      }}
+      charts={[
+        {
+          key: "status",
+          kind: "pie",
+          title: "Tasks by Status",
+          description: "Task status mix in the selected report window.",
+          data: statusBreakdown,
+          colors: TASK_STATUS_COLORS,
+          emptyLabel: "No work records match the selected filters.",
+        },
+        {
+          key: "service",
+          kind: "bar",
+          title: "Tasks by Service",
+          description: "Tasks per service in the selected report window.",
+          data: serviceBreakdown,
+          colors: serviceColors,
+          showLegend: true,
+          emptyLabel: "No services match the selected filters.",
+        },
+      ]}
       table={{
         title: "Total Tasks",
         description: "Task status mix and employee work records in the selected report window.",

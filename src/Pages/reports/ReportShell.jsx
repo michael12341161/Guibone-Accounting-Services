@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { CalendarRange, Download } from "lucide-react";
 import { Button } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import Barchart from "../../components/charts/Barchart";
@@ -8,11 +8,13 @@ import { DataTable } from "../../components/UI/table";
 import { showSuccessToast } from "../../utils/feedback";
 import {
   EXPORT_FORMATS,
-  RANGE_OPTIONS,
   REPORT_PAGE_SIZE as PAGE_SIZE,
+  createDefaultReportRange,
   exportRowsToCsv,
   exportRowsToExcel,
   exportRowsToPdf,
+  formatReportRangeLabel,
+  normalizeReportRange,
   safeFilenamePart,
 } from "../../utils/reports";
 
@@ -20,9 +22,10 @@ const CONTROL_CLASS =
   "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20";
 const LABEL_CLASS = "text-[11px] font-medium uppercase tracking-wide text-slate-500";
 
-// Shared frame for every report page: range picker, per-report filters, the
-// chart, and the paginated table with CSV/Excel/PDF export. Individual reports
-// supply their data through `chart` and `table` and stay free of layout code.
+// Shared frame for every report page: calendar range picker, per-report
+// filters, the charts, and the paginated table with CSV/Excel/PDF export.
+// Individual reports supply their data through `chart`/`charts` and `table` and
+// stay free of layout code.
 export default function ReportShell({
   reportKey,
   title,
@@ -30,8 +33,10 @@ export default function ReportShell({
   range,
   onRangeChange,
   showRangeFilter = true,
+  defaultRange = null,
   filters = null,
   chart,
+  charts,
   table,
   listCaption,
   exportPrefix = "report",
@@ -42,12 +47,27 @@ export default function ReportShell({
   const rows = useMemo(() => (Array.isArray(table?.rows) ? table.rows : []), [table]);
   const columns = useMemo(() => (Array.isArray(table?.columns) ? table.columns : []), [table]);
 
+  // A report may hand over a single chart or a list of them; both end up as a
+  // list so the layout below only has one case to render.
+  const chartList = useMemo(() => {
+    const provided = Array.isArray(charts) ? charts.filter(Boolean) : [];
+    if (provided.length > 0) return provided;
+    return chart ? [chart] : [];
+  }, [chart, charts]);
+
   const rowCount = rows.length;
   const totalPages = Math.max(1, Math.ceil(rowCount / PAGE_SIZE));
 
-  const rangeLabel = useMemo(
-    () => RANGE_OPTIONS.find((option) => option.value === range)?.label ?? range,
-    [range]
+  const { start: rangeStart, end: rangeEnd } = useMemo(() => normalizeReportRange(range), [range]);
+  const rangeLabel = useMemo(() => formatReportRangeLabel(range), [range]);
+
+  // Each date input owns one end of the window; clearing one leaves that side
+  // open, and clearing both widens the report back to every record.
+  const handleRangeEdge = useCallback(
+    (edge, value) => {
+      onRangeChange?.({ start: rangeStart, end: rangeEnd, [edge]: value });
+    },
+    [onRangeChange, rangeEnd, rangeStart]
   );
 
   // Any change of report or filter should return the reader to the first page.
@@ -97,23 +117,46 @@ export default function ReportShell({
         <CardContent className="space-y-4">
           <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
             {showRangeFilter ? (
-              <div className="flex min-w-0 flex-col gap-1 sm:w-40">
-                <label className={LABEL_CLASS} htmlFor={`${reportKey}-range`}>
-                  Date range
-                </label>
-                <select
-                  id={`${reportKey}-range`}
-                  value={range}
-                  onChange={(event) => onRangeChange?.(event.target.value)}
-                  className={CONTROL_CLASS}
+              <>
+                <div className="flex min-w-0 flex-col gap-1 sm:w-40">
+                  <label className={LABEL_CLASS} htmlFor={`${reportKey}-range-start`}>
+                    Date from
+                  </label>
+                  <input
+                    id={`${reportKey}-range-start`}
+                    type="date"
+                    value={rangeStart}
+                    max={rangeEnd || undefined}
+                    onChange={(event) => handleRangeEdge("start", event.target.value)}
+                    className={CONTROL_CLASS}
+                  />
+                </div>
+
+                <div className="flex min-w-0 flex-col gap-1 sm:w-40">
+                  <label className={LABEL_CLASS} htmlFor={`${reportKey}-range-end`}>
+                    Date to
+                  </label>
+                  <input
+                    id={`${reportKey}-range-end`}
+                    type="date"
+                    value={rangeEnd}
+                    min={rangeStart || undefined}
+                    onChange={(event) => handleRangeEdge("end", event.target.value)}
+                    className={CONTROL_CLASS}
+                  />
+                </div>
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  className="w-full sm:mb-0.5 sm:w-auto"
+                  onClick={() => onRangeChange?.(defaultRange ?? createDefaultReportRange())}
                 >
-                  {RANGE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <CalendarRange className="h-3.5 w-3.5" />
+                  Reset dates
+                </Button>
+              </>
             ) : null}
 
             {filters}
@@ -148,31 +191,39 @@ export default function ReportShell({
             </Button>
           </div>
 
-          <Card compact className="shadow-none">
-            <CardHeader>
-              <CardTitle>{table?.title || title}</CardTitle>
-              <CardDescription>{table?.description || description}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {chart?.kind === "bar" ? (
-                <Barchart
-                  data={chart.data}
-                  colors={chart.colors}
-                  barSize={34}
-                  emptyLabel={chart.emptyLabel}
-                />
-              ) : (
-                <PieChart data={chart?.data} colors={chart?.colors} emptyLabel={chart?.emptyLabel} />
-              )}
-            </CardContent>
-          </Card>
+          {chartList.map((item, index) => (
+            <Card key={item.key ?? `chart-${index}`} compact className="shadow-none">
+              <CardHeader>
+                <CardTitle>{item.title || table?.title || title}</CardTitle>
+                <CardDescription>{item.description || table?.description || description}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {item.kind === "bar" ? (
+                  <Barchart
+                    data={item.data}
+                    colors={item.colors}
+                    barSize={34}
+                    showLegend={item.showLegend}
+                    emptyLabel={item.emptyLabel}
+                  />
+                ) : (
+                  <PieChart data={item.data} colors={item.colors} emptyLabel={item.emptyLabel} />
+                )}
+              </CardContent>
+            </Card>
+          ))}
 
           <Card compact className="shadow-none">
             <CardHeader>
               <CardTitle>List</CardTitle>
               <CardDescription>
-                {rowCount} row{rowCount === 1 ? "" : "s"}
-                {listCaption ? ` · ${listCaption}` : ` · ${rangeLabel}`}
+                {[
+                  `${rowCount} row${rowCount === 1 ? "" : "s"}`,
+                  listCaption,
+                  showRangeFilter ? rangeLabel : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">

@@ -3,114 +3,14 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/consultation_slot_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'POST', 'OPTIONS']);
-
-const MONITORING_CONSULTATION_SLOT_SETTING_KEY = 'consultation_slot_settings';
-const MONITORING_CONSULTATION_SLOT_LIMIT = 500;
 
 function respond($code, $payload) {
     http_response_code($code);
     echo json_encode($payload);
     exit;
-}
-
-function ensureSettingsTable(PDO $conn): void {
-    monitoring_require_schema_columns(
-        $conn,
-        'settings',
-        ['Settings_ID', 'setting_key', 'setting_value'],
-        'consultation slot settings'
-    );
-}
-
-function normalizeSlotTime($value): string {
-    $raw = trim((string)$value);
-    if ($raw === '') {
-        return '';
-    }
-
-    if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $raw)) {
-        $raw = substr($raw, 0, 5);
-    }
-
-    return preg_match('/^\d{2}:\d{2}$/', $raw) ? $raw : '';
-}
-
-function normalizeConsultationSlots($value): array {
-    $source = is_array($value) ? $value : [];
-    $normalized = [];
-    $seen = [];
-
-    foreach ($source as $slot) {
-        if (is_string($slot) || is_numeric($slot)) {
-            $time = normalizeSlotTime($slot);
-        } elseif (is_array($slot)) {
-            $time = normalizeSlotTime($slot['time'] ?? $slot['Time'] ?? $slot['value'] ?? '');
-        } else {
-            $time = '';
-        }
-
-        if ($time === '') {
-            continue;
-        }
-
-        $key = $time;
-        if (isset($seen[$key])) {
-            continue;
-        }
-
-        $seen[$key] = true;
-        $normalized[] = [
-            'time' => $time,
-        ];
-    }
-
-    usort($normalized, static function (array $left, array $right): int {
-        return strcmp($left['time'], $right['time']);
-    });
-
-    return $normalized;
-}
-
-function loadConsultationSlots(PDO $conn): array {
-    ensureSettingsTable($conn);
-
-    $stmt = $conn->prepare(
-        'SELECT setting_value
-         FROM settings
-         WHERE setting_key = :setting_key
-         LIMIT 1'
-    );
-    $stmt->execute([':setting_key' => MONITORING_CONSULTATION_SLOT_SETTING_KEY]);
-    $rawValue = $stmt->fetchColumn();
-
-    if ($rawValue === false || $rawValue === null || trim((string)$rawValue) === '') {
-        return [];
-    }
-
-    $decoded = json_decode((string)$rawValue, true);
-    if (is_array($decoded) && isset($decoded['slots']) && is_array($decoded['slots'])) {
-        return normalizeConsultationSlots($decoded['slots']);
-    }
-
-    return normalizeConsultationSlots($decoded);
-}
-
-function saveConsultationSlots(PDO $conn, array $slots): array {
-    ensureSettingsTable($conn);
-
-    $statement = $conn->prepare(
-        'INSERT INTO settings (setting_key, setting_value)
-         VALUES (:setting_key, :setting_value)
-         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
-    );
-    $statement->execute([
-        ':setting_key' => MONITORING_CONSULTATION_SLOT_SETTING_KEY,
-        ':setting_value' => json_encode($slots, JSON_UNESCAPED_SLASHES),
-    ]);
-
-    return $slots;
 }
 
 try {
@@ -123,9 +23,13 @@ try {
             $sessionUser
         );
 
+        $settings = monitoring_load_consultation_slot_settings($conn);
+
         respond(200, [
             'success' => true,
-            'slots' => loadConsultationSlots($conn),
+            'slots' => $settings['slots'],
+            'blocked' => $settings['blocked'],
+            'archived' => $settings['archived'],
         ]);
     }
 
@@ -153,13 +57,56 @@ try {
         ]);
     }
 
-    $normalizedSlots = normalizeConsultationSlots($slotsInput);
-    $savedSlots = saveConsultationSlots($conn, $normalizedSlots);
+    // `blocked` is optional so an older client posting only `slots` cannot wipe
+    // the times an admin already marked unavailable.
+    $blockedInput = $data['blocked'] ?? null;
+    if ($blockedInput !== null && !is_array($blockedInput)) {
+        respond(422, ['success' => false, 'message' => 'blocked must be an array']);
+    }
+    if (is_array($blockedInput) && count($blockedInput) > MONITORING_CONSULTATION_BLOCKED_LIMIT) {
+        respond(422, [
+            'success' => false,
+            'message' => 'Too many unavailable times. Keep it under 2000 entries.',
+        ]);
+    }
+
+    // `archived` is optional for the same reason as `blocked`: an older client
+    // posting only `slots` must not throw away archived times.
+    $archivedInput = $data['archived'] ?? null;
+    if ($archivedInput !== null && !is_array($archivedInput)) {
+        respond(422, ['success' => false, 'message' => 'archived must be an array']);
+    }
+    if (is_array($archivedInput) && count($archivedInput) > MONITORING_CONSULTATION_SLOT_LIMIT) {
+        respond(422, [
+            'success' => false,
+            'message' => 'Too many archived times. Keep it under 500 entries.',
+        ]);
+    }
+
+    $existingSettings = monitoring_load_consultation_slot_settings($conn);
+    $normalizedSlots = monitoring_normalize_consultation_slots($slotsInput);
+    $normalizedBlocked = monitoring_prune_past_consultation_blocks(
+        is_array($blockedInput)
+            ? monitoring_normalize_consultation_blocked_slots($blockedInput)
+            : $existingSettings['blocked']
+    );
+    $normalizedArchived = is_array($archivedInput)
+        ? monitoring_normalize_consultation_slots($archivedInput)
+        : $existingSettings['archived'];
+
+    $saved = monitoring_save_consultation_slot_settings(
+        $conn,
+        $normalizedSlots,
+        $normalizedBlocked,
+        $normalizedArchived
+    );
 
     respond(200, [
         'success' => true,
         'message' => 'Consultation times saved successfully.',
-        'slots' => $savedSlots,
+        'slots' => $saved['slots'],
+        'blocked' => $saved['blocked'],
+        'archived' => $saved['archived'],
     ]);
 } catch (Throwable $e) {
     error_log('consultation_slot_settings error: ' . $e->getMessage());

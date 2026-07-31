@@ -1,7 +1,8 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { toast } from "react-hot-toast";
 import { UserX, Users } from "lucide-react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import PasswordRequirementsPanel from "../../components/auth/PasswordRequirementsPanel";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
@@ -1040,8 +1041,6 @@ export default function UserManagement({
   const [viewOpen, setViewOpen] = useState(false);
   const [viewUser, setViewUser] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [, setSuccess] = useState("");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
@@ -1074,7 +1073,6 @@ export default function UserManagement({
 
   const reportError = useCallback((message) => {
     const normalizedMessage = String(message || "").trim();
-    setError(normalizedMessage);
     if (normalizedMessage) {
       showErrorToast({
         title: normalizedMessage,
@@ -1083,9 +1081,11 @@ export default function UserManagement({
     }
   }, []);
 
+  // Called when a new action starts. It used to clear an error state that was
+  // never rendered, so it did nothing visible; now it dismisses the error toast
+  // so a stale message does not sit over a fresh attempt.
   const clearFeedback = useCallback(() => {
-    setError("");
-    setSuccess("");
+    toast.dismiss(USER_MANAGEMENT_ERROR_TOAST_ID);
   }, []);
 
   useEffect(() => {
@@ -1129,7 +1129,7 @@ export default function UserManagement({
     };
 
     void loadSelectionOptions();
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void loadSelectionOptions();
     }, AUTO_REFRESH_INTERVAL_MS);
 
@@ -1177,8 +1177,6 @@ export default function UserManagement({
       if (!silent) {
         setTableLoading(true);
       }
-      setError("");
-
       try {
         const response = await api.get("user_list.php", {
           signal,
@@ -1227,23 +1225,27 @@ export default function UserManagement({
             totalPages: 1,
           });
         }
-        setError(requestError?.response?.data?.message || requestError?.message || "Failed to load users.");
+        // Was setError(...), which wrote to state nothing rendered, so a failed
+        // user_list.php left an empty table with no explanation. reportError
+        // toasts under a fixed id, so a repeated failure refreshes one toast
+        // rather than stacking one per refresh.
+        reportError(requestError?.response?.data?.message || requestError?.message || "Failed to load users.");
       } finally {
         if (!signal?.aborted && !silent) {
           setTableLoading(false);
         }
       }
     },
-    [currentPage, roleFilter, searchQuery, userStatusFilter]
+    [currentPage, reportError, roleFilter, searchQuery, userStatusFilter]
   );
 
   useEffect(() => {
     const controller = new AbortController();
 
     void loadUsers({ signal: controller.signal, silent: false });
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void loadUsers({ silent: true });
-    }, AUTO_REFRESH_INTERVAL_MS);
+    }, AUTO_REFRESH_INTERVAL_MS, ["users"]);
 
     return () => {
       controller.abort();
@@ -1346,7 +1348,19 @@ export default function UserManagement({
       setAddOpen(false);
       setEditingUser(null);
       await loadUsers();
-      setSuccess(res.data?.message || "User created successfully.");
+
+      // The temporary password only reaches the new user by email, so when that
+      // email does not go out the admin has to be told: the account exists but
+      // nobody can sign in to it yet. Hold that case on screen longer.
+      // No trailing period: buildToastMessage joins title and description with
+      // ": ", so a period here would render as ".:".
+      const emailNotice = String(res.data?.email_notification?.message || "").trim();
+      const emailFailed = emailNotice !== "" && !res.data?.email_notification?.sent;
+      showSuccessToast({
+        title: `${submittedForm.username} was created as ${submittedForm.role}`,
+        description: emailNotice || "Login details were emailed to the new user.",
+        duration: emailFailed ? 6000 : undefined,
+      });
     } catch (err) {
       reportError(err?.response?.data?.message || err?.message || "Request failed.");
     } finally {
@@ -1410,7 +1424,12 @@ export default function UserManagement({
       setEditOpen(false);
       setEditingUser(null);
       await loadUsers();
-      setSuccess("User updated successfully.");
+      showSuccessToast({
+        title: `${submittedForm.username} was updated`,
+        description: submittedForm.password
+          ? "Profile details and password were saved."
+          : "Profile details were saved.",
+      });
     } catch (err) {
       reportError(err?.response?.data?.message || err?.message || "Request failed.");
     } finally {
@@ -1453,8 +1472,6 @@ export default function UserManagement({
       }
     }
 
-    setError("");
-    setSuccess("");
     setStatusActionUserId(targetUser.id);
 
     try {

@@ -28,7 +28,84 @@ function normalizeTimeValue(value) {
   if (!raw) return "";
 
   const normalized = /^\d{2}:\d{2}:\d{2}$/.test(raw) ? raw.slice(0, 5) : raw;
-  return /^\d{2}:\d{2}$/.test(normalized) ? normalized : "";
+  const parts = normalized.match(/^(\d{2}):(\d{2})$/);
+  if (!parts) return "";
+
+  return Number(parts[1]) <= 23 && Number(parts[2]) <= 59 ? normalized : "";
+}
+
+// An unavailable entry carries this instead of a calendar date when the admin
+// blocked the time on every date. Mirrors the backend helper.
+export const CONSULTATION_BLOCK_ALL_DATES = "*";
+
+function normalizeBlockDateValue(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (raw === CONSULTATION_BLOCK_ALL_DATES || raw.toLowerCase() === "all") {
+    return CONSULTATION_BLOCK_ALL_DATES;
+  }
+  return normalizeDateValue(raw);
+}
+
+export function normalizeBlockedConsultationSlot(entry) {
+  if (typeof entry === "string") {
+    // A bare time blocks every date.
+    const time = normalizeTimeValue(entry);
+    return time ? { date: CONSULTATION_BLOCK_ALL_DATES, time } : null;
+  }
+
+  if (!entry || typeof entry !== "object") return null;
+
+  const date = normalizeBlockDateValue(
+    entry.date ?? entry.Date ?? CONSULTATION_BLOCK_ALL_DATES
+  );
+  const time = normalizeTimeValue(entry.time ?? entry.Time ?? entry.value);
+  if (!date || !time) return null;
+
+  return { date, time };
+}
+
+export function normalizeBlockedConsultationSlots(input) {
+  const source = Array.isArray(input) ? input : [];
+  const seen = new Set();
+
+  return source
+    .map(normalizeBlockedConsultationSlot)
+    .filter(Boolean)
+    .filter((entry) => {
+      const key = `${entry.date}|${entry.time}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(
+      (left, right) =>
+        left.date.localeCompare(right.date) || left.time.localeCompare(right.time)
+    );
+}
+
+// Times the admin marked unavailable on the given date, including the ones
+// blocked on every date. Without a usable date only the every-date blocks
+// apply, since those hold no matter which date is picked later.
+export function getBlockedConsultationTimesForDate(input, dateValue) {
+  const date = normalizeDateValue(dateValue);
+
+  return new Set(
+    normalizeBlockedConsultationSlots(input)
+      .filter(
+        (entry) =>
+          entry.date === CONSULTATION_BLOCK_ALL_DATES ||
+          (date !== "" && entry.date === date)
+      )
+      .map((entry) => entry.time)
+  );
+}
+
+export function isConsultationSlotBlocked(input, dateValue, timeValue) {
+  const time = normalizeTimeValue(timeValue);
+  if (!time) return false;
+
+  return getBlockedConsultationTimesForDate(input, dateValue).has(time);
 }
 
 export function buildConsultationSlotKey(_dateValue, timeValue) {

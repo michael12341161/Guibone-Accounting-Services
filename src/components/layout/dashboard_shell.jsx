@@ -45,8 +45,14 @@ export function DashboardShell({
   footerProps,
   children,
   rootClassName = "min-h-screen bg-slate-50",
-  mainClassName = "flex min-h-[calc(100vh-4rem)] flex-col pt-16",
-  contentClassName = "flex-grow mx-auto max-w-7xl w-full p-6",
+  // `max-lg:overflow-x-clip` keeps a stray wide child from scrolling the whole
+  // page sideways on a phone; clip (not hidden) leaves vertical overflow
+  // visible, so sticky headers inside still work.
+  mainClassName = "flex min-h-[calc(100vh-4rem)] min-w-0 flex-col pt-16 max-lg:overflow-x-clip",
+  // The `p-6` gutter is intentional: the density layer resolves it per device
+  // tier, so phones get a tight gutter and desktops the roomy one. Past 1536px
+  // the column widens rather than stranding the content in a narrow strip.
+  contentClassName = "flex-grow mx-auto w-full min-w-0 max-w-7xl p-6 2xl:max-w-[96rem]",
   showFooter = true,
   desktopSidebarCollapsible = false,
   desktopSidebarDefaultOpen = true,
@@ -295,7 +301,7 @@ export function DashboardShell({
               className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]"
               onClick={() => setMobileSidebarOpen(false)}
             />
-            <div className="absolute inset-y-0 left-0 w-64 max-w-[85vw] pt-16 shadow-2xl">
+            <div className="absolute inset-y-0 left-0 w-64 max-w-[85vw] pt-16 shadow-2xl pl-[env(safe-area-inset-left)]">
               <Sidebar
                 items={navItems}
                 routeLoading={routeLoading}

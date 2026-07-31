@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
@@ -121,7 +121,7 @@ function matchesSearch(client, search) {
 export default function NewClientManagement() {
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [, setSuccess] = useState("");
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -173,7 +173,7 @@ export default function NewClientManagement() {
 
     run();
 
-    const interval = window.setInterval(() => {
+    const interval = startAutoRefresh(() => {
       if (!active) return;
       loadClients({ silent: true });
     }, AUTO_REFRESH_INTERVAL_MS);

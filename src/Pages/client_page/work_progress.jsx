@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import TaskStepActivityControls from "../../components/tasks/TaskStepActivityControls";
 import { api } from "../../services/api";
 import { Modal } from "../../components/UI/modal";
@@ -194,7 +194,7 @@ export default function WorkProgress() {
 
     // initial load + auto-refresh so accountant updates reflect without manual reload
     load({ silent: false });
-    const interval = window.setInterval(() => load({ silent: true }), AUTO_REFRESH_INTERVAL_MS);
+    const interval = startAutoRefresh(() => load({ silent: true }), AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
       mounted = false;

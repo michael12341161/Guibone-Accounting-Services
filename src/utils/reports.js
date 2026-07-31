@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
-import { formatDate, parseDate } from "./helpers";
+import { formatDate, parseDate, toIsoDate } from "./helpers";
 
 // Shared building blocks for the admin and secretary report pages: the range
 // filters, the status normalizers the charts colour by, and the CSV/Excel/PDF
@@ -21,17 +21,16 @@ export const TASK_STATUS_COLORS = {
 export const APPOINTMENT_STATUS_COLORS = {
   Approved: "#10b981",
   Pending: "#f59e0b",
+  Reschedule: "#6366f1",
   Declined: "#f43f5e",
   Completed: "#0ea5e9",
   Other: "#94a3b8",
 };
 
-export const RANGE_OPTIONS = [
-  { value: "7d", label: "Last 7 days" },
-  { value: "30d", label: "Last 30 days" },
-  { value: "90d", label: "Last 90 days" },
-  { value: "all", label: "All time" },
-];
+// Reports are windowed by a calendar range the reader picks from two date
+// inputs. Either end may be left blank, which makes that side unbounded; both
+// blank is the "all time" view the old preset dropdown used to offer.
+export const DEFAULT_RANGE_DAYS = 30;
 
 export const EXPORT_FORMATS = [
   { value: "csv", label: "CSV" },
@@ -84,30 +83,64 @@ export function startOfDay(dateValue) {
   return new Date(dateValue.getFullYear(), dateValue.getMonth(), dateValue.getDate());
 }
 
-export function getRangeStart(range) {
-  if (range === "all") return null;
+export const toReportDateInputValue = toIsoDate;
 
-  const today = startOfDay(new Date());
-  const next = new Date(today);
-  if (range === "7d") {
-    next.setDate(next.getDate() - 7);
-    return next;
-  }
-  if (range === "90d") {
-    next.setDate(next.getDate() - 90);
-    return next;
-  }
-
-  next.setDate(next.getDate() - 30);
-  return next;
+// The picker state is always `{ start, end }` with `YYYY-MM-DD` strings, which
+// is exactly what a native date input reads and writes.
+export function normalizeReportRange(range) {
+  if (!range || typeof range !== "object") return { start: "", end: "" };
+  return {
+    start: toReportDateInputValue(range.start),
+    end: toReportDateInputValue(range.end),
+  };
 }
 
+// Opening a report lands on the same window the preset dropdown defaulted to:
+// the last 30 days with no closing date. Leaving the end open matters because
+// tasks are windowed on their due date, so a report capped at today would hide
+// every piece of work that is still ahead of schedule until the reader widened
+// the range by hand.
+export function createDefaultReportRange(days = DEFAULT_RANGE_DAYS) {
+  const start = startOfDay(new Date());
+  start.setDate(start.getDate() - (Math.max(1, days) - 1));
+  return { start: toReportDateInputValue(start), end: "" };
+}
+
+// Directory-style reports (clients, employees) list everything by default and
+// use the calendar to narrow down, so they start with both ends open.
+export function createAllTimeReportRange() {
+  return { start: "", end: "" };
+}
+
+export function formatReportRangeLabel(range) {
+  const { start, end } = normalizeReportRange(range);
+  if (!start && !end) return "All time";
+  if (start && !end) return `From ${formatReportDate(start)}`;
+  if (!start && end) return `Until ${formatReportDate(end)}`;
+  if (start === end) return formatReportDate(start);
+  return `${formatReportDate(start)} to ${formatReportDate(end)}`;
+}
+
+// Both ends are inclusive and compared by calendar day, so a record stamped
+// with a time still counts on the day the reader selected.
 export function matchesRange(value, range) {
-  if (range === "all") return true;
+  const { start, end } = normalizeReportRange(range);
+  if (!start && !end) return true;
+
   const parsed = parseDateValue(value);
-  const rangeStart = getRangeStart(range);
-  if (!parsed || !rangeStart) return false;
-  return parsed >= rangeStart;
+  if (!parsed) return false;
+  const day = startOfDay(parsed);
+
+  if (start) {
+    const from = parseDateValue(start);
+    if (!from || day < startOfDay(from)) return false;
+  }
+  if (end) {
+    const to = parseDateValue(end);
+    if (!to || day > startOfDay(to)) return false;
+  }
+
+  return true;
 }
 
 export function normalizeTaskStatus(statusRaw) {

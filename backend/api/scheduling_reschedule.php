@@ -5,6 +5,8 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/client_service_access.php';
+require_once __DIR__ . '/consultation_slot_helpers.php';
+require_once __DIR__ . '/appointment_email_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -123,6 +125,47 @@ function normalizeSchedulingStatus(string $statusName): string {
     return $value;
 }
 
+// The SQL dump ships APPOINTMENT/Reschedule but has no CONSULTATION equivalent,
+// so create it on first use instead of failing the reschedule. Safe to call
+// repeatedly: it only inserts when the row is genuinely missing.
+function resolveConsultationRescheduleStatusId(PDO $conn): int {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+
+    $lookup = static function (PDO $conn): int {
+        $stmt = $conn->prepare(
+            'SELECT Status_id
+             FROM status
+             WHERE Status_group = "CONSULTATION"
+               AND LOWER(Status_name) IN ("reschedule", "rescheduled")
+             LIMIT 1'
+        );
+        $stmt->execute();
+        return (int)($stmt->fetchColumn() ?: 0);
+    };
+
+    try {
+        $id = $lookup($conn);
+        if ($id <= 0) {
+            $insert = $conn->prepare(
+                'INSERT INTO status (Status_group, Status_name)
+                 VALUES ("CONSULTATION", "Reschedule")'
+            );
+            $insert->execute();
+            $id = $lookup($conn);
+        }
+
+        $cached = $id > 0 ? $id : 0;
+    } catch (Throwable $e) {
+        error_log('consultation reschedule status lookup failed: ' . $e->getMessage());
+        $cached = 0;
+    }
+
+    return $cached;
+}
+
 function upsertMetaLine(string $description, string $key, string $value): string {
     $line = '[' . trim($key) . '] ' . trim($value);
     $pattern = '/^\s*\[' . preg_quote(trim($key), '/') . '\]\s*.*$/im';
@@ -238,9 +281,15 @@ try {
                 s.Status_ID,
                 s.Description,
                 s.Date,
-                st.Status_name
+                st.Status_name,
+                CONCAT_WS(" ", cl.First_name, cl.Middle_name, cl.Last_name) AS client_name,
+                COALESCE(NULLIF(TRIM(u.Email), ""), NULLIF(TRIM(cl.Email), "")) AS client_email,
+                COALESCE(NULLIF(TRIM(sv.Name), ""), "Consultation") AS service_name
          FROM consultation s
          LEFT JOIN status st ON st.Status_id = s.Status_ID
+         LEFT JOIN client cl ON cl.Client_ID = s.Client_ID
+         LEFT JOIN user u ON u.User_id = cl.User_id
+         LEFT JOIN services_type sv ON sv.Services_type_Id = s.Services_type_Id
          WHERE s.Consultation_ID = :id
          LIMIT 1'
     );
@@ -257,6 +306,13 @@ try {
     $statusKey = normalizeSchedulingStatus((string)($current['Status_name'] ?? ''));
     if ($statusKey === 'declined' || $statusKey === 'completed') {
         respond(409, ['success' => false, 'message' => 'This consultation can no longer be rescheduled.']);
+    }
+
+    if (monitoring_consultation_slot_is_blocked($conn, $date, $time)) {
+        respond(409, [
+            'success' => false,
+            'message' => monitoring_consultation_blocked_slot_message(),
+        ]);
     }
 
     $conflictStmt = $conn->prepare(
@@ -281,8 +337,17 @@ try {
         respond(409, ['success' => false, 'message' => 'That time slot is already booked. Please choose another slot.']);
     }
 
-    $pendingId = resolveStatusId($conn, 'CONSULTATION', ['Pending', 'Not Started'], 15);
-    $nextStatusId = $pendingId > 0 ? $pendingId : (int)($current['Status_ID'] ?? 0);
+    // A rescheduled consultation gets its own status so it reads as "Reschedule"
+    // instead of dropping back to a plain pending request.
+    $rescheduleStatusId = resolveConsultationRescheduleStatusId($conn);
+    $nextStatusLabel = 'Reschedule';
+    if ($rescheduleStatusId <= 0) {
+        $rescheduleStatusId = resolveStatusId($conn, 'CONSULTATION', ['Pending', 'Not Started'], 15);
+        $nextStatusLabel = 'Pending';
+    }
+    $nextStatusId = $rescheduleStatusId > 0
+        ? $rescheduleStatusId
+        : (int)($current['Status_ID'] ?? 0);
     $updatedDescription = upsertMetaLine((string)($current['Description'] ?? ''), 'Time', $time);
     $updatedDescription = upsertMetaLine($updatedDescription, 'Reschedule_Reason', $reason);
 
@@ -305,9 +370,32 @@ try {
         ':id' => $schedulingId,
     ]);
 
+    $emailNotification = monitoring_send_appointment_client_email($conn, [
+        'record_label' => 'Consultation',
+        'client_email' => $current['client_email'] ?? '',
+        'client_name' => $current['client_name'] ?? '',
+        'service_name' => $current['service_name'] ?? '',
+        'date' => $date,
+        'time' => $time,
+        'previous_date' => $current['Date'] ?? '',
+        'previous_time' => monitoring_appointment_email_meta_value(
+            (string)($current['Description'] ?? ''),
+            'Time'
+        ),
+        'reason' => $reason,
+    ], 'rescheduled');
+
+    $responseMessage = $nextStatusLabel === 'Reschedule'
+        ? 'Consultation rescheduled. The request is awaiting confirmation.'
+        : 'Consultation rescheduled. The request is pending confirmation.';
+    if (is_array($emailNotification) && trim((string)($emailNotification['message'] ?? '')) !== '') {
+        $responseMessage .= ' ' . trim((string)$emailNotification['message']);
+    }
+
     respond(200, [
         'success' => true,
-        'message' => 'Consultation rescheduled. The request is pending confirmation.',
+        'message' => $responseMessage,
+        'email_notification' => $emailNotification,
         'status_reset' => $statusKey !== 'pending',
         'scheduling' => [
             'id' => $schedulingId,
@@ -320,8 +408,9 @@ try {
             'date' => $date,
             'Time' => $time,
             'time' => $time,
-            'Status' => 'Pending',
-            'status' => 'Pending',
+            'Status' => $nextStatusLabel,
+            'status' => $nextStatusLabel,
+            'Status_ID' => $nextStatusId,
             'Description' => $updatedDescription,
             'description' => $updatedDescription,
             'Reschedule_Reason' => $reason,

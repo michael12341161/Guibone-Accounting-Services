@@ -807,7 +807,7 @@ export default function AdminSettings() {
   const [backupRefreshKey, setBackupRefreshKey] = React.useState(0);
   const [auditLogs, setAuditLogs] = React.useState([]);
   const [auditLoading, setAuditLoading] = React.useState(false);
-  const [auditError, setAuditError] = useErrorToastState("");
+  const [, setAuditError] = useErrorToastState("");
   const [auditSearch, setAuditSearch] = React.useState("");
   const [auditRange, setAuditRange] = React.useState("30d");
   const [auditPage, setAuditPage] = React.useState(1);

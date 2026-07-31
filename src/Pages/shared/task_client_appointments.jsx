@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import ApprovedAppointmentsCard from "../../components/tasks/ApprovedAppointmentsCard";
 import { api } from "../../services/api";
 import { useErrorToastState } from "../../utils/feedback";
@@ -17,7 +17,7 @@ export default function TaskClientAppointmentsPage() {
   const [clients, setClients] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [tasks, setTasks] = useState([]);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
 
   const tasksPath = (() => {
     const p = location.pathname || "";
@@ -75,7 +75,7 @@ export default function TaskClientAppointmentsPage() {
 
     void refresh();
 
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void refresh();
     }, AUTO_REFRESH_INTERVAL_MS);
 

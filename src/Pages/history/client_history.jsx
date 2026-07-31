@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Modal } from "../../components/UI/modal";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import { useErrorToastState } from "../../utils/feedback";
 import { joinPersonName, normalizeNameForComparison } from "../../utils/person_name";
@@ -234,7 +234,7 @@ export default function ClientHistory() {
     }
 
     load({ silent: false });
-    const interval = window.setInterval(() => load({ silent: true }), AUTO_REFRESH_INTERVAL_MS);
+    const interval = startAutoRefresh(() => load({ silent: true }), AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
       mounted = false;

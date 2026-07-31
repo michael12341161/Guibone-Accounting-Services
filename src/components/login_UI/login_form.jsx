@@ -39,6 +39,7 @@ export default function LoginForm({
   username,
   password,
   showPassword,
+  rememberMe = false,
   sum,
   captcha,
   showVerification = true,
@@ -50,6 +51,7 @@ export default function LoginForm({
   onUsernameChange,
   onPasswordChange,
   onTogglePassword,
+  onRememberMeChange,
   onSumChange,
   onRefreshCaptcha,
   onOpenForgotPassword,
@@ -108,7 +110,18 @@ export default function LoginForm({
           }
         />
 
-        <div className="-mt-1 flex items-center justify-end">
+        <div className="-mt-1 flex items-center justify-between gap-3">
+          <label htmlFor="remember-me" className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
+            <input
+              id="remember-me"
+              type="checkbox"
+              checked={rememberMe}
+              onChange={onRememberMeChange}
+              className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 text-emerald-600 accent-emerald-600 focus:ring-2 focus:ring-emerald-500/30"
+            />
+            Remember me
+          </label>
+
           <button
             type="button"
             onClick={onOpenForgotPassword}

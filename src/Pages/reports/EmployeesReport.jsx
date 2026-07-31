@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from "react";
+import { createAllTimeReportRange, formatReportDate as formatDate } from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import {
   ALL_EMPLOYEE_STATUSES,
   EMPLOYEE_STATUS_OPTIONS,
   ROLE_COLORS,
   normalizeRoleLabel,
+  resolveEmployeeCreatedAt,
   resolveEmployeeDisplayName,
   resolveEmployeeEmail,
   resolveEmployeeRole,
@@ -20,21 +22,23 @@ const COLUMNS = [
   { key: "email", header: "Email" },
   { key: "role", header: "Role" },
   { key: "status", header: "Status" },
+  { key: "created", header: "Date Added" },
 ];
 
 const EMPTY_MESSAGE = "No employee accounts found.";
 
 // Total Employees: staff accounts only, excluding admin and client accounts.
-// Like the client directory this is not range-filtered.
+// Like the client directory it lists everyone by default, with the calendar
+// narrowing the list by the date each account was added.
 export default function EmployeesReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createAllTimeReportRange);
   const [statusFilter, setStatusFilter] = useState(ALL_EMPLOYEE_STATUSES);
-  const { teamMembers } = useReportDataset({ range, withUsers: true });
+  const { teamMembersInRange } = useReportDataset({ range, withUsers: true });
 
   const reportMembers = useMemo(() => {
-    if (statusFilter === ALL_EMPLOYEE_STATUSES) return teamMembers;
-    return teamMembers.filter((user) => resolveEmployeeStatus(user) === statusFilter);
-  }, [statusFilter, teamMembers]);
+    if (statusFilter === ALL_EMPLOYEE_STATUSES) return teamMembersInRange;
+    return teamMembersInRange.filter((user) => resolveEmployeeStatus(user) === statusFilter);
+  }, [statusFilter, teamMembersInRange]);
 
   const roleBreakdown = useMemo(() => {
     const counts = { Admin: 0, Secretary: 0, Accountant: 0, Other: 0 };
@@ -60,6 +64,7 @@ export default function EmployeesReport() {
         email: resolveEmployeeEmail(record),
         role: resolveEmployeeRole(record),
         status: resolveEmployeeStatus(record),
+        created: formatDate(resolveEmployeeCreatedAt(record)),
       })),
     [reportMembers]
   );
@@ -91,7 +96,7 @@ export default function EmployeesReport() {
       description="Staff roles (excluding admin and client accounts) and the team directory."
       range={range}
       onRangeChange={setRange}
-      showRangeFilter={false}
+      defaultRange={createAllTimeReportRange()}
       filters={filters}
       listCaption={statusFilter === ALL_EMPLOYEE_STATUSES ? "All staff" : `${statusFilter} staff`}
       exportPrefix={`employees-report-${statusFilter}`}

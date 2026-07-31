@@ -3,7 +3,7 @@ import Swal from "sweetalert2";
 import { useLocation } from "react-router-dom";
 import { DataTable } from "../../components/UI/table";
 import { Modal } from "../../components/UI/modal";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../services/api";
@@ -255,7 +255,7 @@ export default function TasksUpdateHistory() {
 
     void refresh({ silent: false });
 
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       if (!mounted) return;
       void refresh({ silent: true });
     }, AUTO_REFRESH_INTERVAL_MS);

@@ -20,10 +20,10 @@ function normalizeDecisionStatus(status) {
   return value;
 }
 
-// A rescheduled appointment is still awaiting a decision, so it keeps the
-// sidebar badge lit. Consultations have no reschedule-pending state of their own.
+// A rescheduled appointment or consultation is still awaiting a decision, so it
+// keeps the sidebar badge lit.
 const APPOINTMENT_ATTENTION_STATUSES = new Set(["pending", "reschedule"]);
-const CONSULTATION_ATTENTION_STATUSES = new Set(["pending"]);
+const CONSULTATION_ATTENTION_STATUSES = new Set(["pending", "reschedule"]);
 
 function resolveAppointmentKey(row) {
   return String(row?.Appointment_ID ?? row?.appointment_id ?? row?.id ?? "").trim();

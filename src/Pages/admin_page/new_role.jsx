@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import { Modal } from "../../components/UI/modal";
@@ -69,7 +69,7 @@ export default function NewRole() {
   const [specializationTypes, setSpecializationTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [specializationLoading, setSpecializationLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [submitting, setSubmitting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState("create");
@@ -133,9 +133,21 @@ export default function NewRole() {
   useEffect(() => {
     loadRoles({ silent: false });
     loadSpecializationTypes({ silent: false });
-    const intervalId = window.setInterval(() => {
-      loadRoles({ silent: true });
-      loadSpecializationTypes({ silent: true });
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intervalId = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await loadRoles({ silent: true });
+          await loadSpecializationTypes({ silent: true });
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {

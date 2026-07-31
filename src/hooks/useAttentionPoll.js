@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../components/auto/autoRefreshConfig";
 import { useAuth } from "./useAuth";
 
 // Polling scaffold shared by every sidebar attention badge. `load` runs once on
@@ -65,7 +65,7 @@ export function useAttentionPoll({
     };
 
     window.addEventListener("focus", handleWindowFocus);
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void run();
     }, intervalMs);
 

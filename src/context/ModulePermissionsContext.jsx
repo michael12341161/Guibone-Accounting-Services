@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../components/auto/autoRefreshConfig";
 import { fetchModulePermissions, saveModulePermissions } from "../services/api";
 import {
   MODULE_PERMISSION_CHANGE_EVENT,
@@ -203,10 +203,22 @@ export function ModulePermissionsProvider({ children }) {
       }
     };
 
-    const intervalId = window.setInterval(() => {
-      if (isAuthReady && user?.id) {
-        void refreshPermissions({ silent: true });
-      }
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intervalId = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          if (isAuthReady && user?.id) {
+            await refreshPermissions({ silent: true });
+          }
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     window.addEventListener("storage", handleStorage);

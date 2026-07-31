@@ -14,6 +14,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { captureAuditContext } from "../../utils/audit";
 import { createCaptcha } from "../../utils/captcha";
 import { showInfoToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
+import { clearRememberedEmail, readRememberedEmail, saveRememberedEmail } from "../../utils/remembered_login";
 
 function isExpiredPasswordResponse(responseData) {
   if (responseData?.password_expired) {
@@ -29,9 +30,12 @@ function isPasswordResetRequiredResponse(responseData) {
 }
 
 export default function LoginPage() {
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(() => readRememberedEmail());
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  // Checked whenever a remembered email was found, so the box reflects the
+  // stored state instead of resetting itself on every visit.
+  const [rememberMe, setRememberMe] = useState(() => Boolean(readRememberedEmail()));
   const [captcha, setCaptcha] = useState(() => createCaptcha());
   const [sum, setSum] = useState("");
   const [loginError, setLoginError] = useErrorToastState("");
@@ -184,6 +188,17 @@ export default function LoginPage() {
     }
   };
 
+  const handleRememberMeChange = (event) => {
+    const nextRememberMe = event.target.checked;
+    setRememberMe(nextRememberMe);
+
+    // Drop the stored address as soon as the box is cleared instead of waiting
+    // for a successful login that may never happen on this device.
+    if (!nextRememberMe) {
+      clearRememberedEmail();
+    }
+  };
+
   const handleSumChange = (event) => {
     setSum(event.target.value.replace(/\D/g, ""));
     if (captchaError) {
@@ -226,6 +241,12 @@ export default function LoginPage() {
 
       if (res.data?.success) {
         const nextUser = res.data.user;
+        if (rememberMe) {
+          saveRememberedEmail(username);
+        } else {
+          clearRememberedEmail();
+        }
+
         showSuccessToast({
           title: "Login successful",
           description: "Redirecting to your dashboard...",
@@ -334,6 +355,7 @@ export default function LoginPage() {
               username={username}
               password={password}
               showPassword={showPassword}
+              rememberMe={rememberMe}
               sum={sum}
               captcha={captcha}
               showVerification={isLoginVerificationEnabled}
@@ -345,6 +367,7 @@ export default function LoginPage() {
               onUsernameChange={handleUsernameChange}
               onPasswordChange={handlePasswordChange}
               onTogglePassword={() => setShowPassword((value) => !value)}
+              onRememberMeChange={handleRememberMeChange}
               onSumChange={handleSumChange}
               onRefreshCaptcha={regenerateCaptcha}
               onOpenForgotPassword={() => {

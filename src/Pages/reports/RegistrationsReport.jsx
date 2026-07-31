@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { CHART_PALETTE, formatReportDate as formatDate, parseDateValue } from "../../utils/reports";
+import {
+  CHART_PALETTE,
+  createDefaultReportRange,
+  formatReportDate as formatDate,
+  parseDateValue,
+} from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import {
   ALL_CLIENT_APPROVALS,
@@ -26,7 +31,7 @@ const resolveRegisteredAt = (client) =>
 // Total Client Registrations: clients whose registration date falls in the
 // selected window, grouped by month in the chart.
 export default function RegistrationsReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createDefaultReportRange);
   const [approvalFilter, setApprovalFilter] = useState(ALL_CLIENT_APPROVALS);
   const { clientsRegisteredInRange } = useReportDataset({ range, withClients: true });
 

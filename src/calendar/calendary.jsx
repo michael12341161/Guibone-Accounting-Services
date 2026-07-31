@@ -3,7 +3,7 @@ import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import { AUTO_REFRESH_INTERVAL_MS } from "../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../components/auto/autoRefreshConfig";
 import { api } from "../services/api";
 import { fetchPhilippinePublicHolidays, getCalendarYearsFromRange } from "../services/publicHolidays";
 import { normalizeTaskStatusLabel } from "../utils/task_deadline";
@@ -43,9 +43,27 @@ function normalizeDueDate(input) {
   const s = String(input).trim();
   // Already ISO-like
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  // DD/MM/YYYY -> YYYY-MM-DD
-  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+
+  // DD/MM/YYYY -> YYYY-MM-DD, but only when the parts really form a day-first
+  // date. The previous version swapped blindly, so 04/25/2026 became the
+  // impossible string "2026-25-04" and FullCalendar could not render it.
+  // Accepts single digits and dashes too, matching parseDate on the task pages.
+  const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (m) {
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = Number(m[3]);
+    const parsed = new Date(year, month - 1, day);
+    if (
+      parsed.getFullYear() === year &&
+      parsed.getMonth() === month - 1 &&
+      parsed.getDate() === day
+    ) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+    // Fall through so a month-first value is still coerced below.
+  }
+
   // Try to coerce via Date
   const dt = new Date(s);
   if (!isNaN(dt)) {
@@ -315,7 +333,7 @@ export default function Calendar() {
   const canViewTaskCalendar = isAdmin || isSecretary || isAccountant;
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
 
   // ===== Accountant state =====
   const [tasks, setTasks] = useState([]);
@@ -646,7 +664,7 @@ export default function Calendar() {
     };
 
     load();
-    const intv = window.setInterval(() => load(), AUTO_REFRESH_INTERVAL_MS);
+    const intv = startAutoRefresh(() => load(), AUTO_REFRESH_INTERVAL_MS);
     const onSchedulingChanged = () => load();
     window.addEventListener(SCHEDULING_CHANGED_EVENT, onSchedulingChanged);
 
@@ -680,7 +698,7 @@ export default function Calendar() {
     };
 
     load({ silent: false });
-    const intv = window.setInterval(() => load({ silent: true }), AUTO_REFRESH_INTERVAL_MS);
+    const intv = startAutoRefresh(() => load({ silent: true }), AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
       alive = false;

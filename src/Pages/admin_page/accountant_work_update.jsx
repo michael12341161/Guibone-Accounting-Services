@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
 import { Link } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import TaskStepActivityControls from "../../components/tasks/TaskStepActivityControls";
 import { api, fetchAvailableServices } from "../../services/api";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
@@ -329,32 +329,32 @@ const parseDate = (value) => {
   const v = String(value).trim();
   if (!v || v === "-") return null;
 
-  // Try native parsing first (works for ISO strings like 2026-02-25)
-  let d = new Date(v);
-  if (!Number.isNaN(d.getTime())) return d;
-
-  // Support common dashboard input formats
-  // dd/mm/yyyy or dd-mm-yyyy
-  const m1 = v.match(/^\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s*$/);
-  if (m1) {
-    const day = parseInt(m1[1], 10);
-    const month = parseInt(m1[2], 10);
-    const year = parseInt(m1[3], 10);
-    d = new Date(year, month - 1, day);
-    if (!Number.isNaN(d.getTime())) return d;
+  // Day-first (dd/mm/yyyy) is resolved before the native parser, because
+  // new Date("03/04/2026") reads it as US month-first. That disagreed with the
+  // calendar's normalizeDueDate for every day <= 12, so the same task showed
+  // two different deadlines depending on the page.
+  const dayFirst = v.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dayFirst) {
+    const day = Number(dayFirst[1]);
+    const month = Number(dayFirst[2]);
+    const year = Number(dayFirst[3]);
+    const parsed = new Date(year, month - 1, day);
+    // Date silently rolls impossible values over (month 13 became January of
+    // the next year), so confirm every part survived the round trip.
+    if (
+      parsed.getFullYear() === year &&
+      parsed.getMonth() === month - 1 &&
+      parsed.getDate() === day
+    ) {
+      return parsed;
+    }
+    // Not a valid day-first date (e.g. 04/25/2026). Fall through so the native
+    // parser can still read it month-first rather than losing the date.
   }
 
-  // mm/dd/yyyy or mm-dd-yyyy (fallback)
-  const m2 = v.match(/^\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s*$/);
-  if (m2) {
-    const month = parseInt(m2[1], 10);
-    const day = parseInt(m2[2], 10);
-    const year = parseInt(m2[3], 10);
-    d = new Date(year, month - 1, day);
-    if (!Number.isNaN(d.getTime())) return d;
-  }
-
-  return null;
+  // ISO strings like 2026-02-25, plus anything else the engine understands.
+  const native = new Date(v);
+  return Number.isNaN(native.getTime()) ? null : native;
 };
 
 const formatDate = (value) => {
@@ -828,9 +828,9 @@ export default function AdminWorkUpdate() {
     })();
 
     // Poll so this page updates as soon as secretary creates tasks.
-    const intv = window.setInterval(() => {
+    const intv = startAutoRefresh(() => {
       if (mounted) refresh({ silent: true });
-    }, AUTO_REFRESH_INTERVAL_MS);
+    }, AUTO_REFRESH_INTERVAL_MS, ["tasks"]);
 
     return () => {
       mounted = false;
@@ -1129,28 +1129,67 @@ export default function AdminWorkUpdate() {
 
   return (
     <div className="space-y-6">
-      {/* Summary cards (match Task Management style) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 text-center">
-          <div className="text-[11px] uppercase tracking-wide text-slate-500">Total Active</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">{quickStats.total}</div>
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 6h16M4 12h16M4 18h10" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Total Active</div>
+              <div className="text-2xl font-bold leading-tight tabular-nums text-slate-900">{quickStats.total}</div>
+            </div>
+          </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 text-center">
-          <div className="text-[11px] uppercase tracking-wide text-slate-500">Pending</div>
-          <div className="mt-1 text-2xl font-bold text-amber-700">{quickStats.pending}</div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7.5V12l2.75 1.75" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Pending</div>
+              <div className="text-2xl font-bold leading-tight tabular-nums text-amber-700">{quickStats.pending}</div>
+            </div>
+          </div>
         </div>
-        <div className="rounded-xl border border-rose-200 bg-white p-4 text-center">
-          <div className="text-[11px] uppercase tracking-wide text-rose-600">Declined</div>
-          <div className="mt-1 text-2xl font-bold text-rose-700">{quickStats.declined}</div>
+        <div className="rounded-xl border border-rose-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M14.5 9.5l-5 5M9.5 9.5l5 5" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-rose-600">Declined</div>
+              <div className="text-2xl font-bold leading-tight tabular-nums text-rose-700">{quickStats.declined}</div>
+            </div>
+          </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 text-center">
-          <div className="text-[11px] uppercase tracking-wide text-slate-500">History</div>
-          <div className="mt-1 text-2xl font-bold text-emerald-700">{historyTaskCount}</div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8.5 12.25l2.25 2.25 4.75-5" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">History</div>
+              <div className="text-2xl font-bold leading-tight tabular-nums text-emerald-700">{historyTaskCount}</div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Filters (match the screenshot layout) */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+      {/* Filters */}
+      <div className="flex flex-col items-stretch gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center flex-1 min-w-[220px]">
           <div className="relative flex-1 min-w-[220px]">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
@@ -1171,13 +1210,13 @@ export default function AdminWorkUpdate() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search tasks by title, client, description or status..."
-              className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
           {canViewTaskUpdateHistory ? (
             <Link
               to={`${workspacePrefix}/work-update/history`}
-              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-100"
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 px-4 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-100"
             >
               History
             </Link>
@@ -1187,7 +1226,7 @@ export default function AdminWorkUpdate() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full sm:w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 sm:w-48"
           >
             <option>All</option>
             <option>Incomplete</option>
@@ -1200,7 +1239,7 @@ export default function AdminWorkUpdate() {
           <select
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="w-full sm:w-40 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 sm:w-40"
           >
             <option>All</option>
             <option>Low</option>
@@ -1212,9 +1251,21 @@ export default function AdminWorkUpdate() {
 
       {/* Task cards grid (match screenshot cards) */}
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Loading tasks…</div>
+        <div className="flex items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-10 text-sm text-slate-600 shadow-sm">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-500" />
+          Loading tasks…
+        </div>
       ) : error ? null : filteredTasks.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No tasks found.</div>
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+            <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+              <rect x="9" y="3" width="6" height="4" rx="1" />
+            </svg>
+          </span>
+          <div className="mt-3 text-sm font-semibold text-slate-800">No tasks found</div>
+          <p className="mt-1 text-xs text-slate-500">Try a different search term or clear the filters above.</p>
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -1247,19 +1298,24 @@ export default function AdminWorkUpdate() {
               return (
                 <div
                   key={cardKey}
-                  className={`group rounded-xl border p-4 shadow-sm hover:shadow-md transition-shadow ${
+                  className={`group flex flex-col rounded-2xl border border-l-4 p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
                     isOverdue
-                      ? "border-rose-300 bg-rose-50/40"
+                      ? "border-rose-300 border-l-rose-500 bg-rose-50/40"
                       : String(t.status || "").toLowerCase() === "declined"
-                        ? "border-rose-300 bg-rose-50/40"
-                        : "border-slate-200 bg-white"
+                        ? "border-rose-300 border-l-rose-500 bg-rose-50/40"
+                        : "border-slate-200 border-l-indigo-500 bg-white"
                   }`}
                 >
                   {/* Header */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="min-w-0 space-y-1">
-                        <h3 className="text-sm font-semibold text-slate-900 truncate">{t.title || t.name || "Untitled"}</h3>
+                      <div className="min-w-0 space-y-1.5">
+                        <h3
+                          className="truncate text-[15px] font-semibold leading-snug text-slate-900"
+                          title={t.title || t.name || "Untitled"}
+                        >
+                          {t.title || t.name || "Untitled"}
+                        </h3>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                           <div className="inline-flex items-center gap-1 min-w-0">
@@ -1298,16 +1354,16 @@ export default function AdminWorkUpdate() {
 
                   {/* Meta row: priority + deadline */}
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
-                      <div className="text-[11px] uppercase tracking-wide text-slate-500">Priority</div>
-                      <div className="mt-1">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Priority</div>
+                      <div className="mt-1.5">
                         <PriorityBadge value={priorityValue} />
                       </div>
                     </div>
 
-                    <div className={`rounded-lg border px-3 py-2 ${isOverdue ? "border-rose-200 bg-rose-50/80" : "border-slate-200 bg-slate-50/60"}`}>
-                      <div className={`text-[11px] uppercase tracking-wide ${isOverdue ? "text-rose-600" : "text-slate-500"}`}>Deadline</div>
-                      <div className="mt-1 flex items-center gap-2">
+                    <div className={`rounded-xl border px-3 py-2.5 ${isOverdue ? "border-rose-200 bg-rose-50/80" : "border-slate-200 bg-slate-50/60"}`}>
+                      <div className={`text-[10px] font-semibold uppercase tracking-[0.14em] ${isOverdue ? "text-rose-600" : "text-slate-500"}`}>Deadline</div>
+                      <div className="mt-1.5 flex items-center gap-2">
                         <svg
                           className={`h-4 w-4 ${isOverdue ? "text-rose-500" : "text-slate-400"}`}
                           viewBox="0 0 24 24"
@@ -1333,7 +1389,7 @@ export default function AdminWorkUpdate() {
 
                   {ownerSteps.length > 0 && (
                     <div
-                      className={`mt-3 rounded-lg border px-3 py-2 ${
+                      className={`mt-3 rounded-xl border px-3.5 py-3 ${
                         pendingOwnerSteps.length > 0
                           ? "border-indigo-200 bg-indigo-50/80"
                           : "border-slate-200 bg-slate-50/80"
@@ -1342,7 +1398,7 @@ export default function AdminWorkUpdate() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div
-                            className={`text-[11px] uppercase tracking-wide ${
+                            className={`text-[10px] font-semibold uppercase tracking-[0.14em] ${
                               pendingOwnerSteps.length > 0 ? "text-indigo-700" : "text-slate-500"
                             }`}
                           >
@@ -1399,24 +1455,24 @@ export default function AdminWorkUpdate() {
                   {/* Steps are shown only in the floating View Steps card (no inline steps preview) */}
 
                   {/* Progress + actions */}
-                  <div className="mt-4 space-y-2">
-                    <div className="flex items-center justify-between text-xs text-slate-600">
-                      <span className="font-medium">Work progress</span>
-                      <span className="tabular-nums font-semibold text-slate-700">{getProgress(t)}%</span>
+                  <div className="mt-auto space-y-2 pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Work progress</span>
+                      <span className="text-sm font-bold tabular-nums text-slate-800">{getProgress(t)}%</span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden border border-slate-200">
+                    <div className="h-2 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100">
                       <div
-                        className={`h-full rounded-full ${getProgress(t) >= 100 ? "bg-emerald-500" : "bg-indigo-500"}`}
+                        className={`h-full rounded-full transition-all duration-500 ${getProgress(t) >= 100 ? "bg-emerald-500" : "bg-indigo-500"}`}
                         style={{ width: `${getProgress(t)}%` }}
                       />
                     </div>
 
-                    <div className="pt-1 flex items-center justify-between">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                       {Array.isArray(steps) && steps.length > 0 ? (
                         <button
                           type="button"
                           onClick={() => openSteps(t)}
-                          className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                           title="View all steps"
                         >
                           <span>View Steps</span>
@@ -1440,11 +1496,11 @@ export default function AdminWorkUpdate() {
                             type="button"
                             onClick={() => declineTask(t)}
                             disabled={!canUseDeclineAction}
-                            className={`rounded-md px-2 py-1 text-[11px] font-medium border ${
+                            className={`inline-flex h-8 items-center rounded-lg border px-3 text-xs font-medium transition ${
                               isTaskDeclined
-                                ? "border-rose-200 bg-rose-50 text-rose-700 cursor-not-allowed"
-                                : "border-rose-300 text-rose-700 hover:bg-rose-50"
-                            } ${!canUseDeclineAction ? "opacity-60 cursor-not-allowed" : ""}`}
+                                ? "cursor-not-allowed border-rose-200 bg-rose-50 text-rose-700"
+                                : "border-rose-300 bg-white text-rose-700 hover:bg-rose-50"
+                            } ${!canUseDeclineAction ? "cursor-not-allowed opacity-60" : ""}`}
                             title={
                               isTaskDeclined
                                 ? "Already Declined"
@@ -1462,10 +1518,10 @@ export default function AdminWorkUpdate() {
                             type="button"
                             onClick={() => openEdit(t)}
                             disabled={!canOpenTaskEdit}
-                            className={`rounded-md px-2 py-1 text-[11px] font-medium border ${
+                            className={`inline-flex h-8 items-center rounded-lg border px-3 text-xs font-medium transition ${
                               canOpenTaskEdit
-                                ? "border-slate-300 text-slate-600 hover:bg-slate-50"
-                                : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                                ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                : "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400"
                             }`}
                             title={canEditTask(t) ? "Edit task" : "Declined/Completed tasks cannot be edited"}
                           >
@@ -1478,11 +1534,11 @@ export default function AdminWorkUpdate() {
                             type="button"
                             onClick={() => markDone(t)}
                             disabled={!canUseDoneAction}
-                            className={`rounded-md px-2 py-1 text-[11px] font-medium border ${
+                            className={`inline-flex h-8 items-center rounded-lg border px-3 text-xs font-medium transition ${
                               isTaskDone
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 cursor-not-allowed"
-                                : "border-slate-300 text-slate-600 hover:bg-slate-50"
-                            } ${!canUseDoneAction ? "opacity-60 cursor-not-allowed" : ""}`}
+                                ? "cursor-not-allowed border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50"
+                            } ${!canUseDoneAction ? "cursor-not-allowed opacity-60" : ""}`}
                             title={
                               isTaskDone
                                 ? "Already Done"
@@ -1510,17 +1566,22 @@ export default function AdminWorkUpdate() {
 
               {/* Floating card container */}
               <div className="absolute inset-0 p-4 sm:p-6 pointer-events-none">
-                <div className="mx-auto w-full max-w-lg pointer-events-none">
+                <div className="mx-auto w-full max-w-2xl pointer-events-none">
                   <div className="pointer-events-auto flex max-h-[calc(100vh-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-h-[calc(100vh-3rem)]">
-                    <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-4">
                       <div className="min-w-0">
-                        <div className="text-xs text-slate-500">Work Update • Step-by-step</div>
-                        <div className="text-sm font-semibold text-slate-800 truncate">{stepsTask.title || stepsTask.name || "Untitled"}</div>
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+                          Work Update
+                        </div>
+                        <h2 className="mt-1 truncate text-base font-semibold text-slate-900">
+                          {stepsTask.title || stepsTask.name || "Untitled"}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-500">Step-by-step progress</p>
                       </div>
                       <button
                         type="button"
                         onClick={closeSteps}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-600"
                         aria-label="Close"
                       >
                         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -1529,7 +1590,7 @@ export default function AdminWorkUpdate() {
                       </button>
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                    <div className="min-h-0 flex-1 overflow-y-auto p-5">
                       {(() => {
                         const liveTask = tasks.find((x) => String(x?.id) === String(stepsTask?.id)) || stepsTask;
                         const steps = parseTaskSteps(liveTask?.description);
@@ -1549,12 +1610,52 @@ export default function AdminWorkUpdate() {
                         const taskLocked = ["done", "completed"].includes(String(liveTask?.status || "").toLowerCase());
 
                         return (
-                          <div className="space-y-2">
-                            <div className="text-xs text-slate-500">
-                              {canCheckTaskSteps
-                                ? "Checking a step sends it to pending review for admin or secretary approval."
-                                : "Step completion is disabled for your role. You can review the task details here."}
-                            </div>
+                          <div className="space-y-3">
+                            {(() => {
+                              // Reuses the sets the list below already derived, so the
+                              // summary can never disagree with the rows it describes.
+                              const completedCount = steps.reduce(
+                                (total, _step, index) => (doneSet.has(index + 1) ? total + 1 : total),
+                                0
+                              );
+                              const pendingCount = steps.reduce(
+                                (total, _step, index) =>
+                                  pendingReviewSet.has(index + 1) && !doneSet.has(index + 1) ? total + 1 : total,
+                                0
+                              );
+                              const completionPercent = steps.length
+                                ? Math.round((completedCount / steps.length) * 100)
+                                : 0;
+
+                              return (
+                                <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+                                      Progress
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-700">
+                                      {completedCount} of {steps.length} completed
+                                    </span>
+                                  </div>
+                                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                    <div
+                                      className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                                      style={{ width: `${completionPercent}%` }}
+                                    />
+                                  </div>
+                                  {pendingCount ? (
+                                    <div className="mt-2 text-[11px] font-medium text-amber-700">
+                                      {pendingCount} step{pendingCount === 1 ? "" : "s"} waiting for approval
+                                    </div>
+                                  ) : null}
+                                  <p className="mt-2 text-[11px] leading-4 text-slate-500">
+                                    {canCheckTaskSteps
+                                      ? "Checking a step sends it to pending review for admin or secretary approval."
+                                      : "Step completion is disabled for your role. You can review the task details here."}
+                                  </p>
+                                </div>
+                              );
+                            })()}
                             {steps.map((step, i) => {
                               const stepNumber = i + 1;
                               const done = doneSet.has(stepNumber);
@@ -1593,7 +1694,7 @@ export default function AdminWorkUpdate() {
                               return (
                                 <div
                                   key={`step-${stepsTask.id}-${i}`}
-                                  className={`flex items-start gap-3 rounded-xl border px-3 py-2 ${
+                                  className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${
                                     done
                                       ? "border-emerald-200 bg-emerald-50/40"
                                       : pendingReview
@@ -1632,23 +1733,35 @@ export default function AdminWorkUpdate() {
                                   </div>
 
                                   <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
                                         <span>{`Step ${stepNumber}`}</span>
-                                      <StepAssigneeIdentity assignee={step.assignee} />
-                                    </div>
-                                    {done ? (
-                                      <span className="text-[11px] font-medium text-emerald-700">Completed</span>
-                                    ) : pendingReview ? (
-                                      <span className="text-[11px] font-medium text-amber-700">Pending Review</span>
-                                    ) : canComplete ? (
-                                      <span className="text-[11px] font-medium text-indigo-700">Current</span>
-                                    ) : !canCheckTaskSteps && isAssignedToOwner ? (
-                                        <span className="text-[11px] font-medium text-slate-400">Read only</span>
+                                        <StepAssigneeIdentity assignee={step.assignee} />
+                                      </div>
+                                      {done ? (
+                                        <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-emerald-200 bg-emerald-50 text-emerald-700">
+                                          Completed
+                                        </span>
+                                      ) : pendingReview ? (
+                                        <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-amber-200 bg-amber-50 text-amber-700">
+                                          Pending Review
+                                        </span>
+                                      ) : canComplete ? (
+                                        <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-indigo-200 bg-indigo-50 text-indigo-700">
+                                          Current
+                                        </span>
+                                      ) : !canCheckTaskSteps && isAssignedToOwner ? (
+                                        <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-slate-200 bg-slate-100 text-slate-500">
+                                          Read only
+                                        </span>
                                       ) : !isAssignedToOwner ? (
-                                        <span className="text-[11px] font-medium text-emerald-700">{stepAssigneeLabel(step.assignee)} step</span>
+                                        <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-emerald-200 bg-emerald-50 text-emerald-700">
+                                          {stepAssigneeLabel(step.assignee)} step
+                                        </span>
                                       ) : (
-                                        <span className="text-[11px] font-medium text-slate-400">Locked</span>
+                                        <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-slate-200 bg-slate-100 text-slate-500">
+                                          Locked
+                                        </span>
                                       )}
                                     </div>
                                     <div
@@ -1812,11 +1925,11 @@ export default function AdminWorkUpdate() {
                       })()}
                     </div>
 
-                    <div className="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-end">
+                    <div className="flex items-center justify-end border-t border-slate-200 bg-white px-5 py-3">
                       <button
                         type="button"
                         onClick={closeSteps}
-                        className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 border border-slate-300 bg-white hover:bg-slate-50"
+                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                       >
                         Close
                       </button>

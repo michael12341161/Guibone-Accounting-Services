@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Building2, CheckCircle2, Clock3, FileText, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader } from "../../components/UI/card";
 import { DataTable } from "../../components/UI/table";
@@ -45,7 +45,7 @@ export default function ClientBusinessStatusPage() {
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [filter, setFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -77,7 +77,7 @@ export default function ClientBusinessStatusPage() {
       void loadClients({ silent: false });
     }
 
-    const interval = window.setInterval(() => {
+    const interval = startAutoRefresh(() => {
       if (active) {
         void loadClients({ silent: true });
       }

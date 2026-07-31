@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardHeader } from "../../components/UI/card";
 import CertificateThemeLayers from "../../components/certificate/CertificateThemeLayers";
@@ -211,10 +211,6 @@ function createGuideFooterBlock(pageConfig = getPageConfig()) {
     align: "left",
     color: "#000000",
   };
-}
-
-function isKnownServiceKey(value) {
-  return SERVICE_OPTIONS.some((option) => option.value === normalizeServiceKey(value));
 }
 
 function getServiceLabel(serviceKey) {
@@ -968,8 +964,20 @@ export default function CertificatePage() {
     };
 
     hydrateTemplates({ silent: false });
-    const intervalId = window.setInterval(() => {
-      hydrateTemplates({ silent: true });
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intervalId = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await hydrateTemplates({ silent: true });
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {

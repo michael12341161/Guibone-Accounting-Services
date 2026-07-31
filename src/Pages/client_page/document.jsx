@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Download, Eye, FileText, ShieldCheck } from "lucide-react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Card, CardContent, CardDescription, CardHeader } from "../../components/UI/card";
 import { Button } from "../../components/UI/buttons";
 import { Modal } from "../../components/UI/modal";
@@ -35,7 +35,7 @@ export default function ClientDocumentsPage() {
   const [clientRecord, setClientRecord] = useState(null);
   const [loading, setLoading] = useState(true);
   const [todayKey, setTodayKey] = useState(() => getCurrentDateKey());
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [viewerSlot, setViewerSlot] = useState(null);
 
   const loadDocuments = async ({ silent } = { silent: false }) => {
@@ -75,7 +75,7 @@ export default function ClientDocumentsPage() {
       void loadDocuments({ silent: false });
     }
 
-    const interval = window.setInterval(() => {
+    const interval = startAutoRefresh(() => {
       if (active) {
         void loadDocuments({ silent: true });
       }

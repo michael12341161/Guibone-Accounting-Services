@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button } from "../../components/UI/buttons";
 import { Modal } from "../../components/UI/modal";
 import {
@@ -14,12 +14,15 @@ import { getEstimatedServiceDuration } from "../../utils/serviceDurations";
 import {
   formatSelectedPurposes,
   getAppointmentPurposeOptions,
+  isOtherPurposeSelected,
+  MAX_OTHER_PURPOSE_LENGTH,
   normalizePurposeSelection,
 } from "../../utils/appointmentPurposes";
 import { joinPersonName, normalizeNameForComparison } from "../../utils/person_name";
 import { showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import {
   DEFAULT_CONSULTATION_TIME_SLOTS,
+  getBlockedConsultationTimesForDate,
   getConfiguredConsultationTimesForDate,
   hasConfiguredConsultationSlots,
   toConsultationTimeLabel,
@@ -52,6 +55,13 @@ const ATTACHMENT_ALLOWED_EXT = new Set([
   "webp",
 ]);
 const SCHEDULING_CHANGED_EVENT = "client:scheduling:changed";
+const REJECTED_CONSULTATION_STATUSES = new Set([
+  "reject",
+  "rejected",
+  "declined",
+  "cancelled",
+  "canceled",
+]);
 const CONSULTATION_SERVICE_LABEL = "Consultation";
 const APPOINTMENTS_PAGE_SIZE = 10;
 const PROCESSING_DOCUMENT_OPTIONS = [
@@ -82,10 +92,19 @@ function isConsultationService(value) {
     .startsWith("consult");
 }
 
-function getAppointmentNotesDefault(service, consultationService = "") {
-  return String(
-    isConsultationService(service) ? consultationService : service
-  ).trim();
+/**
+ * Notes start empty on purpose.
+ *
+ * This used to seed the box with the selected service name, which then became the
+ * first line of the submitted notes - so staff screens showed "Book Keeping" where
+ * the client's own words or ticked purposes belonged, and the service was already
+ * shown in its own column anyway.
+ *
+ * The empty default still drives applyNotesDefaultToForm, which is what clears text
+ * typed for a previously selected service.
+ */
+function getAppointmentNotesDefault() {
+  return "";
 }
 
 function isProcessingService(value) {
@@ -126,7 +145,9 @@ function normalizeAppointmentStatus(value) {
 
   const lower = status.toLowerCase();
   if (lower === "active") return "Approved";
-  if (lower === "cancelled" || lower === "canceled") return "Declined";
+  // Match the wording staff see: the stored status row is "Reject".
+  if (REJECTED_CONSULTATION_STATUSES.has(lower)) return "Rejected";
+  if (lower === "rescheduled") return "Reschedule";
   return status;
 }
 
@@ -173,8 +194,9 @@ function getAppointmentRowCreatedSortValue(row) {
 }
 
 function canRescheduleConsultation(status) {
+  // The server refuses to reschedule a rejected consultation, so do not offer it.
   const value = normalizeAppointmentStatus(status).toLowerCase();
-  return value !== "declined" && value !== "completed";
+  return !REJECTED_CONSULTATION_STATUSES.has(value) && value !== "completed";
 }
 
 function getActionAvailabilityLabel(status) {
@@ -237,11 +259,17 @@ function getPaymentStatusBadgeClass(status, hasPaymentRecord = false) {
     : "border-slate-200 bg-slate-50 text-slate-600";
 }
 
-function getAvailableConsultationSlots(
+// Every configured slot stays in the dropdown; the ones already taken come back
+// flagged booked, and the ones an admin marked unavailable come back flagged
+// blocked, so the picker can grey them out instead of making them vanish.
+// Bookings only ever match the selected date, so the same times are selectable
+// again on every other day.
+function buildConsultationSlotOptions(
   consultationAvailability,
   dateValue,
   configuredSlots = DEFAULT_CONSULTATION_TIME_SLOTS,
-  excludeSchedulingId = null
+  excludeSchedulingId = null,
+  blockedTimes = new Set()
 ) {
   if (!dateValue) return [];
 
@@ -258,16 +286,26 @@ function getAvailableConsultationSlots(
         return (
           row.date === dateValue &&
           row.time !== "" &&
-          status !== "declined" &&
-          status !== "cancelled" &&
-          status !== "canceled" &&
+          // A rejected request must free its slot again. The consultation status
+          // row is stored as "Reject"; older data uses declined/cancelled.
+          !REJECTED_CONSULTATION_STATUSES.has(status) &&
           (!excludedId || schedulingId !== excludedId)
         );
       })
       .map((row) => row.time)
   );
 
-  return configuredSlots.filter((slot) => !occupiedSlots.has(slot));
+  return configuredSlots.map((slot) => ({
+    time: slot,
+    booked: occupiedSlots.has(slot),
+    blocked: blockedTimes.has(slot),
+  }));
+}
+
+function getSelectableSlotTimes(slotOptions) {
+  return slotOptions
+    .filter((option) => !option.booked && !option.blocked)
+    .map((option) => option.time);
 }
 
 function toTimeLabel(value) {
@@ -316,15 +354,22 @@ function ConsultationSlotPicker({
     }
   }, [disabled, loading, options.length]);
 
+  const selectableCount = useMemo(
+    () => options.filter((option) => !option.booked && !option.blocked).length,
+    [options]
+  );
+
   const buttonLabel = value
     ? toTimeLabel(value)
-    : !disabled && !loading && options.length > 0
-      ? "Select a consultation slot"
-      : !disabled && !loading && options.length === 0
-        ? "No slots available"
-        : !disabled && loading
-          ? "Loading available slots..."
-          : "Select a date first";
+    : disabled
+      ? "Select a date first"
+      : loading
+        ? "Loading available slots..."
+        : options.length === 0
+          ? "No slots available"
+          : selectableCount === 0
+            ? "No slots left for this date"
+            : "Select a consultation slot";
 
   return (
     <div ref={rootRef} className="space-y-2">
@@ -351,25 +396,45 @@ function ConsultationSlotPicker({
       {open ? (
         <div className="rounded-md border border-slate-300 bg-white shadow-lg">
           <div className="max-h-64 overflow-y-auto py-1" role="listbox">
-            {options.map((slot) => {
-              const selected = slot === value;
+            {options.map(({ time, booked, blocked }) => {
+              const selected = time === value;
+              const unselectable = booked || blocked;
               return (
                 <button
-                  key={slot}
+                  key={time}
                   type="button"
+                  disabled={unselectable}
                   onClick={() => {
-                    onSelect(slot);
+                    if (unselectable) return;
+                    onSelect(time);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-center px-3 py-2 text-left text-sm transition ${
-                    selected
-                      ? "bg-indigo-600 text-white"
-                      : "text-slate-700 hover:bg-slate-50"
+                  className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition ${
+                    unselectable
+                      ? "cursor-not-allowed bg-slate-50 text-slate-400"
+                      : selected
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-700 hover:bg-slate-50"
                   }`}
                   role="option"
                   aria-selected={selected}
+                  aria-disabled={unselectable}
+                  title={
+                    blocked
+                      ? "This time slot is not available."
+                      : booked
+                        ? "This time slot is already booked."
+                        : undefined
+                  }
                 >
-                  {toTimeLabel(slot)}
+                  <span className={unselectable ? "line-through" : ""}>
+                    {toTimeLabel(time)}
+                  </span>
+                  {unselectable ? (
+                    <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      {blocked ? "Not available" : "Booked"}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -428,8 +493,9 @@ export default function ClientAppointment() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [consultationAvailability, setConsultationAvailability] = useState([]);
   const [consultationSlots, setConsultationSlots] = useState([]);
+  const [blockedConsultationSlots, setBlockedConsultationSlots] = useState([]);
   const [loadingConsultationSlots, setLoadingConsultationSlots] = useState(false);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [, setSuccess] = useState("");
 
   const [appointments, setAppointments] = useState([]);
@@ -463,6 +529,7 @@ export default function ClientAppointment() {
     date: "",
     time: "",
     purposes: [],
+    other_purpose: "",
     notes: "",
   });
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -481,6 +548,10 @@ export default function ClientAppointment() {
   const selectedPurposes = useMemo(
     () => normalizePurposeSelection(form.purposes, purposeOptions),
     [form.purposes, purposeOptions]
+  );
+  const isOtherPurposeChecked = useMemo(
+    () => isOtherPurposeSelected(selectedPurposes),
+    [selectedPurposes]
   );
   const appointmentsEnabled = portalConfig.allowClientAppointments !== false;
   const consultationsEnabled = portalConfig.allowClientConsultations !== false;
@@ -508,10 +579,12 @@ export default function ClientAppointment() {
 
   const applyNotesDefaultToForm = useCallback((current, updates = {}) => {
     const next = { ...current, ...updates };
-    const nextDefault = getAppointmentNotesDefault(
-      next.service,
-      next.consultation_service
-    );
+    const nextDefault = getAppointmentNotesDefault();
+    // A typed "Others" purpose is meaningless once that box is no longer
+    // ticked - which also covers switching to a service without a checklist.
+    if (!isOtherPurposeSelected(next.purposes)) {
+      next.other_purpose = "";
+    }
     // The free-text notes box is replaced by the recommended-purpose checklist
     // whenever one exists, so custom text typed for another service must not
     // linger invisibly on the form.
@@ -773,6 +846,11 @@ export default function ClientAppointment() {
   }, [isCreateOpen]);
 
   useEffect(() => {
+    // Skip a refresh while the previous one is still running: this fires from
+    // the interval, window focus and visibilitychange, so several can otherwise
+    // overlap and resolve out of order.
+    let refreshInFlight = false;
+
     const refreshServices = () => {
       if (
         typeof document !== "undefined" &&
@@ -781,7 +859,15 @@ export default function ClientAppointment() {
         return;
       }
 
-      void loadServices({ silent: true });
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await loadServices({ silent: true });
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     };
 
     const handleVisibilityChange = () => {
@@ -793,7 +879,7 @@ export default function ClientAppointment() {
       }
     };
 
-    const intervalId = window.setInterval(refreshServices, AUTO_REFRESH_INTERVAL_MS);
+    const intervalId = startAutoRefresh(refreshServices, AUTO_REFRESH_INTERVAL_MS);
     window.addEventListener("focus", refreshServices);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
@@ -854,14 +940,28 @@ export default function ClientAppointment() {
         nextSelection.add(value);
       }
 
+      const nextPurposes = normalizePurposeSelection(
+        Array.from(nextSelection),
+        purposeOptions
+      );
+
       return {
         ...current,
-        purposes: normalizePurposeSelection(
-          Array.from(nextSelection),
-          purposeOptions
-        ),
+        purposes: nextPurposes,
+        other_purpose: isOtherPurposeSelected(nextPurposes)
+          ? current.other_purpose
+          : "",
       };
     });
+  };
+
+  const onOtherPurposeChange = (e) => {
+    const { value } = e.target;
+
+    setForm((current) => ({
+      ...current,
+      other_purpose: value.slice(0, MAX_OTHER_PURPOSE_LENGTH),
+    }));
   };
 
   const onToggleProcessingDocument = (value) => {
@@ -911,7 +1011,9 @@ export default function ClientAppointment() {
       if (!silent) setLoadingConsultationSlots(true);
       const [res, slotResponse] = await Promise.all([
         api.get("/scheduling_list.php"),
-        fetchConsultationSlots().catch(() => ({ data: { slots: [] } })),
+        fetchConsultationSlots().catch(() => ({
+          data: { slots: [], blocked: [] },
+        })),
       ]);
       const list = res?.data?.rows || res?.data?.scheduling || res?.data || [];
       const rows = Array.isArray(list) ? list : [];
@@ -950,9 +1052,11 @@ export default function ClientAppointment() {
 
       setConsultationAvailability(normalized);
       setConsultationSlots(slotResponse?.data?.slots || []);
+      setBlockedConsultationSlots(slotResponse?.data?.blocked || []);
     } catch (_) {
       setConsultationAvailability([]);
       setConsultationSlots([]);
+      setBlockedConsultationSlots([]);
     } finally {
       if (!silent) setLoadingConsultationSlots(false);
     }
@@ -1051,16 +1155,33 @@ export default function ClientAppointment() {
     [consultationSlots, rescheduleForm.date]
   );
 
-  const availableConsultationSlots = useMemo(
+  const blockedConsultationTimesForDate = useMemo(
+    () => getBlockedConsultationTimesForDate(blockedConsultationSlots, form.date),
+    [blockedConsultationSlots, form.date]
+  );
+
+  const blockedRescheduleTimesForDate = useMemo(
     () =>
-      getAvailableConsultationSlots(
+      getBlockedConsultationTimesForDate(
+        blockedConsultationSlots,
+        rescheduleForm.date
+      ),
+    [blockedConsultationSlots, rescheduleForm.date]
+  );
+
+  const consultationSlotOptions = useMemo(
+    () =>
+      buildConsultationSlotOptions(
         consultationAvailability,
         form.date,
         hasManagedConsultationSlots
           ? configuredConsultationSlotsForDate
-          : DEFAULT_CONSULTATION_TIME_SLOTS
+          : DEFAULT_CONSULTATION_TIME_SLOTS,
+        null,
+        blockedConsultationTimesForDate
       ),
     [
+      blockedConsultationTimesForDate,
       configuredConsultationSlotsForDate,
       consultationAvailability,
       form.date,
@@ -1068,23 +1189,35 @@ export default function ClientAppointment() {
     ]
   );
 
-  const availableRescheduleSlots = useMemo(
+  const rescheduleSlotOptions = useMemo(
     () =>
-      getAvailableConsultationSlots(
+      buildConsultationSlotOptions(
         consultationAvailability,
         rescheduleForm.date,
         hasManagedConsultationSlots
           ? configuredRescheduleSlotsForDate
           : DEFAULT_CONSULTATION_TIME_SLOTS,
-        rescheduleTarget?.schedulingId
+        rescheduleTarget?.schedulingId,
+        blockedRescheduleTimesForDate
       ),
     [
+      blockedRescheduleTimesForDate,
       configuredRescheduleSlotsForDate,
       consultationAvailability,
       hasManagedConsultationSlots,
       rescheduleForm.date,
       rescheduleTarget?.schedulingId,
     ]
+  );
+
+  const availableConsultationSlots = useMemo(
+    () => getSelectableSlotTimes(consultationSlotOptions),
+    [consultationSlotOptions]
+  );
+
+  const availableRescheduleSlots = useMemo(
+    () => getSelectableSlotTimes(rescheduleSlotOptions),
+    [rescheduleSlotOptions]
   );
 
   useEffect(() => {
@@ -1252,10 +1385,22 @@ export default function ClientAppointment() {
     })();
 
     // Poll faster so approvals reflect almost immediately
-    const intv = window.setInterval(() => {
-      if (mounted && !isCreateOpenRef.current && !isRescheduleOpenRef.current) {
-        refreshAppointments({ silent: true });
-      }
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intv = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          if (mounted && !isCreateOpenRef.current && !isRescheduleOpenRef.current) {
+            await refreshAppointments({ silent: true });
+          }
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
@@ -1319,6 +1464,11 @@ export default function ClientAppointment() {
       return;
     }
 
+    if (isOtherPurposeChecked && !String(form.other_purpose || "").trim()) {
+      setError("Please specify the other purpose you ticked.");
+      return;
+    }
+
     if (
       isConsultationSelected &&
       !availableConsultationSlots.includes(String(form.time || "").slice(0, 5))
@@ -1338,7 +1488,11 @@ export default function ClientAppointment() {
     try {
       setSubmitting(true);
 
-      const purposeSummary = formatSelectedPurposes(form.purposes, purposeOptions);
+      const purposeSummary = formatSelectedPurposes(
+        form.purposes,
+        purposeOptions,
+        form.other_purpose
+      );
       const composedNotes = [
         String(form.notes || "").trim(),
         purposeSummary ? `Purpose: ${purposeSummary}` : "",
@@ -1749,7 +1903,7 @@ export default function ClientAppointment() {
                 <>
                   <ConsultationSlotPicker
                     value={form.time}
-                    options={availableConsultationSlots}
+                    options={consultationSlotOptions}
                     disabled={!form.date}
                     loading={loadingConsultationSlots}
                     onSelect={(slot) =>
@@ -1762,9 +1916,9 @@ export default function ClientAppointment() {
                       : availableConsultationSlots.length > 0
                         ? `${availableConsultationSlots.length} consultation slot${
                             availableConsultationSlots.length === 1 ? "" : "s"
-                          } available.`
-                        : hasManagedConsultationSlots
-                          ? "All configured consultation times are already booked for the selected date."
+                          } available. Booked and unavailable times are greyed out for this date only.`
+                        : consultationSlotOptions.length > 0
+                          ? "No consultation times are open for the selected date - they are booked or marked unavailable. Pick another date."
                           : "No consultation slots are available for the selected date."}
                   </p>
                 </>
@@ -1815,6 +1969,28 @@ export default function ClientAppointment() {
                     );
                   })}
                 </div>
+
+                {isOtherPurposeChecked ? (
+                  <div className="mt-2">
+                    <label
+                      htmlFor="other-purpose"
+                      className="mb-1 block text-[11px] font-medium text-slate-700"
+                    >
+                      Please specify the other purpose
+                    </label>
+                    <input
+                      id="other-purpose"
+                      type="text"
+                      name="other_purpose"
+                      value={form.other_purpose}
+                      onChange={onOtherPurposeChange}
+                      maxLength={MAX_OTHER_PURPOSE_LENGTH}
+                      placeholder="Describe your purpose for this request..."
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                ) : null}
+
                 <p className="mt-1 text-[11px] text-slate-500">
                   {selectedPurposes.length > 0
                     ? `${selectedPurposes.length} purpose${
@@ -1956,7 +2132,7 @@ export default function ClientAppointment() {
               </label>
               <ConsultationSlotPicker
                 value={rescheduleForm.time}
-                options={availableRescheduleSlots}
+                options={rescheduleSlotOptions}
                 disabled={!rescheduleForm.date}
                 loading={loadingConsultationSlots}
                 onSelect={(slot) =>
@@ -1969,9 +2145,9 @@ export default function ClientAppointment() {
                   : availableRescheduleSlots.length > 0
                     ? `${availableRescheduleSlots.length} consultation slot${
                         availableRescheduleSlots.length === 1 ? "" : "s"
-                      } available.`
-                    : hasManagedConsultationSlots
-                      ? "All configured consultation times are already booked for the selected date."
+                      } available. Booked and unavailable times are greyed out for this date only.`
+                    : rescheduleSlotOptions.length > 0
+                      ? "No consultation times are open for the selected date - they are booked or marked unavailable. Pick another date."
                       : "No consultation slots are available for the selected date."}
               </p>
             </div>
@@ -2261,7 +2437,12 @@ export default function ClientAppointment() {
                   return (
                     <tr key={id} className="hover:bg-slate-50/50">
                       <td className="px-4 py-3 text-slate-800 align-middle">
-                        {service}
+                        <div>{service}</div>
+                        {/* The table mixes both request kinds, so name the kind
+                            under the service instead of leaving it implied. */}
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {isConsultationRow ? "Consultation" : "Appointment"}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-slate-800 align-middle">
                         {meetingType || "-"}

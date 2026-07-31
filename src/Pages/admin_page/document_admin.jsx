@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Clock3, Eye, FileText, Search, Upload } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button } from "../../components/UI/buttons";
 import { Card, CardContent, CardHeader } from "../../components/UI/card";
 import { Modal } from "../../components/UI/modal";
@@ -130,7 +130,7 @@ export default function DocumentAdminPage() {
   const [watchlistDocumentsByClient, setWatchlistDocumentsByClient] = useState({});
   const [loadingWatchlistDocuments, setLoadingWatchlistDocuments] = useState(true);
   const [todayKey, setTodayKey] = useState(() => getCurrentDateKey());
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [, setSuccess] = useState("");
   const [selectedClientId, setSelectedClientId] = useState(null);
   const [pendingFiles, setPendingFiles] = useState({});
@@ -226,7 +226,7 @@ export default function DocumentAdminPage() {
 
     void bootstrap();
 
-    const interval = window.setInterval(() => {
+    const interval = startAutoRefresh(() => {
       if (active) {
         void Promise.all([loadClients({ silent: true }), loadWatchlistDocuments({ silent: true })]);
       }

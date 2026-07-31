@@ -3,8 +3,16 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/../change_signal.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
+
+/** Marks a resource token as derived from the counter table rather than a checksum. */
+const CHANGE_FAST_SOURCE = 'change_log';
+/** Ceiling on a held request. Kept under PHP's max_execution_time with room to spare. */
+const CHANGE_LONG_POLL_MAX_SECONDS = 25;
+/** Gap between counter reads while holding. Sets the floor on change latency. */
+const CHANGE_LONG_POLL_SLEEP_US = 1000000;
 
 function respond($code, $payload) {
     http_response_code($code);
@@ -175,6 +183,147 @@ function change_token(array $parts): string {
     return sha1(json_encode($parts, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 }
 
+/**
+ * Fast path: build the resource token from the trigger-maintained counters.
+ *
+ * Returns null when the counters cannot be trusted, which makes the caller fall
+ * through to its checksum aggregates. Callers must run their authorization gate
+ * first - this replaces how a token is computed, never who may read it.
+ *
+ * The counter keys embed their own scope, so two clients never derive the same
+ * token from the same map.
+ */
+function change_fast_payload(array $versions): array {
+    return [
+        'authorized' => true,
+        'token' => change_token(['signal' => $versions]),
+        'meta' => [
+            'source' => CHANGE_FAST_SOURCE,
+            'versions' => $versions,
+        ],
+    ];
+}
+
+function change_fast_resource_token(PDO $conn, string $resource, int $clientId, int $userId): ?array {
+    if (!monitoring_change_signal_ready($conn)) {
+        return null;
+    }
+
+    $keys = monitoring_change_resource_keys($resource, $clientId, $userId);
+    if (empty($keys)) {
+        return null;
+    }
+
+    try {
+        $versions = monitoring_change_versions($conn, $keys);
+    } catch (Throwable $e) {
+        error_log('Change signal read failed, using checksum fallback: ' . $e->getMessage());
+        return null;
+    }
+
+    if (empty($versions)) {
+        return null;
+    }
+
+    return change_fast_payload($versions);
+}
+
+/** Top-level token: the per-resource tokens of everything the caller may read. */
+function change_combined_token(array $result): string {
+    $authorizedTokens = [];
+    foreach ($result as $resource => $payload) {
+        if (!empty($payload['authorized']) && isset($payload['token'])) {
+            $authorizedTokens[$resource] = (string)$payload['token'];
+        }
+    }
+
+    return change_token($authorizedTokens);
+}
+
+/**
+ * Long-polling is offered to staff only.
+ *
+ * A held request occupies an Apache worker thread for its whole wait, and this
+ * deployment has 150 of them. Bounding waiters by staff headcount keeps the pool
+ * safe no matter how many clients sign in; clients keep the interval polling,
+ * which the counter table already made cheap. Enforced here rather than in the
+ * browser because the client picks the parameters.
+ */
+function change_wait_allowed(array $user): bool {
+    $roleId = (int)($user['role_id'] ?? 0);
+    if ($roleId <= 0) {
+        return false;
+    }
+
+    return $roleId !== MONITORING_ROLE_CLIENT;
+}
+
+function change_requested_wait_seconds(array $user): int {
+    if (!change_wait_allowed($user)) {
+        return 0;
+    }
+
+    $raw = trim((string)($_GET['wait'] ?? ''));
+    if ($raw === '' || !ctype_digit($raw)) {
+        return 0;
+    }
+
+    return max(0, min(CHANGE_LONG_POLL_MAX_SECONDS, (int)$raw));
+}
+
+/**
+ * Holds the request until one of the caller's resources changes, or the wait runs out.
+ *
+ * Only entered when every authorized resource resolved through the counter table:
+ * looping over the checksum aggregates would run full table scans every second.
+ * Each iteration is a single indexed read of all watched keys at once.
+ *
+ * Returns the (possibly updated) resource payloads.
+ */
+function change_wait_for_change(PDO $conn, array $result, array $keysByResource, string $since, int $waitSeconds): array {
+    $allKeys = [];
+    foreach ($keysByResource as $keys) {
+        foreach ($keys as $key) {
+            if (!in_array($key, $allKeys, true)) {
+                $allKeys[] = $key;
+            }
+        }
+    }
+
+    if (empty($allKeys)) {
+        return $result;
+    }
+
+    // The wait itself is idle time, not compute, but the limit still has to cover it.
+    set_time_limit($waitSeconds + 30);
+    $deadline = microtime(true) + $waitSeconds;
+
+    while (microtime(true) < $deadline) {
+        usleep(CHANGE_LONG_POLL_SLEEP_US);
+
+        try {
+            $versions = monitoring_change_versions($conn, $allKeys);
+        } catch (Throwable $e) {
+            error_log('Change signal poll read failed: ' . $e->getMessage());
+            return $result;
+        }
+
+        foreach ($keysByResource as $resource => $keys) {
+            $slice = [];
+            foreach ($keys as $key) {
+                $slice[$key] = $versions[$key] ?? 0;
+            }
+            $result[$resource] = change_fast_payload($slice);
+        }
+
+        if (change_combined_token($result) !== $since) {
+            return $result;
+        }
+    }
+
+    return $result;
+}
+
 function change_can_view_clients(PDO $conn, array $user): bool {
     return monitoring_user_has_role_or_any_module_access(
         $conn,
@@ -221,6 +370,11 @@ function change_client_resource(PDO $conn, array $user): array {
     }
 
     $clientId = change_client_scope($user);
+    $fastToken = change_fast_resource_token($conn, 'clients', $clientId, 0);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $where = $clientId > 0 ? 'c.Client_ID = :client_id' : '';
     $params = $clientId > 0 ? [':client_id' => $clientId] : [];
     $clientAggregate = change_aggregate(
@@ -286,6 +440,11 @@ function change_task_resource(PDO $conn, array $user): array {
     }
 
     $clientId = change_client_scope($user);
+    $fastToken = change_fast_resource_token($conn, 'tasks', $clientId, 0);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $where = $clientId > 0 ? 'cs.Client_ID = :client_id' : '';
     $params = $clientId > 0 ? [':client_id' => $clientId] : [];
     $taskAggregate = change_aggregate(
@@ -335,6 +494,11 @@ function change_appointment_resource(PDO $conn, array $user): array {
     }
 
     $clientId = change_client_scope($user);
+    $fastToken = change_fast_resource_token($conn, 'appointments', $clientId, 0);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $params = $clientId > 0 ? [':client_id' => $clientId] : [];
     $appointmentAggregate = change_aggregate(
         $conn,
@@ -394,6 +558,11 @@ function change_scheduling_resource(PDO $conn, array $user): array {
     }
 
     $clientId = change_client_scope($user);
+    $fastToken = change_fast_resource_token($conn, 'scheduling', $clientId, 0);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $params = $clientId > 0 ? [':client_id' => $clientId] : [];
     $aggregate = change_aggregate(
         $conn,
@@ -427,6 +596,11 @@ function change_payment_resource(PDO $conn, array $user): array {
     }
 
     $clientId = change_client_scope($user);
+    $fastToken = change_fast_resource_token($conn, 'payments', $clientId, 0);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $params = $clientId > 0 ? [':client_id' => $clientId] : [];
     $aggregate = change_aggregate(
         $conn,
@@ -452,6 +626,11 @@ function change_payment_resource(PDO $conn, array $user): array {
 function change_user_resource(PDO $conn, array $user): array {
     $scope = change_user_scope($conn, $user);
     $userId = (int)$scope['user_id'];
+    $fastToken = change_fast_resource_token($conn, 'users', 0, $userId);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $params = $userId > 0 ? [':user_id' => $userId] : [];
     $where = $userId > 0 ? 'u.User_id = :user_id' : '';
     $userAggregate = change_aggregate(
@@ -502,6 +681,17 @@ function change_user_resource(PDO $conn, array $user): array {
 }
 
 function change_refresh_notification_sources(PDO $conn, array $user): void {
+    // These monitors mutate task/payment rows and insert notifications, so they must
+    // run at most once per request. The long-poll loop recomputes tokens repeatedly,
+    // and monitoring_monitor_should_run() caches its decision per request - so it
+    // would keep answering "yes" on every iteration without this guard.
+    static $alreadyRan = false;
+    if ($alreadyRan) {
+        return;
+    }
+
+    $alreadyRan = true;
+
     require_once __DIR__ . '/../monitor_throttle.php';
     require_once __DIR__ . '/business_permit_expiry_monitor.php';
     require_once __DIR__ . '/task_deadline_monitor.php';
@@ -542,6 +732,11 @@ function change_notification_resource(PDO $conn, array $user): array {
 
     change_refresh_notification_sources($conn, $user);
 
+    $fastToken = change_fast_resource_token($conn, 'notifications', 0, $userId);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $aggregate = change_aggregate(
         $conn,
         'notifications',
@@ -564,6 +759,11 @@ function change_notification_resource(PDO $conn, array $user): array {
 }
 
 function change_announcement_resource(PDO $conn, array $user): array {
+    $fastToken = change_fast_resource_token($conn, 'announcements', 0, 0);
+    if ($fastToken !== null) {
+        return $fastToken;
+    }
+
     $aggregate = change_aggregate(
         $conn,
         'announcements',
@@ -663,17 +863,47 @@ try {
         }
     }
 
-    $authorizedTokens = [];
-    foreach ($result as $resource => $payload) {
-        if (!empty($payload['authorized']) && isset($payload['token'])) {
-            $authorizedTokens[$resource] = (string)$payload['token'];
+    $token = change_combined_token($result);
+    $waitSeconds = change_requested_wait_seconds($sessionUser);
+    $since = trim((string)($_GET['since'] ?? ''));
+    $waited = false;
+
+    // Nothing to wait for when the caller is already behind: return the new token at once.
+    if ($waitSeconds > 0 && $since !== '' && $since === $token) {
+        $keysByResource = [];
+        $eligible = false;
+
+        foreach ($result as $resource => $payload) {
+            if (empty($payload['authorized'])) {
+                continue;
+            }
+
+            // One checksum-backed resource makes the whole wait too expensive to hold.
+            if (($payload['meta']['source'] ?? '') !== CHANGE_FAST_SOURCE) {
+                $eligible = false;
+                break;
+            }
+
+            $keys = array_keys($payload['meta']['versions'] ?? []);
+            if (!empty($keys)) {
+                $keysByResource[$resource] = $keys;
+                $eligible = true;
+            }
+        }
+
+        if ($eligible && !empty($keysByResource)) {
+            $result = change_wait_for_change($conn, $result, $keysByResource, $since, $waitSeconds);
+            $token = change_combined_token($result);
+            $waited = true;
         }
     }
 
     respond(200, [
         'success' => true,
         'resources' => $result,
-        'token' => change_token($authorizedTokens),
+        'token' => $token,
+        'waited' => $waited,
+        'changed' => $since !== '' && $since !== $token,
         'checked_at' => gmdate('c'),
     ]);
 } catch (Throwable $e) {

@@ -190,8 +190,12 @@ try {
             $appointmentType = (string)$m[1];
         }
 
+        // Notes are the one free-text field here, so they may span lines while every
+        // other marker is single-line. Capturing only to end-of-line silently dropped
+        // everything after the first newline - which is where the client's selected
+        // purposes live. Read on until the next [Marker] line or the end instead.
         $notes = '';
-        if (preg_match('/^\s*\[Notes\]\s*(.+)\s*$/im', $desc, $m)) {
+        if (preg_match('/^[ \t]*\[Notes\][ \t]*(.*?)(?=\n[ \t]*\[[A-Za-z_]+\]|\z)/ms', $desc, $m)) {
             $notes = trim((string)$m[1]);
         }
 

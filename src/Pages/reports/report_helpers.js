@@ -6,6 +6,7 @@ import { formatReportDate as formatDate, normalizeTaskStatus } from "../../utils
 // tolerant lookup before it reaches a table cell or an export.
 
 export const ALL_WORK_EMPLOYEES = "all";
+export const ALL_WORK_SERVICES = "all";
 export const ALL_WORK_STATUSES = "all";
 export const ALL_PAYMENT_STATUSES = "all";
 export const ALL_APPOINTMENT_STATUSES = "all";
@@ -232,6 +233,18 @@ export function resolveEmployeeStatus(user) {
   return user?.id ? "Active" : "-";
 }
 
+// Staff accounts only carry the account creation timestamp, so that is the date
+// the employee report windows on.
+export function resolveEmployeeCreatedAt(user) {
+  return firstNonEmptyString(
+    user?.created_at,
+    user?.Created_at,
+    user?.createdAt,
+    user?.date_created,
+    user?.registered_at
+  );
+}
+
 export function resolveUserId(user) {
   const id = Number(user?.id ?? user?.user_id ?? user?.User_ID ?? user?.User_id ?? 0);
   return Number.isFinite(id) && id > 0 ? String(id) : "";
@@ -257,6 +270,24 @@ export function resolveTaskEmployeeFilterValue(task) {
 
   const name = resolveTaskAssigneeName(task);
   if (name === "Unassigned") return "unassigned";
+  return `name:${name.toLowerCase()}`;
+}
+
+export function resolveTaskServiceName(task) {
+  return normalizeReportValue(
+    firstNonEmptyString(task?.service_name, task?.service, task?.service_label, task?.raw_service_name),
+    "Unspecified"
+  );
+}
+
+// The task list keys services by id, but older records only carry the name, so
+// the filter value falls back to it the way the employee filter does.
+export function resolveTaskServiceFilterValue(task) {
+  const id = Number(task?.service_id ?? task?.Services_type_Id ?? 0);
+  if (Number.isFinite(id) && id > 0) return `id:${id}`;
+
+  const name = resolveTaskServiceName(task);
+  if (name === "Unspecified") return "unspecified";
   return `name:${name.toLowerCase()}`;
 }
 

@@ -37,6 +37,7 @@ export default function Barchart({
   height = DEFAULT_HEIGHT,
   barSize = 36,
   yAxisWidth = 28,
+  showLegend = false,
   emptyLabel = "No data yet.",
   tooltipStyle = DEFAULT_TOOLTIP_STYLE,
 }) {
@@ -94,6 +95,9 @@ export default function Barchart({
       axisBorder: { show: false },
       axisTicks: { show: false },
       labels: {
+        // The legend already names every bar, so repeating the categories under
+        // the axis would only crowd longer labels.
+        show: !showLegend,
         style: {
           colors: isDarkMode ? "#cbd5e1" : "#475569",
           fontSize: "12px",
@@ -123,8 +127,26 @@ export default function Barchart({
         formatter: (value) => `${Math.round(normalizeValue(value))}`,
       },
     },
-    legend: { show: false },
-  }), [barSize, categories, isDarkMode, seriesColors, tooltipStyle, yAxisWidth]);
+    // `distributed` bars carry one colour per category, so the legend lists the
+    // categories the same way the donut charts list their slices.
+    legend: {
+      show: showLegend,
+      position: "bottom",
+      fontSize: "13px",
+      labels: {
+        colors: isDarkMode ? "#e2e8f0" : "#334155",
+      },
+      itemMargin: {
+        horizontal: 12,
+        vertical: 6,
+      },
+      markers: {
+        width: 10,
+        height: 10,
+        radius: 10,
+      },
+    },
+  }), [barSize, categories, isDarkMode, seriesColors, showLegend, tooltipStyle, yAxisWidth]);
 
   const series = useMemo(
     () => [{ name: "Value", data: seriesData }],

@@ -3,6 +3,7 @@ import { normalizeReportAppointmentStatus as normalizeAppointmentStatus } from "
 import { firstNonEmptyString, readBracketMetaValue } from "../../utils/descriptionMeta";
 import {
   APPOINTMENT_STATUS_COLORS,
+  createDefaultReportRange,
   formatReportDate as formatDate,
   formatReportTime as formatTime,
 } from "../../utils/reports";
@@ -32,7 +33,7 @@ const resolveConsultationStatus = (record) =>
 
 // Total Consultations, sourced from the scheduling list.
 export default function ConsultationsReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createDefaultReportRange);
   const [statusFilter, setStatusFilter] = useState(ALL_APPOINTMENT_STATUSES);
   const { filteredConsultations } = useReportDataset({ range, withConsultations: true });
 

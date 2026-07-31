@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Building2, CalendarDays, Mail, MapPin, Phone, ReceiptText, ShieldCheck, Store } from "lucide-react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import BusinessLocationModal from "../../components/business/BusinessLocationModal";
 import { useAuth } from "../../hooks/useAuth";
@@ -99,7 +99,7 @@ export default function BusinessPage() {
   const [business, setBusiness] = useState(null);
   const [businessStatus, setBusinessStatus] = useState("Unregistered");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [isMapOpen, setIsMapOpen] = useState(false);
 
   useEffect(() => {
@@ -140,7 +140,7 @@ export default function BusinessPage() {
     }
 
     void loadBusiness({ silent: false });
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void loadBusiness({ silent: true });
     }, AUTO_REFRESH_INTERVAL_MS);
 

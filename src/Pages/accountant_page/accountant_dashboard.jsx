@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import AccountantLayout, { accountantNavItems } from "../../layouts/AccountantLayout";
 import { ModuleAccessGate } from "../../components/layout/module_access_gate";
@@ -102,12 +102,16 @@ export default function AccountantDashboard({ user, onLogout }) {
       }
     })();
 
-    const intv = window.setInterval(async () => {
+    const intv = startAutoRefresh(async () => {
       try {
         const res = await fetchDashboardTasks();
         const list = Array.isArray(res.data?.tasks) ? res.data.tasks : [];
         const mine = userId ? list.filter(isVisibleToCurrentAccountant) : list;
-        setTasks(mine);
+        // The initial load above already guards on `stop`; this one did not, so
+        // a response landing after unmount still wrote to state.
+        if (!stop) {
+          setTasks(mine);
+        }
       } catch {}
     }, AUTO_REFRESH_INTERVAL_MS);
 
@@ -201,60 +205,60 @@ export default function AccountantDashboard({ user, onLogout }) {
         <ModuleAccessGate moduleKey="dashboard">
           <>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Card compact>
-                <CardHeader
-                  title="Total Works"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-indigo-50 text-indigo-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h18M3 12h18M3 17h18" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h18M3 12h18M3 17h18" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Total Works
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{totalWorks}</p>
-                  <CardDescription>Open assigned works</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{totalWorks}</p>
+                    <p className="mt-1.5 text-xs text-slate-500">Open assigned works</p>
+                  </div>
+                </div>
               </Card>
 
-              <Card compact>
-                <CardHeader
-                  title="Total Not Done Works"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-rose-50 text-rose-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Total Not Done Works
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{totalNotDoneWorks}</p>
-                  <CardDescription>Not completed or closed yet</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{totalNotDoneWorks}</p>
+                    <p className="mt-1.5 text-xs text-slate-500">Not completed or closed yet</p>
+                  </div>
+                </div>
               </Card>
 
-              <Card compact>
-                <CardHeader
-                  title="Completion Rate"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Completion Rate
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{completionRate}%</p>
-                  <CardDescription>Based on completed tasks</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{completionRate}%</p>
+                    <p className="mt-1.5 text-xs text-slate-500">Based on completed tasks</p>
+                  </div>
+                </div>
               </Card>
             </div>
 
             <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <Card compact>
+              <Card compact className="h-full">
                 <CardHeader>
                   <CardTitle>Total Works</CardTitle>
                   <CardDescription>Distribution of your assigned tasks</CardDescription>
@@ -268,7 +272,7 @@ export default function AccountantDashboard({ user, onLogout }) {
                 </CardContent>
               </Card>
 
-              <Card compact>
+              <Card compact className="h-full">
                 <CardHeader>
                   <CardTitle>Priority Mix</CardTitle>
                   <CardDescription>High vs medium vs low priorities</CardDescription>
@@ -284,7 +288,6 @@ export default function AccountantDashboard({ user, onLogout }) {
               </Card>
             </div>
 
-            <div className="mt-6" />
           </>
         </ModuleAccessGate>
       )}

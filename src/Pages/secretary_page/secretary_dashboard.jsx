@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import SecretaryLayout, { secretaryNavItems } from "../../layouts/SecretaryLayout";
 import { ModuleAccessGate } from "../../components/layout/module_access_gate";
@@ -186,7 +186,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
         }
       } catch (_) {}
     })();
-    const intv = window.setInterval(async () => {
+    const intv = startAutoRefresh(async () => {
       try {
         const [c, t, a] = await Promise.all([
           api.get("client_list.php"),
@@ -308,64 +308,64 @@ export default function SecretaryDashboard({ user, onLogout }) {
         <ModuleAccessGate moduleKey="dashboard">
           <>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Card compact>
-                <CardHeader
-                  title="Today's Appointments"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-indigo-50 text-indigo-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0 2-2H5a2 2 0 0 0 2 2v12a2 2 0 0 0 2 2Z" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Today's Appointments
                     </div>
-                  }
-                />
-                <CardContent className="space-y-2">
-                  <p className="text-3xl font-bold text-slate-900">{todaysAppointmentStats.total}</p>
-                  <div className="flex flex-wrap gap-1 text-[11px]">
-                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">Pending {todaysAppointmentStats.pending}</span>
-                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">Approved {todaysAppointmentStats.approved}</span>
-                    <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">Declined {todaysAppointmentStats.declined}</span>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{todaysAppointmentStats.total}</p>
+                    <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">Pending {todaysAppointmentStats.pending}</span>
+                      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">Approved {todaysAppointmentStats.approved}</span>
+                      <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">Declined {todaysAppointmentStats.declined}</span>
+                    </div>
                   </div>
-                </CardContent>
+                </div>
               </Card>
 
-              <Card compact>
-                <CardHeader
-                  title="Clients"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-sky-50 text-sky-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M16 11c1.657 0 3-1.79 3-4s-1.343-4-3-4-3 1.79-3 4 1.343 4 3 4Zm-8 0c1.657 0 3-1.79 3-4S9.657 3 8 3 5 4.79 5 7s1.343 4 3 4Zm0 2c-2.761 0-5 1.79-5 4v2h10v-2c0-2.21-2.239-4-5-4Zm8 0c-.48 0-.94.056-1.371.159 1.6.744 2.871 2.02 2.871 3.841v2h6v-2c0-2.21-2.239-4-5-4Z" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M16 11c1.657 0 3-1.79 3-4s-1.343-4-3-4-3 1.79-3 4 1.343 4 3 4Zm-8 0c1.657 0 3-1.79 3-4S9.657 3 8 3 5 4.79 5 7s1.343 4 3 4Zm0 2c-2.761 0-5 1.79-5 4v2h10v-2c0-2.21-2.239-4-5-4Zm8 0c-.48 0-.94.056-1.371.159 1.6.744 2.871 2.02 2.871 3.841v2h6v-2c0-2.21-2.239-4-5-4Z" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Clients
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{activeClients.length}</p>
-                  <CardDescription>Active clients</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{activeClients.length}</p>
+                    <p className="mt-1.5 text-xs text-slate-500">Active clients</p>
+                  </div>
+                </div>
               </Card>
 
-              <Card compact>
-                <CardHeader
-                  title="Tasks"
-                  action={
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-600">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 4.5 4.5 10.5-10.5" />
-                      </svg>
+              <Card compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 4.5 4.5 10.5-10.5" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Tasks
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">{openTasks.length}</p>
-                  <CardDescription>Open tasks</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">{openTasks.length}</p>
+                    <p className="mt-1.5 text-xs text-slate-500">Open tasks</p>
+                  </div>
+                </div>
               </Card>
             </div>
 
             <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <Card compact>
+              <Card compact className="h-full">
                 <CardHeader>
                   <CardTitle>Tasks Due Today / This Week</CardTitle>
                   <CardDescription>Based on task due dates</CardDescription>
@@ -380,7 +380,7 @@ export default function SecretaryDashboard({ user, onLogout }) {
                 </CardContent>
               </Card>
 
-              <Card compact>
+              <Card compact className="h-full">
                 <CardHeader>
                   <CardTitle>Clients Per Service Type</CardTitle>
                   <CardDescription>Unique clients per service</CardDescription>
@@ -395,7 +395,6 @@ export default function SecretaryDashboard({ user, onLogout }) {
               </Card>
             </div>
 
-            <div className="mt-6" />
           </>
         </ModuleAccessGate>
       )}

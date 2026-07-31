@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { createDefaultReportRange } from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import {
   ALL_PAYMENT_STATUSES,
@@ -52,7 +53,7 @@ const ALL_COPY = {
 // Payment Report. The status selector reproduces the four separate payment
 // reports the admin page used to expose, with an extra "all statuses" view.
 export default function PaymentsReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createDefaultReportRange);
   const [statusFilter, setStatusFilter] = useState(ALL_PAYMENT_STATUSES);
 
   const { filteredPaymentAppointments } = useReportDataset({ range, withAppointments: true });

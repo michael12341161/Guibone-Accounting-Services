@@ -178,7 +178,7 @@ function BusinessAddressMapSelector({
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const [noResultsMessage, setNoResultsMessage] = useState("");
   const [loadingMessage, setLoadingMessage] = useState("");
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const requestIdRef = useRef(0);
   const activeControllerRef = useRef(null);
   const skipNextAutocompleteRef = useRef("");

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
-import { api } from "../../services/api";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
+import { api, fetchRoles } from "../../services/api";
 import AdminLayout, { adminNavItems } from "../../layouts/AdminLayout";
 import { resolveNavKey } from "../../components/layout/layout_utils";
 import DashboardHero from "../../components/layout/dashboard_hero";
@@ -20,13 +20,14 @@ const fetchDashboardTasks = () =>
     params: { view: "dashboard" },
   });
 
+// Keyed lowercase so a role stored as "admin" or "Admin" resolves the same.
 const ROLE_COLORS = {
-  Admin: "#6366f1",
-  Secretary: "#0ea5e9",
-  Accountant: "#10b981",
-  Worker: "#f59e0b",
-  Client: "#8b5cf6",
-  Other: "#94a3b8",
+  admin: "#6366f1",
+  secretary: "#0ea5e9",
+  accountant: "#10b981",
+  worker: "#f59e0b",
+  client: "#8b5cf6",
+  other: "#94a3b8",
 };
 
 const APPROVAL_COLORS = {
@@ -72,11 +73,15 @@ export default function AdminDashboard({ user, onLogout }) {
     try {
       if (!silent) setTotalsLoading(true);
 
-      const [clientsRes, usersRes, tasksRes, apptRes] = await Promise.all([
+      const [clientsRes, usersRes, tasksRes, apptRes, rolesRes] = await Promise.all([
         api.get("client_list.php").catch(() => null),
         api.get("user_list.php").catch(() => null),
         fetchDashboardTasks().catch(() => null),
         api.get("appointment_list.php").catch(() => null),
+        // Lets a role created from New Role appear in the chart before anyone
+        // is assigned to it. If this call fails the chart still renders from
+        // the roles found on users, same as the other four.
+        fetchRoles().catch(() => null),
       ]);
 
       const clients = Array.isArray(clientsRes?.data?.clients) ? clientsRes.data.clients : [];
@@ -102,20 +107,41 @@ export default function AdminDashboard({ user, onLogout }) {
         appointments: openAppointments.length,
       });
 
-      const roleCounts = { Admin: 0, Secretary: 0, Accountant: 0, Worker: 0, Client: 0, Other: 0 };
-      activeUsers.forEach((u) => {
-        const raw = String(u?.role || u?.Role || u?.role_name || u?.user_type || u?.position || "").toLowerCase();
-        if (raw.includes("admin")) roleCounts.Admin += 1;
-        else if (raw.includes("secretary")) roleCounts.Secretary += 1;
-        else if (raw.includes("accountant")) roleCounts.Accountant += 1;
-        else if (raw.includes("worker")) roleCounts.Worker += 1;
-        else if (raw.includes("client")) roleCounts.Client += 1;
-        else roleCounts.Other += 1;
+      // The chart used to bucket into five hard-coded roles and drop whatever
+      // did not match into an "Other" bucket that was then filtered out, so
+      // users on a custom role were counted nowhere and the role never showed.
+      // Now every role name is its own bar.
+      const roles = Array.isArray(rolesRes?.data?.roles) ? rolesRes.data.roles : [];
+
+      // Lowercased name -> the label to display, so "Admin" and "admin" on
+      // different records collapse into one bar.
+      const roleLabels = new Map();
+      roles.forEach((role) => {
+        if (role?.disabled) return;
+        const label = String(role?.name || "").trim();
+        if (label) roleLabels.set(label.toLowerCase(), label);
       });
+
+      // Every defined role starts at zero so a brand new one is visible.
+      const roleCounts = new Map();
+      roleLabels.forEach((label) => roleCounts.set(label, 0));
+
+      activeUsers.forEach((u) => {
+        const raw = String(u?.role || u?.Role || u?.role_name || u?.user_type || u?.position || "").trim();
+        if (!raw) return;
+        const key = raw.toLowerCase();
+        // A role still assigned to someone but missing from the catalogue
+        // (renamed, disabled, or the request failed) still gets a bar rather
+        // than being dropped.
+        const label = roleLabels.get(key) || raw;
+        if (!roleLabels.has(key)) roleLabels.set(key, label);
+        roleCounts.set(label, (roleCounts.get(label) || 0) + 1);
+      });
+
       setRoleBreakdown(
-        Object.entries(roleCounts)
-          .filter(([name]) => name !== "Worker" && name !== "Other")
+        Array.from(roleCounts.entries())
           .map(([name, value]) => ({ name, value }))
+          .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name))
       );
 
       const approvalCounts = { Approved: 0, Pending: 0, Rejected: 0, Other: 0 };
@@ -173,7 +199,7 @@ export default function AdminDashboard({ user, onLogout }) {
       loadTotals({ silent: false });
     }
 
-    const intv = window.setInterval(() => {
+    const intv = startAutoRefresh(() => {
       if (!mounted) return;
       if (location.pathname === "/admin" || location.pathname === "/admin/") {
         loadTotals({ silent: true });
@@ -240,6 +266,27 @@ export default function AdminDashboard({ user, onLogout }) {
     ];
   }, [totals]);
 
+  const roleColors = useMemo(() => {
+    const colors = {};
+    roleBreakdown.forEach((item) => {
+      const name = String(item?.name || "");
+      const known = ROLE_COLORS[name.toLowerCase()];
+      if (known) {
+        colors[name] = known;
+        return;
+      }
+      // Derived from the name, not the position, so a custom role keeps the
+      // same colour when the bars re-sort as counts change.
+      let hash = 0;
+      for (let i = 0; i < name.length; i += 1) {
+        hash = (hash * 31 + name.charCodeAt(i)) % 100003;
+      }
+      colors[name] = SERVICE_USAGE_PALETTE[hash % SERVICE_USAGE_PALETTE.length];
+    });
+    colors.Other = ROLE_COLORS.other;
+    return colors;
+  }, [roleBreakdown]);
+
   const serviceUsageColors = useMemo(() => {
     const colors = {};
     serviceUsageBreakdown.forEach((item, index) => {
@@ -296,27 +343,27 @@ export default function AdminDashboard({ user, onLogout }) {
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {summaryCards.map((c) => (
-              <Card key={c.key} compact>
-                <CardHeader
-                  title={c.label}
-                  action={
-                    <div className={`grid h-8 w-8 place-items-center rounded-full ${c.iconBg}`}>
-                      {c.icon}
+              <Card key={c.key} compact className="h-full">
+                <div className="flex items-start gap-3">
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${c.iconBg}`}>
+                    {c.icon}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      {c.label}
                     </div>
-                  }
-                />
-                <CardContent className="space-y-1">
-                  <p className="text-3xl font-bold text-slate-900">
-                    {totalsLoading ? "..." : c.value}
-                  </p>
-                  <CardDescription>{c.sub}</CardDescription>
-                </CardContent>
+                    <p className="mt-1 text-3xl font-bold leading-none tabular-nums text-slate-900">
+                      {totalsLoading ? "..." : c.value}
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-500">{c.sub}</p>
+                  </div>
+                </div>
               </Card>
             ))}
           </div>
 
           <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card compact>
+            <Card compact className="h-full">
               <CardHeader>
                 <CardTitle>Client Approval Status</CardTitle>
                 <CardDescription>Approved vs pending vs rejected</CardDescription>
@@ -330,7 +377,7 @@ export default function AdminDashboard({ user, onLogout }) {
               </CardContent>
             </Card>
 
-            <Card compact>
+            <Card compact className="h-full">
               <CardHeader>
                 <CardTitle>User Roles</CardTitle>
                 <CardDescription>Account distribution by role</CardDescription>
@@ -338,7 +385,7 @@ export default function AdminDashboard({ user, onLogout }) {
               <CardContent>
                 <Barchart
                   data={roleBreakdown}
-                  colors={ROLE_COLORS}
+                  colors={roleColors}
                   barSize={34}
                   emptyLabel="No user data yet."
                 />
@@ -347,7 +394,7 @@ export default function AdminDashboard({ user, onLogout }) {
           </div>
 
           <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card compact>
+            <Card compact className="h-full">
               <CardHeader>
                 <CardTitle>Services Usage</CardTitle>
                 <CardDescription>Most requested services from tasks</CardDescription>
@@ -361,7 +408,7 @@ export default function AdminDashboard({ user, onLogout }) {
               </CardContent>
             </Card>
 
-            <Card compact>
+            <Card compact className="h-full">
               <CardHeader>
                 <CardTitle>Clients Per Month</CardTitle>
                 <CardDescription>Last {CLIENT_MONTHS_TO_SHOW} months</CardDescription>
@@ -377,7 +424,6 @@ export default function AdminDashboard({ user, onLogout }) {
             </Card>
           </div>
 
-          <div className="mt-6" />
         </>
       )}
     </AdminLayout>

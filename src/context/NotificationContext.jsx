@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useEffect, useMemo, useState } from "react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../components/auto/autoRefreshConfig";
 import { api } from "../services/api";
 import { useAuth } from "../hooks/useAuth";
 
@@ -267,10 +267,10 @@ export function NotificationProvider({ children }) {
 
     setHasLoadedNotifications(false);
     void refreshNotifications();
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       if (!active) return;
       void refreshNotifications();
-    }, AUTO_REFRESH_INTERVAL_MS);
+    }, AUTO_REFRESH_INTERVAL_MS, ["notifications"]);
 
     const handleWindowFocus = () => {
       if (!active) return;

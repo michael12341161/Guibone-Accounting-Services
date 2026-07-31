@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import {
   api,
   fetchSpecializationTypes,
@@ -59,15 +59,6 @@ const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s
 const STEP_DONE_RE = /^\s*\[StepDone\]\s*([^\r\n]*)\s*$/i;
 const STEP_PENDING_RE = /^\s*\[StepPending\]\s*([^\r\n]*)\s*$/i;
 const PROGRESS_RE = /^\s*\[Progress\]\s*(\d{1,3})\s*$/i;
-
-const normalizeTaskIds = (ids) =>
-  Array.from(
-    new Set(
-      (Array.isArray(ids) ? ids : [])
-        .map((id) => String(id || "").trim())
-        .filter(Boolean)
-    )
-  );
 
 const normalizeStepAssignee = (value, fallback = "accountant") => {
   const v = String(value || "").trim().toLowerCase();
@@ -168,7 +159,7 @@ function TaskWorkloadLimitEditor({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           disabled={loading || saving}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 sm:w-28"
+          className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 sm:w-28"
         />
       </label>
       <Button
@@ -338,24 +329,6 @@ const setProgress = (descriptionRaw, progressRaw) => {
 };
 
 // Status style helpers
-const statusStyle = (statusRaw) => {
-  const s = (statusRaw || "Pending").toLowerCase();
-  if (s === "completed") return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  if (s === "overdue") return "bg-rose-50 text-rose-700 border-rose-200";
-  if (s === "incomplete") return "bg-orange-50 text-orange-700 border-orange-200";
-  if (s === "declined") return "bg-rose-50 text-rose-700 border-rose-200";
-  if (s === "in progress") return "bg-sky-50 text-sky-700 border-sky-200";
-  if (s === "cancelled") return "bg-rose-50 text-rose-700 border-rose-200";
-  return "bg-amber-50 text-amber-700 border-amber-200"; // pending / default
-};
-
-const StatusBadge = ({ value }) => (
-  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${statusStyle(value)}`}>
-    <span className="inline-block h-1.5 w-1.5 rounded-full bg-current"></span>
-    {value || "Pending"}
-  </span>
-);
-
 const isTaskCompleted = (task) => {
   const status = String(task?.status || "").trim().toLowerCase();
   return ["done", "completed"].includes(status);
@@ -366,22 +339,6 @@ const isTaskArchived = (task) => {
   return lines.some((line) =>
     ARCHIVED_TAG_RE.test(String(line || "")) || SECRETARY_ARCHIVED_TAG_RE.test(String(line || ""))
   );
-};
-
-const setTaskArchived = (descriptionRaw, archived) => {
-  const nextLines = String(descriptionRaw || "")
-    .split(/\r?\n/)
-    .filter((line) => !ARCHIVED_TAG_RE.test(String(line || "")));
-
-  while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
-    nextLines.pop();
-  }
-
-  if (archived) {
-    nextLines.push("[Archived] 1");
-  }
-
-  return nextLines.join("\n").trim();
 };
 
 const upsertTaskMetaLine = (descriptionRaw, tag, value) => {
@@ -985,7 +942,6 @@ export default function AdminAccountantTaskManagement() {
   const { permissions } = useModulePermissions();
   const [tasks, setTasks] = useState([]);
   // Per (accountant_id + client_id + service_name) step counter for inline "Next Step" tasks
-  const [stepCounters, setStepCounters] = useState({});
   const [clients, setClients] = useState([]);
   const [services, setServices] = useState([]);
   const [accountants, setAccountants] = useState([]);
@@ -1005,10 +961,9 @@ export default function AdminAccountantTaskManagement() {
   const [taskAssigneeEditValue, setTaskAssigneeEditValue] = useState("");
   const [taskPartnerEditValue, setTaskPartnerEditValue] = useState("");
   const [taskPriorityEditValue, setTaskPriorityEditValue] = useState("Low");
-  const [taskEditError, setTaskEditError] = useErrorToastState("");
+  const [, setTaskEditError] = useErrorToastState("");
   const [taskAssigneeSaving, setTaskAssigneeSaving] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [archiveLoading, setArchiveLoading] = useState(false);
   const [staffWorkloadOpen, setStaffWorkloadOpen] = useState(false);
   const [staffWorkloadSearch, setStaffWorkloadSearch] = useState("");
   const [taskWorkloadSettings, setTaskWorkloadSettings] = useState(DEFAULT_TASK_WORKLOAD_SETTINGS);
@@ -1041,7 +996,7 @@ export default function AdminAccountantTaskManagement() {
   // UI state
   const [creatingTask, setCreatingTask] = useState(false);
   const [stepLoading, setStepLoading] = useState(false);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [, setSuccess] = useState("");
   const taskAssigneeResetTimerRef = useRef(null);
   const taskPageMountedRef = useRef(false);
@@ -1195,11 +1150,6 @@ export default function AdminAccountantTaskManagement() {
       }),
     [sortedTodoTasks, archivedTaskIdSet]
   );
-  const activeTaskIds = useMemo(
-    () => normalizeTaskIds(activeTodoTasks.map((task) => getTaskKey(task))),
-    [activeTodoTasks]
-  );
-  const activeTaskIdSet = useMemo(() => new Set(activeTaskIds), [activeTaskIds]);
   const refreshTasks = async ({ force = false } = {}) => {
     if (taskRefreshInFlightRef.current && !force) {
       return taskRefreshInFlightRef.current;
@@ -1261,8 +1211,20 @@ export default function AdminAccountantTaskManagement() {
       }
     })();
 
-    const intv = window.setInterval(() => {
-      void refreshTasks();
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intv = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await refreshTasks();
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
@@ -1950,57 +1912,6 @@ export default function AdminAccountantTaskManagement() {
     };
   }, []);
 
-  // Sorting & filtering state
-  const [sortBy, setSortBy] = useState("date_desc");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [ownerFilter, setOwnerFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [search, setSearch] = useState("");
-
-  // Map tasks to a board-ready shape
-  const boardRows = useMemo(() => {
-    const items = (Array.isArray(tasks) ? tasks : []).map((t) => ({
-      id: t.id || t.task_id,
-      title: t.title || t.name || "Untitled task",
-      owner: t.accountant_name || t.accountant || "Unassigned",
-      owner_id: t.accountant_id || null,
-      creator: getTaskCreatorLabel(t),
-      status: t.status || "Pending",
-      due_date: t.due_date || t.deadline || "",
-      client_name: t.client_name || "",
-      description: t.description || "",
-    }));
-
-    // Filter
-    let out = items.filter((r) => {
-      const okStatus = !statusFilter || (r.status || "").toLowerCase() === statusFilter.toLowerCase();
-      const okOwner = !ownerFilter || String(r.owner_id || r.owner) === String(ownerFilter);
-      const okDateFrom = !dateFrom || (r.due_date && r.due_date >= dateFrom);
-      const okDateTo = !dateTo || (r.due_date && r.due_date <= dateTo);
-      const q = search.trim().toLowerCase();
-      const okSearch = !q || r.title.toLowerCase().includes(q) || r.owner.toLowerCase().includes(q) || r.creator.toLowerCase().includes(q) || r.status.toLowerCase().includes(q) || r.client_name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q);
-      return okStatus && okOwner && okDateFrom && okDateTo && okSearch;
-    });
-
-    // Sort
-    out.sort((a, b) => {
-      switch (sortBy) {
-        case "task_asc": return a.title.localeCompare(b.title);
-        case "task_desc": return b.title.localeCompare(a.title);
-        case "owner_asc": return a.owner.localeCompare(b.owner);
-        case "owner_desc": return b.owner.localeCompare(a.owner);
-        case "status_asc": return a.status.localeCompare(b.status);
-        case "status_desc": return b.status.localeCompare(a.status);
-        case "date_asc": return (a.due_date || "").localeCompare(b.due_date || "");
-        case "date_desc":
-        default:
-          return (b.due_date || "").localeCompare(a.due_date || "");
-      }
-    });
-
-    return out;
-  }, [tasks, sortBy, statusFilter, ownerFilter, dateFrom, dateTo, search]);
 
   const archivedTodoTasks = useMemo(
     () => sortedTodoTasks.filter((task) => isTaskArchived(task)),
@@ -2042,89 +1953,6 @@ export default function AdminAccountantTaskManagement() {
       };
     });
   }, [archivedTodoTasks, accountants]);
-
-  const archiveTasks = async (taskIds) => {
-    const ids = normalizeTaskIds(taskIds).filter((id) => activeTaskIdSet.has(id));
-    if (ids.length === 0) return;
-
-    const confirmation = await Swal.fire({
-      title: ids.length === 1 ? "Archive selected task?" : `Archive ${ids.length} selected tasks?`,
-      text: 'Type "archive" to confirm this action.',
-      icon: "warning",
-      background: "#ffffff",
-      color: "#0f172a",
-      input: "text",
-      inputLabel: "Confirmation",
-      inputPlaceholder: "Type archive",
-      showCancelButton: true,
-      confirmButtonText: "Archive",
-      cancelButtonText: "Cancel",
-      confirmButtonColor: "#475569",
-      cancelButtonColor: "#94a3b8",
-      reverseButtons: true,
-      focusCancel: true,
-      didOpen: () => {
-        const popup = Swal.getPopup();
-        const input = Swal.getInput();
-        const confirmButton = Swal.getConfirmButton();
-        const cancelButton = Swal.getCancelButton();
-        if (popup) {
-          popup.style.backgroundColor = "#ffffff";
-          popup.style.color = "#0f172a";
-        }
-        if (!input) return;
-        input.style.backgroundColor = "#ffffff";
-        input.style.color = "#0f172a";
-        input.style.borderColor = "#cbd5e1";
-        if (confirmButton) {
-          confirmButton.style.backgroundColor = "#dc2626";
-          confirmButton.style.color = "#ffffff";
-          confirmButton.style.border = "1px solid #dc2626";
-          confirmButton.style.boxShadow = "none";
-        }
-        if (cancelButton) {
-          cancelButton.style.backgroundColor = "#e2e8f0";
-          cancelButton.style.color = "#0f172a";
-          cancelButton.style.border = "1px solid #cbd5e1";
-          cancelButton.style.boxShadow = "none";
-        }
-      },
-      preConfirm: (value) => {
-        if (String(value || "").trim().toLowerCase() !== "archive") {
-          Swal.showValidationMessage('Please type "archive" to continue.');
-          return false;
-        }
-        return true;
-      },
-    });
-
-    if (!confirmation.isConfirmed) return;
-
-    const taskMap = new Map((Array.isArray(tasks) ? tasks : []).map((task) => [getTaskKey(task), task]));
-    try {
-      setArchiveLoading(true);
-      setError("");
-
-      await Promise.all(
-        ids.map((id) => {
-          const task = taskMap.get(id);
-          if (!task) return Promise.resolve();
-          return api.post("task_update_status.php", {
-            task_id: Number(id),
-            description: setTaskArchived(String(task.description || ""), true),
-          });
-        })
-      );
-
-      await refreshTasks({ force: true });
-      setSuccess(ids.length === 1 ? "Task archived." : `${ids.length} tasks archived.`);
-      setTimeout(() => setSuccess(""), 1200);
-    } catch (err) {
-      setError(err?.response?.data?.message || err?.message || "Failed to archive task.");
-    } finally {
-      setArchiveLoading(false);
-    }
-  };
 
   const closeStaffWorkload = () => {
     setStaffWorkloadOpen(false);
@@ -2428,7 +2256,7 @@ export default function AdminAccountantTaskManagement() {
             {/* Inputs */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
               <div className="md:col-span-4">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Select Client (F2F)</label>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Select Client (F2F)</label>
                 <ClientPicker
                   clients={activeClients}
                   value={form.client_id}
@@ -2442,14 +2270,14 @@ export default function AdminAccountantTaskManagement() {
               </div>
 
               <div className="md:col-span-4">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Services</label>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Services</label>
                 <select
                   name="title"
                   value={form.title}
                   onChange={(e) => {
                     handleServiceSelection(e.target.value);
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
                   required
                 >
                   <option value="">Select Service</option>
@@ -2484,7 +2312,7 @@ export default function AdminAccountantTaskManagement() {
               </div>
 
               <div className="md:col-span-4">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Assign To (Accountant or Secretary)</label>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Assign To (Accountant or Secretary)</label>
                 <AccountantPicker
                   accountants={matchingAccountants}
                   value={form.accountant_id || ""}
@@ -2515,7 +2343,7 @@ export default function AdminAccountantTaskManagement() {
                 ) : null}
                 {selectedAssigneeIsSecretary ? (
                   <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Partner Accountant</label>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">Partner Accountant</label>
                     <PartnerAccountantPicker
                       accountants={partnerAccountants}
                       value={form.partner_id || ""}
@@ -2588,12 +2416,12 @@ export default function AdminAccountantTaskManagement() {
               </div>
 
               <div className="md:col-span-4">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Priority</label>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Priority</label>
                 <select
                   name="priority"
                   value={form.priority}
                   onChange={handleChange}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
                   required
                 >
                   <option value="Low">Low</option>
@@ -2603,13 +2431,13 @@ export default function AdminAccountantTaskManagement() {
               </div>
 
               <div className="md:col-span-4">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Due Date</label>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Due Date</label>
                 <input
                   type="date"
                   name="due_date"
                   value={form.due_date}
                   onChange={handleChange}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
                   required
                 />
                 {selectedServiceDuration ? (
@@ -2711,14 +2539,14 @@ export default function AdminAccountantTaskManagement() {
                   value={todoSearch}
                   onChange={(e) => setTodoSearch(e.target.value)}
                   placeholder="Search active tasks by client name..."
-                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
 
               <select
                 value={todoPriority}
                 onChange={(e) => setTodoPriority(e.target.value)}
-                className="min-w-[150px] flex-[1_1_160px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 xl:w-[160px] xl:flex-none"
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 min-w-[150px] flex-[1_1_160px] xl:w-[160px] xl:flex-none"
               >
                 <option>All</option>
                 <option>Low</option>
@@ -2733,15 +2561,17 @@ export default function AdminAccountantTaskManagement() {
         {(() => {
           if (filteredTodoTasks.length === 0) {
             return (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
-                <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-500">
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d="M12 6v12m6-6H6" />
+              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+                <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                    <rect x="9" y="3" width="6" height="4" rx="1" />
                   </svg>
-                </div>
-                <div className="text-sm">
+                </span>
+                <div className="mt-3 text-sm font-semibold text-slate-800">
                   No matching active tasks found.
                 </div>
+                <p className="mt-1 text-xs text-slate-500">Try a different client name or change the priority filter.</p>
               </div>
             );
           }
@@ -2767,10 +2597,10 @@ export default function AdminAccountantTaskManagement() {
             const isOverdue = String(t.status || "").trim().toLowerCase() === "overdue" || deadlineState.isOverdue;
 
             const cardClassName = isCompleted
-              ? "rounded-xl border border-emerald-200 bg-emerald-50/40 shadow-sm overflow-hidden"
+              ? "overflow-hidden rounded-2xl border border-l-4 border-emerald-200 border-l-emerald-500 bg-emerald-50/40 shadow-sm transition-shadow hover:shadow-md"
               : isOverdue
-                ? "rounded-xl border border-rose-300 bg-rose-50/40 shadow-sm overflow-hidden"
-                : "rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden";
+                ? "overflow-hidden rounded-2xl border border-l-4 border-rose-300 border-l-rose-500 bg-rose-50/40 shadow-sm transition-shadow hover:shadow-md"
+                : "overflow-hidden rounded-2xl border border-l-4 border-slate-200 border-l-indigo-500 bg-white shadow-sm transition-shadow hover:shadow-md";
 
             const desc = String(t.description || "");
             const steps = parseTaskSteps(desc);
@@ -2794,18 +2624,6 @@ export default function AdminAccountantTaskManagement() {
               } finally {
                 setStepLoading(false);
               }
-            };
-
-            const editStepLine = async (stepIndex, newText) => {
-              const trimmed = String(newText || "").trim();
-              if (!trimmed) return;
-
-              const nextSteps = steps.map((step, idx) => {
-                if (idx !== stepIndex) return step;
-                return { ...step, text: trimmed };
-              });
-
-              await updateTaskDescription(replaceTaskSteps(String(t.description || ""), nextSteps));
             };
 
             const removeStepLine = async (stepIndex) => {
@@ -2853,50 +2671,53 @@ export default function AdminAccountantTaskManagement() {
                         : "border-slate-200 bg-white"
                   }`}
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={
-                            isCompleted
-                              ? "text-emerald-700 text-sm font-semibold"
-                              : isOverdue
-                                ? "text-rose-700 text-sm font-semibold"
-                                : "text-indigo-600 text-sm font-semibold"
-                          }
-                        >
-                          To-Do
-                        </span>
-                        {isCompleted && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                            Completed
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={
+                              isCompleted
+                                ? "text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-600"
+                                : isOverdue
+                                  ? "text-[10px] font-semibold uppercase tracking-[0.14em] text-rose-600"
+                                  : "text-[10px] font-semibold uppercase tracking-[0.14em] text-indigo-600"
+                            }
+                          >
+                            To-Do
                           </span>
-                        )}
-                        {!isCompleted && isOverdue && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-600" />
-                            Overdue
+                          {isCompleted && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                              Completed
+                            </span>
+                          )}
+                          {!isCompleted && isOverdue && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-600" />
+                              Overdue
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1.5 truncate text-base font-semibold text-slate-900">{t.client_name || "Client"}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <span
+                            className={
+                              isCompleted
+                                ? "truncate text-sm font-medium text-emerald-700"
+                                : isOverdue
+                                  ? "truncate text-sm font-medium text-rose-700"
+                                  : "truncate text-sm font-medium text-indigo-600"
+                            }
+                          >
+                            {serviceName}
                           </span>
-                        )}
-                        <span className="text-sm font-medium text-slate-800 truncate">{t.client_name || "Client"}</span>
-                        <span className="text-xs text-slate-400">|</span>
-                        <span
-                          className={
-                            isCompleted
-                              ? "text-sm font-medium text-emerald-700 truncate"
-                              : isOverdue
-                                ? "text-sm font-medium text-rose-700 truncate"
-                                : "text-sm font-medium text-indigo-500 truncate"
-                          }
-                        >
-                          {serviceName}
-                        </span>
-                        {serviceDuration ? (
-                          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                            {serviceDuration}
-                          </span>
-                        ) : null}
+                          {serviceDuration ? (
+                            <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                              {serviceDuration}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
 
@@ -2919,7 +2740,7 @@ export default function AdminAccountantTaskManagement() {
                               currentPartnerName: partnerName,
                             })
                           }
-                          disabled={archiveLoading || taskAssigneeSaving}
+                          disabled={taskAssigneeSaving}
                           className="justify-center gap-2"
                         >
                           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -2932,244 +2753,253 @@ export default function AdminAccountantTaskManagement() {
                   </div>
                 </div>
 
-                {/* Monday-like header */}
-                <div className="grid grid-cols-12 bg-slate-50/60 border-b border-slate-200 text-[11px] font-medium text-slate-500 uppercase tracking-wide">
-                  <div className="col-span-5 px-3 py-2 flex items-center">Task</div>
-                  <div className="col-span-3 px-3 py-2 flex items-center">Assigned To</div>
-                  <div className="col-span-2 px-3 py-2 flex items-center">Priority</div>
-                  <div className="col-span-2 px-3 py-2 flex items-center">Due date</div>
-                </div>
-
-                {/* Single row for this task */}
-                <div className="divide-y divide-slate-100">
-                  <div className="grid grid-cols-12 items-center hover:bg-slate-50">
-                    <div className="col-span-5 px-3 py-2 flex items-center">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-800 truncate">{t.title || t.name || serviceName}</div>
-                        <div className="text-xs text-slate-500 line-clamp-2">{cleanDescription(t.description)}</div>
-                        <div className="mt-1 text-[11px] text-slate-400">Created by: {creatorLabel}</div>
-                      </div>
-                    </div>
-                    <div className="col-span-3 px-3 py-2 flex items-center">
-                      <div className="min-w-0 text-sm text-slate-700">
-                        <div className="inline-flex min-w-0 items-center gap-2">
-                          <span className="inline-grid h-7 w-7 place-items-center rounded-full bg-slate-100 text-slate-500">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-3.33 0-6 2.24-6 5v1h12v-1c0-2.76-2.67-5-6-5Z" /></svg>
-                          </span>
-                          <span className="truncate">{accName}</span>
-                        </div>
-                        {mainAssigneeIsSecretary && partnerName ? (
-                          <div className="mt-1 truncate text-[11px] text-slate-500">Partner accountant: {partnerName}</div>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="col-span-2 px-3 py-2 flex items-center">
-                      <PriorityPill description={t.description} />
-                    </div>
-                    <div className={`col-span-2 px-3 py-2 text-sm flex items-center ${isOverdue ? "text-rose-700" : "text-slate-700"}`}>
-                      {(() => {
-                        const raw = t.deadline || t.due_date;
-                        if (!raw) return <span className="text-slate-400">ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â</span>;
-
-                        // Supports both YYYY-MM-DD and DD/MM/YYYY
-                        let d;
-                        if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-                          d = new Date(raw);
-                        } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
-                          const [dd, mm, yyyy] = raw.split("/");
-                          d = new Date(`${yyyy}-${mm}-${dd}`);
-                        } else {
-                          d = new Date(raw);
-                        }
-
-                        if (!d || Number.isNaN(d.getTime())) {
-                          return String(raw);
-                        }
-                        return formatDueDate(raw);
-                      })()}
-                    </div>
+                {/* The board columns only read as columns above a certain width, so on a
+                    narrow screen the whole board scrolls sideways as one piece - header
+                    and rows staying aligned - instead of the columns crushing. */}
+                <div className="overflow-x-auto">
+                  <div className="min-w-[46rem] lg:min-w-0">
+                  {/* Monday-like header */}
+                  <div className="grid grid-cols-12 border-b border-slate-200 bg-slate-50/80 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                    <div className="col-span-5 flex items-center px-3 py-2.5">Task</div>
+                    <div className="col-span-3 flex items-center px-3 py-2.5">Assigned To</div>
+                    <div className="col-span-2 flex items-center px-3 py-2.5">Priority</div>
+                    <div className="col-span-2 flex items-center px-3 py-2.5">Due date</div>
                   </div>
 
-                  {steps.map((step, idx) => {
-                    const stepText = step.text;
-                    const stepAssignee = normalizeStepAssignee(step.assignee, "accountant");
-                    const statusLocked = ["done", "completed"].includes(String(t.status || "").toLowerCase());
-                    const stepLocked = isCompleted || statusLocked;
-
-                    return (
-                      <div key={idx} className="grid grid-cols-12 bg-slate-50/40">
-                        <div className="col-span-5 px-3 py-2">
-                          <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
-                            <div className="inline-flex shrink-0 items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                              {`Step ${idx + 1}`}
-                            </div>
-                            <div className="mt-1 text-[12px] leading-snug text-slate-700 break-words">
-                              {stepText}
-                            </div>
-                            {stepLocked && (
-                              <div className="mt-1 text-[11px] text-slate-400">Locked</div>
-                            )}
-                          </div>
+                  {/* Single row for this task */}
+                  <div className="divide-y divide-slate-100">
+                    <div className="grid grid-cols-12 items-center transition-colors hover:bg-slate-50">
+                      <div className="col-span-5 flex items-center px-3 py-3">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-slate-900">{t.title || t.name || serviceName}</div>
+                          <div className="mt-0.5 text-xs leading-5 text-slate-500 line-clamp-2">{cleanDescription(t.description)}</div>
+                          <div className="mt-1 text-[11px] text-slate-400">Created by: {creatorLabel}</div>
                         </div>
-
-                        <div className="col-span-3 px-3 py-2 flex items-center">
-                          <StepAssigneeIdentity assignee={stepAssignee} />
-                        </div>
-
-                        <div className="col-span-2 px-3 py-2" />
-
-                        {canEditTaskTodo || canRemoveStep ? (
-                          <div className="col-span-2 px-3 py-2 flex items-center justify-end">
-                            <div className="flex items-center gap-2">
-                              {canEditTaskTodo ? (
-                                <button
-                                  type="button"
-                                  disabled={stepLocked || stepLoading}
-                                  onClick={() => {
-                                    if (stepLocked) return;
-                                    setStepEditCtx({
-                                      taskId: Number(taskId),
-                                      taskStatus: String(t.status || ""),
-                                      isCompleted,
-                                      stepIndex: idx,
-                                      currentText: stepText,
-                                    });
-                                    setStepEditValue(stepText);
-                                    setStepEditAssignee(stepAssignee);
-                                    setStepEditOpen(true);
-                                  }}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold shadow-sm transition-colors ${
-                                    stepLocked
-                                      ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
-                                      : "border-slate-300 bg-white text-indigo-700 hover:bg-indigo-50"
-                                  }`}
-                                  title={stepLocked ? "Task completed" : "Edit step"}
-                                >
-                                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 3.487a2.1 2.1 0 0 1 2.97 2.97L8.5 17.79 4 19l1.21-4.5L16.862 3.487Z" />
-                                  </svg>
-                                  <span className="hidden sm:inline">Edit</span>
-                                </button>
-                              ) : null}
-
-                              {canRemoveStep ? (
-                                <button
-                                  type="button"
-                                  disabled={stepLocked || stepLoading}
-                                  onClick={async () => {
-                                    if (stepLocked || stepLoading) return;
-
-                                    const res = await Swal.fire({
-                                      title: `Remove Step ${idx + 1}?`,
-                                      text: "This action cannot be undone.",
-                                      icon: "warning",
-                                      showCancelButton: true,
-                                      confirmButtonText: "Remove",
-                                      cancelButtonText: "Cancel",
-                                      confirmButtonColor: "#dc2626",
-                                      cancelButtonColor: "#64748b",
-                                      reverseButtons: true,
-                                      focusCancel: true,
-                                    });
-
-                                    if (!res.isConfirmed) return;
-                                    await removeStepLine(idx);
-                                  }}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold shadow-sm transition-colors ${
-                                    stepLocked
-                                      ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
-                                      : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                                  }`}
-                                  title={stepLocked ? "Task completed" : "Remove step"}
-                                >
-                                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M10 11v6m4-6v6M9 7l1-2h4l1 2m-9 0 1 14h10l1-14" />
-                                  </svg>
-                                  <span className="hidden sm:inline">Remove</span>
-                                </button>
-                              ) : null}
-                            </div>
-                          </div>
-                        ) : null}
                       </div>
-                    );
-                  })}
+                      <div className="col-span-3 px-3 py-2 flex items-center">
+                        <div className="min-w-0 text-sm text-slate-700">
+                          <div className="inline-flex min-w-0 items-center gap-2">
+                            <span className="inline-grid h-7 w-7 place-items-center rounded-full bg-slate-100 text-slate-500">
+                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-3.33 0-6 2.24-6 5v1h12v-1c0-2.76-2.67-5-6-5Z" /></svg>
+                            </span>
+                            <span className="truncate">{accName}</span>
+                          </div>
+                          {mainAssigneeIsSecretary && partnerName ? (
+                            <div className="mt-1 truncate text-[11px] text-slate-500">Partner accountant: {partnerName}</div>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="col-span-2 px-3 py-2 flex items-center">
+                        <PriorityPill description={t.description} />
+                      </div>
+                      <div className={`col-span-2 px-3 py-2 text-sm flex items-center ${isOverdue ? "text-rose-700" : "text-slate-700"}`}>
+                        {(() => {
+                          const raw = t.deadline || t.due_date;
+                          if (!raw) return <span className="text-slate-400">{"\u2014"}</span>;
 
-                  {/* Keep step-by-step: add a next-step line to THIS specific task */}
-                  {(() => {
-                    const statusLocked = ["done", "completed"].includes(String(t.status || "").toLowerCase());
-                    const stepLocked = isCompleted || statusLocked;
+                          // Supports both YYYY-MM-DD and DD/MM/YYYY
+                          let d;
+                          if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+                            d = new Date(raw);
+                          } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
+                            const [dd, mm, yyyy] = raw.split("/");
+                            d = new Date(`${yyyy}-${mm}-${dd}`);
+                          } else {
+                            d = new Date(raw);
+                          }
 
-                    return (
-                      <div className={stepLocked ? "opacity-60 pointer-events-none" : ""}>
-                        {canEditTaskTodo ? (
-                          <InlineAddRow
-                            onAddNextStep={async (e, localForm) => {
-                              e?.preventDefault?.();
-                              e?.stopPropagation?.();
-                              if (stepLocked) return;
+                          if (!d || Number.isNaN(d.getTime())) {
+                            return String(raw);
+                          }
+                          return formatDueDate(raw);
+                        })()}
+                      </div>
+                    </div>
 
-                              const stepText = String(localForm.title || "").trim();
-                              if (!stepText) return;
+                    {steps.map((step, idx) => {
+                      const stepText = step.text;
+                      const stepAssignee = normalizeStepAssignee(step.assignee, "accountant");
+                      const statusLocked = ["done", "completed"].includes(String(t.status || "").toLowerCase());
+                      const stepLocked = isCompleted || statusLocked;
 
-                              const currentDesc = String(t.description || "");
-                              const currentSteps = parseTaskSteps(currentDesc);
-                              const nextSteps = [
-                                ...currentSteps,
-                                {
-                                  text: stepText,
-                                  assignee: normalizeStepAssignee(localForm.step_owner, "accountant"),
-                                },
-                              ];
+                      return (
+                        <div key={idx} className="grid grid-cols-12 bg-slate-50/40">
+                          <div className="col-span-5 px-3 py-2">
+                            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+                              <div className="inline-flex shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                                {`Step ${idx + 1}`}
+                              </div>
+                              <div className="mt-1.5 break-words text-[12px] leading-relaxed text-slate-700">
+                                {stepText}
+                              </div>
+                              {stepLocked && (
+                                <div className="mt-1.5 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                  Locked
+                                </div>
+                              )}
+                            </div>
+                          </div>
 
-                              let updatedDesc = replaceTaskSteps(currentDesc, nextSteps);
-                              const doneSet = parseCompletedStepNumbers(currentDesc);
-                              const pendingSet = parsePendingStepNumbers(currentDesc);
-                              const nextDone = new Set([...doneSet].filter((n) => n > 0 && n <= nextSteps.length));
-                              const nextPending = new Set([...pendingSet].filter((n) => n > 0 && n <= nextSteps.length));
-                              updatedDesc = setCompletedStepNumbers(updatedDesc, nextDone);
-                              updatedDesc = setPendingStepNumbers(updatedDesc, nextPending);
-                              const nextProgress = nextSteps.length ? Math.round((nextDone.size / nextSteps.length) * 100) : 0;
-                              updatedDesc = setProgress(updatedDesc, nextProgress);
+                          <div className="col-span-3 px-3 py-2 flex items-center">
+                            <StepAssigneeIdentity assignee={stepAssignee} />
+                          </div>
 
-                              try {
-                                setStepLoading(true);
-                                const res = await api.post("task_update_status.php", {
-                                  task_id: Number(taskId),
-                                  description: updatedDesc,
-                                });
-                                if (res?.data?.success) {
-                                  await refreshTasks({ force: true });
-                                  setSuccess("Step added.");
-                                  setTimeout(() => setSuccess(""), 1200);
-                                } else {
-                                  setError(res?.data?.message || "Failed to add step.");
+                          <div className="col-span-2 px-3 py-2" />
+
+                          {canEditTaskTodo || canRemoveStep ? (
+                            <div className="col-span-2 px-3 py-2 flex items-center justify-end">
+                              <div className="flex items-center gap-2">
+                                {canEditTaskTodo ? (
+                                  <button
+                                    type="button"
+                                    disabled={stepLocked || stepLoading}
+                                    onClick={() => {
+                                      if (stepLocked) return;
+                                      setStepEditCtx({
+                                        taskId: Number(taskId),
+                                        taskStatus: String(t.status || ""),
+                                        isCompleted,
+                                        stepIndex: idx,
+                                        currentText: stepText,
+                                      });
+                                      setStepEditValue(stepText);
+                                      setStepEditAssignee(stepAssignee);
+                                      setStepEditOpen(true);
+                                    }}
+                                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold shadow-sm transition-colors ${
+                                      stepLocked
+                                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                        : "border-slate-300 bg-white text-indigo-700 hover:bg-indigo-50"
+                                    }`}
+                                    title={stepLocked ? "Task completed" : "Edit step"}
+                                  >
+                                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 3.487a2.1 2.1 0 0 1 2.97 2.97L8.5 17.79 4 19l1.21-4.5L16.862 3.487Z" />
+                                    </svg>
+                                    <span className="hidden sm:inline">Edit</span>
+                                  </button>
+                                ) : null}
+
+                                {canRemoveStep ? (
+                                  <button
+                                    type="button"
+                                    disabled={stepLocked || stepLoading}
+                                    onClick={async () => {
+                                      if (stepLocked || stepLoading) return;
+
+                                      const res = await Swal.fire({
+                                        title: `Remove Step ${idx + 1}?`,
+                                        text: "This action cannot be undone.",
+                                        icon: "warning",
+                                        showCancelButton: true,
+                                        confirmButtonText: "Remove",
+                                        cancelButtonText: "Cancel",
+                                        confirmButtonColor: "#dc2626",
+                                        cancelButtonColor: "#64748b",
+                                        reverseButtons: true,
+                                        focusCancel: true,
+                                      });
+
+                                      if (!res.isConfirmed) return;
+                                      await removeStepLine(idx);
+                                    }}
+                                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold shadow-sm transition-colors ${
+                                      stepLocked
+                                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                        : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                    }`}
+                                    title={stepLocked ? "Task completed" : "Remove step"}
+                                  >
+                                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M10 11v6m4-6v6M9 7l1-2h4l1 2m-9 0 1 14h10l1-14" />
+                                    </svg>
+                                    <span className="hidden sm:inline">Remove</span>
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+
+                    {/* Keep step-by-step: add a next-step line to THIS specific task */}
+                    {(() => {
+                      const statusLocked = ["done", "completed"].includes(String(t.status || "").toLowerCase());
+                      const stepLocked = isCompleted || statusLocked;
+
+                      return (
+                        <div className={stepLocked ? "opacity-60 pointer-events-none" : ""}>
+                          {canEditTaskTodo ? (
+                            <InlineAddRow
+                              onAddNextStep={async (e, localForm) => {
+                                e?.preventDefault?.();
+                                e?.stopPropagation?.();
+                                if (stepLocked) return;
+
+                                const stepText = String(localForm.title || "").trim();
+                                if (!stepText) return;
+
+                                const currentDesc = String(t.description || "");
+                                const currentSteps = parseTaskSteps(currentDesc);
+                                const nextSteps = [
+                                  ...currentSteps,
+                                  {
+                                    text: stepText,
+                                    assignee: normalizeStepAssignee(localForm.step_owner, "accountant"),
+                                  },
+                                ];
+
+                                let updatedDesc = replaceTaskSteps(currentDesc, nextSteps);
+                                const doneSet = parseCompletedStepNumbers(currentDesc);
+                                const pendingSet = parsePendingStepNumbers(currentDesc);
+                                const nextDone = new Set([...doneSet].filter((n) => n > 0 && n <= nextSteps.length));
+                                const nextPending = new Set([...pendingSet].filter((n) => n > 0 && n <= nextSteps.length));
+                                updatedDesc = setCompletedStepNumbers(updatedDesc, nextDone);
+                                updatedDesc = setPendingStepNumbers(updatedDesc, nextPending);
+                                const nextProgress = nextSteps.length ? Math.round((nextDone.size / nextSteps.length) * 100) : 0;
+                                updatedDesc = setProgress(updatedDesc, nextProgress);
+
+                                try {
+                                  setStepLoading(true);
+                                  const res = await api.post("task_update_status.php", {
+                                    task_id: Number(taskId),
+                                    description: updatedDesc,
+                                  });
+                                  if (res?.data?.success) {
+                                    await refreshTasks({ force: true });
+                                    setSuccess("Step added.");
+                                    setTimeout(() => setSuccess(""), 1200);
+                                  } else {
+                                    setError(res?.data?.message || "Failed to add step.");
+                                  }
+                                } catch (err) {
+                                  setError(err?.response?.data?.message || err?.message || "Request failed.");
+                                } finally {
+                                  setStepLoading(false);
                                 }
-                              } catch (err) {
-                                setError(err?.response?.data?.message || err?.message || "Request failed.");
-                              } finally {
-                                setStepLoading(false);
-                              }
-                            }}
-                            initialForm={form}
-                            setParentForm={setForm}
-                            clients={clients}
-                            accountants={accountants}
-                            services={services}
-                            loading={stepLoading || stepLocked}
-                            variant="monday"
-                            defaultAccountantId={String(accId)}
-                          />
-                        ) : null}
+                              }}
+                              initialForm={form}
+                              setParentForm={setForm}
+                              clients={clients}
+                              accountants={accountants}
+                              services={services}
+                              loading={stepLoading || stepLocked}
+                              variant="monday"
+                              defaultAccountantId={String(accId)}
+                            />
+                          ) : null}
 
-                        {stepLocked && (
-                          <div className="px-3 pb-3 text-[11px] text-slate-500">
-                            Step-by-step is disabled because this task is completed.
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                          {stepLocked && (
+                            <div className="px-3 pb-3 text-[11px] text-slate-500">
+                              Step-by-step is disabled because this task is completed.
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                  </div>
                 </div>
               </div>
             );
@@ -3540,7 +3370,7 @@ export default function AdminAccountantTaskManagement() {
       >
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Priority</label>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Priority</label>
             <select
               value={taskPriorityEditValue}
               onChange={(event) => {
@@ -3548,7 +3378,7 @@ export default function AdminAccountantTaskManagement() {
                 setTaskEditError("");
               }}
               disabled={taskAssigneeSaving}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
+              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
             >
               <option value="Low">Low</option>
               <option value="Medium">Medium</option>
@@ -3569,7 +3399,7 @@ export default function AdminAccountantTaskManagement() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Assign To (Accountant or Secretary)</label>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Assign To (Accountant or Secretary)</label>
             <select
               value={taskAssigneeEditValue}
               onChange={(event) => {
@@ -3577,7 +3407,7 @@ export default function AdminAccountantTaskManagement() {
                 setTaskEditError("");
               }}
               disabled={taskAssigneeSaving || taskAssigneeOptions.length === 0}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
+              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
             >
               <option value="">Select assignee</option>
               {taskAssigneeOptions.map((accountant) => {
@@ -3603,7 +3433,7 @@ export default function AdminAccountantTaskManagement() {
 
           {selectedTaskAssigneeIsSecretary ? (
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Partner Accountant</label>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">Partner Accountant</label>
               <PartnerAccountantPicker
                 accountants={taskPartnerOptions}
                 value={taskPartnerEditValue}
@@ -3681,23 +3511,23 @@ export default function AdminAccountantTaskManagement() {
         }
       >
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Step owner</label>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-700">Step owner</label>
           <select
             value={stepEditAssignee}
             onChange={(e) => setStepEditAssignee(normalizeStepAssignee(e.target.value, "accountant"))}
-            className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="mb-3 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
           >
             <option value="accountant">Accountant</option>
             <option value="secretary">Secretary</option>
             <option value="owner">Owner</option>
           </select>
 
-          <label className="mb-1 block text-xs font-medium text-slate-600">Step text</label>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-700">Step text</label>
           <textarea
             rows={3}
             value={stepEditValue}
             onChange={(e) => setStepEditValue(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
             placeholder="Enter step details..."
             autoFocus
           />

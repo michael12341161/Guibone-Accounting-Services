@@ -34,7 +34,7 @@ export default function LoginCaptcha({ a, b, sum, error, onChange, onRefresh }) 
             tabIndex={-1}
             value={a}
             aria-hidden="true"
-            className="h-8 w-10 rounded-md border border-slate-300 bg-white text-center text-[11px] text-slate-700 shadow-sm"
+            className="h-10 w-11 rounded-md border border-slate-300 bg-white text-center text-[11px] text-slate-700 shadow-sm sm:h-8 sm:w-10"
           />
           <span className="text-[11px] font-medium text-slate-400" aria-hidden="true">+</span>
           <input
@@ -42,7 +42,7 @@ export default function LoginCaptcha({ a, b, sum, error, onChange, onRefresh }) 
             tabIndex={-1}
             value={b}
             aria-hidden="true"
-            className="h-8 w-10 rounded-md border border-slate-300 bg-white text-center text-[11px] text-slate-700 shadow-sm"
+            className="h-10 w-11 rounded-md border border-slate-300 bg-white text-center text-[11px] text-slate-700 shadow-sm sm:h-8 sm:w-10"
           />
           <span className="text-[11px] font-medium text-slate-400" aria-hidden="true">=</span>
           <input
@@ -53,12 +53,12 @@ export default function LoginCaptcha({ a, b, sum, error, onChange, onRefresh }) 
             autoComplete="off"
             aria-label={`Verification: what is ${a} plus ${b}?`}
             aria-invalid={Boolean(error || isWrongAnswer)}
-            className={`h-8 w-14 rounded-md border text-center text-xs shadow-sm outline-none focus:ring-4 ${answerInputClassName}`}
+            className={`h-10 w-16 rounded-md border text-center text-xs shadow-sm outline-none focus:ring-4 sm:h-8 sm:w-14 ${answerInputClassName}`}
           />
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 sm:h-8 sm:w-8"
             aria-label="Refresh captcha"
             title="Refresh"
           >

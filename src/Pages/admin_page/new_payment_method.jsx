@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import { Modal } from "../../components/UI/modal";
@@ -23,7 +23,7 @@ function createInitialForm() {
 export default function NewPaymentMethod() {
   const [paymentMethods, setPaymentMethods] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [submitting, setSubmitting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState("create");
@@ -65,8 +65,20 @@ export default function NewPaymentMethod() {
 
   useEffect(() => {
     void loadPaymentMethods({ silent: false });
-    const intervalId = window.setInterval(() => {
-      void loadPaymentMethods({ silent: true });
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intervalId = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await loadPaymentMethods({ silent: true });
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {

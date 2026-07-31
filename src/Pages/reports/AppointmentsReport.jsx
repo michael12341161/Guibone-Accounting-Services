@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { normalizeReportAppointmentStatus as normalizeAppointmentStatus } from "../../utils/appointment_status";
 import { firstNonEmptyString, readBracketMetaValue } from "../../utils/descriptionMeta";
-import { APPOINTMENT_STATUS_COLORS, formatReportDate as formatDate } from "../../utils/reports";
+import {
+  APPOINTMENT_STATUS_COLORS,
+  createDefaultReportRange,
+  formatReportDate as formatDate,
+} from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import {
   ALL_APPOINTMENT_STATUSES,
@@ -23,7 +27,7 @@ const EMPTY_MESSAGE = "No appointment activity in the selected range.";
 // Total Appointments. Service and notes fall back to the bracket metadata the
 // appointment description carries when the dedicated columns are empty.
 export default function AppointmentsReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createDefaultReportRange);
   const [statusFilter, setStatusFilter] = useState(ALL_APPOINTMENT_STATUSES);
   const { filteredAppointments } = useReportDataset({ range, withAppointments: true });
 

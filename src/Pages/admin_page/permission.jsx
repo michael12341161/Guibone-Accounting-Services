@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Info, Lock, Pencil, ShieldCheck, Unlock } from "lucide-react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { RouteLoadingPanel } from "../../components/layout/route_loading_panel";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { cn } from "../../lib/utils";
@@ -609,7 +609,7 @@ export default function PermissionsPage() {
     };
 
     void loadRoles();
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void loadRoles();
     }, AUTO_REFRESH_INTERVAL_MS);
 

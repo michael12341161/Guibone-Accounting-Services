@@ -73,7 +73,7 @@ export default function ForgotPasswordModal({
   const [resetWindowMinutes, setResetWindowMinutes] = useState(DEFAULT_RESET_WINDOW_MINUTES);
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
 
   const canClose = !loading && (!required || step === "done");
   const activeStepIndex = Math.max(

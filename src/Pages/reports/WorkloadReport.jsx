@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { CHART_PALETTE, formatReportDate as formatDate, normalizeTaskStatus } from "../../utils/reports";
+import {
+  CHART_PALETTE,
+  createDefaultReportRange,
+  formatReportDate as formatDate,
+  normalizeTaskStatus,
+} from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import { ALL_WORK_STATUSES, OPEN_WORK_STATUS_OPTIONS } from "./report_helpers";
 import { useReportDataset } from "./useReportDataset";
@@ -18,7 +23,7 @@ const MAX_WORKLOAD_BARS = 12;
 
 // Accountant Workload: open (not yet completed) tasks counted per accountant.
 export default function WorkloadReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createDefaultReportRange);
   const [statusFilter, setStatusFilter] = useState(ALL_WORK_STATUSES);
   const { openTasks } = useReportDataset({ range, withTasks: true });
 

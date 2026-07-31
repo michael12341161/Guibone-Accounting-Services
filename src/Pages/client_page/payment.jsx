@@ -6,7 +6,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button } from "../../components/UI/buttons";
 import { cn } from "../../lib/utils";
 import {
@@ -230,23 +230,32 @@ function getReferenceNumberError(referenceNumber, method) {
     : "Reference number must be 6 to 100 letters/numbers and may include hyphens, underscores, or periods.";
 }
 
+// Sample reference numbers shown as the field placeholder. Every one of these is
+// a value getReferenceNumberError() accepts for that method, so the hint can never
+// contradict the rule the field enforces.
 function getReferencePlaceholder(method) {
   const category = getPaymentMethodCategory(method);
 
   if (category === "gcash") {
-    return "13-digit GCash reference no.";
+    return "e.g., 1234567890123";
   }
   if (category === "bank") {
-    return "Bank transaction reference";
+    return "e.g., BDO-2026-018245";
   }
   if (category === "epay_landbank") {
-    return "ePay / LandBank transaction no.";
+    return "e.g., LBP-2026-0012345";
   }
   if (category === "cash") {
     return "Optional for Cash";
   }
 
-  return "Transaction reference number";
+  return "e.g., REF-2026-000123";
+}
+
+// GCash references are digits only, so a phone shows the numeric keypad for them.
+// Every other method allows letters and hyphens and needs the full keyboard.
+function getReferenceInputMode(method) {
+  return getPaymentMethodCategory(method) === "gcash" ? "numeric" : "text";
 }
 
 function formatFileSize(bytes) {
@@ -671,8 +680,20 @@ export default function PaymentPage() {
 
   useEffect(() => {
     void loadPaymentPageData({ showLoader: true });
-    const intervalId = window.setInterval(() => {
-      void loadPaymentPageData({ showLoader: false });
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intervalId = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await loadPaymentPageData({ showLoader: false });
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
@@ -1161,6 +1182,7 @@ export default function PaymentPage() {
                       type="text"
                       value={referenceNumber}
                       maxLength={100}
+                      inputMode={selectedMethod ? getReferenceInputMode(selectedMethod) : "text"}
                       disabled={!selectedMethod || isSubmitting || isPaymentProcessing || isPaymentPaid}
                       onChange={(event) => {
                         setReferenceNumber(event.target.value.toUpperCase());

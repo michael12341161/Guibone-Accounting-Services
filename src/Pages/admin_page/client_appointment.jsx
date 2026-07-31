@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
@@ -485,9 +485,9 @@ export default function AdminAppointmentManagement() {
       await refresh({ silent: false });
     })();
 
-    const intv = window.setInterval(() => {
+    const intv = startAutoRefresh(() => {
       if (mounted) refresh({ silent: true });
-    }, AUTO_REFRESH_INTERVAL_MS);
+    }, AUTO_REFRESH_INTERVAL_MS, ["appointments", "payments"]);
 
     return () => {
       mounted = false;

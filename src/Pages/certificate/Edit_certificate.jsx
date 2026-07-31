@@ -21,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../../components/UI/ca
 import CertificateThemeLayers from "../../components/certificate/CertificateThemeLayers";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
-import { showErrorToast, showInfoToast, showSuccessToast } from "../../utils/feedback";
+import { showConfirmDialog, showErrorToast, showInfoToast, showSuccessToast } from "../../utils/feedback";
 import {
   CERTIFICATE_THEME_OPTIONS,
   DEFAULT_CERTIFICATE_THEME_KEY,
@@ -48,6 +48,9 @@ const CONTENT_BLOCK_LINE_HEIGHT = "1.55";
 const ADDED_TEXT_LINE_HEIGHT = "1.45";
 const HORIZONTAL_ALIGNMENT_GUTTER = 100;
 const VERTICAL_DRAG_GUTTER = 72;
+// A block only starts following the pointer once it has travelled this far, so
+// the pointer-down half of a double-click cannot nudge it out of place.
+const DRAG_ACTIVATION_DISTANCE = 3;
 const PAGE_SIZE_OPTIONS = [
   { value: "A4", label: "A4", width: 794, height: 1123 },
   { value: "LETTER", label: "Letter", width: 816, height: 1056 },
@@ -927,10 +930,6 @@ function createDefaultTemplate(serviceKey = DEFAULT_SERVICE_KEY) {
     textBlocks: createGuideTextBlocks(defaultPage),
     signatureBlocks: createGuideSignatureBlocks(defaultPage),
   };
-}
-
-function isKnownServiceKey(value) {
-  return SERVICE_OPTIONS.some((option) => option.value === normalizeServiceKey(value));
 }
 
 function getServiceLabel(serviceKey) {
@@ -1926,8 +1925,18 @@ export default function EditCertificate() {
     const shell = signaturePadShellRef.current;
     if (!shell) return undefined;
 
+    // react-signature-canvas skips its own sizing whenever both width and height
+    // are supplied, so the canvas keeps whatever backing store we give it while
+    // CSS decides how wide it is drawn. signature_pad reads pointer positions
+    // straight off the bounding rect, so any gap between the two makes the ink
+    // land away from the pen. Measuring the shell's content box keeps the
+    // backing store and the rendered size identical.
     const updatePadWidth = () => {
-      const nextWidth = clampNumber(Math.floor(shell.clientWidth || 0), 280, 760, 720);
+      const shellStyles = window.getComputedStyle(shell);
+      const horizontalPadding =
+        Number.parseFloat(shellStyles.paddingLeft || "0") + Number.parseFloat(shellStyles.paddingRight || "0");
+      const availableWidth = Math.floor((shell.clientWidth || 0) - horizontalPadding);
+      const nextWidth = clampNumber(availableWidth, 200, 900, 720);
       setSignaturePadWidth((current) => (current === nextWidth ? current : nextWidth));
     };
 
@@ -2015,19 +2024,22 @@ export default function EditCertificate() {
     }));
   };
 
-  const updateSignatureLine = (blockId, field, value) => {
-    setTemplate((current) => ({
-      ...current,
-      signatureBlocks: current.signatureBlocks.map((block) =>
-        block.id === blockId
-          ? {
-              ...block,
-              [field]: value,
-            }
-          : block
-      ),
-    }));
-  };
+  const updateSignatureLine = useCallback(
+    (blockId, field, value) => {
+      setTemplate((current) => ({
+        ...current,
+        signatureBlocks: current.signatureBlocks.map((block) =>
+          block.id === blockId
+            ? {
+                ...block,
+                [field]: value,
+              }
+            : block
+        ),
+      }));
+    },
+    [setTemplate]
+  );
 
   const updateLogoBlock = (field, value) => {
     setTemplate((current) => ({
@@ -2278,6 +2290,17 @@ export default function EditCertificate() {
         return;
       }
 
+      if (!dragState.moved) {
+        const travelX = event.clientX - dragState.startClientX;
+        const travelY = event.clientY - dragState.startClientY;
+
+        if (Math.sqrt(travelX * travelX + travelY * travelY) < DRAG_ACTIVATION_DISTANCE) {
+          return;
+        }
+
+        dragState.moved = true;
+      }
+
       const scale = previewScaleRef.current || 1;
       const currentCertificate = certificateRef.current;
       const currentPageConfig = getPageConfig(currentCertificate.pageSize);
@@ -2416,25 +2439,14 @@ export default function EditCertificate() {
       blockId,
       dragKey,
       pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      moved: false,
       offsetX: (event.clientX - targetRect.left) / scale,
       offsetY: (event.clientY - targetRect.top) / scale,
     };
 
     setDragTarget(dragKey);
-  };
-
-  const handleImageOnlyDragStart = (kind, blockId = null) => (event) => {
-    const eventTarget = event.target;
-    const isImageTarget =
-      typeof window !== "undefined" &&
-      eventTarget instanceof window.Element &&
-      eventTarget.tagName.toLowerCase() === "img";
-
-    if (!isImageTarget) {
-      return;
-    }
-
-    handleDragStart(kind, blockId)(event);
   };
 
   const handleSave = async () => {
@@ -2459,6 +2471,55 @@ export default function EditCertificate() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  // The draft counts as dirty when it no longer matches whatever it started
+  // from - the saved template being edited, or a fresh guide template.
+  const hasUnsavedTemplateChanges = () => {
+    const savedEntry = savedTemplates.find((entry) => entry.id === activeTemplateId);
+    const baseline = savedEntry
+      ? savedEntry.template
+      : generateCertificate(createDefaultTemplate(selectedService), selectedService);
+
+    return JSON.stringify(baseline) !== JSON.stringify(certificate);
+  };
+
+  // The service picker chooses which service's certificate is on the canvas, so
+  // it has to swap the draft too. Leaving the previous template loaded made a
+  // later save rewrite that template's service, moving it off the service it
+  // belonged to instead of editing the one now selected.
+  const handleServiceChange = async (nextServiceValue) => {
+    const nextServiceKey = getKnownServiceKey(nextServiceValue);
+    if (nextServiceKey === selectedService) {
+      return;
+    }
+
+    if (hasUnsavedTemplateChanges()) {
+      const confirmation = await showConfirmDialog({
+        title: "Discard unsaved changes?",
+        text: `Switching to ${getServiceLabel(
+          nextServiceKey
+        )} will discard the certificate edits you have not saved yet.`,
+        confirmButtonText: "Discard and switch",
+      });
+
+      if (!confirmation?.isConfirmed) {
+        return;
+      }
+    }
+
+    clearActiveCertificateEditorTarget();
+    closeSignaturePad();
+
+    const savedEntry = findSavedTemplateByServiceKey(savedTemplates, nextServiceKey);
+    setSelectedService(nextServiceKey);
+    setActiveTemplateId(savedEntry?.id || null);
+    setTemplateDraft(savedEntry ? savedEntry.template : createDefaultTemplate(nextServiceKey));
+    showInfoToast(
+      savedEntry
+        ? `Loaded the saved ${getServiceLabel(nextServiceKey)} certificate template.`
+        : `Started a new ${getServiceLabel(nextServiceKey)} certificate template.`
+    );
   };
 
   const handleReset = () => {
@@ -2590,8 +2651,7 @@ export default function EditCertificate() {
                         value={selectedService}
                         onMouseDown={clearActiveCertificateEditorTarget}
                         onChange={(event) => {
-                          clearActiveCertificateEditorTarget();
-                          setSelectedService(event.target.value);
+                          void handleServiceChange(event.target.value);
                         }}
                         className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
                       >
@@ -2605,7 +2665,7 @@ export default function EditCertificate() {
                     <label className="block rounded-2xl border border-slate-200 bg-white/80 px-3 py-3">
                       <span className={LABEL_CLASS}>Font</span>
                       <select
-                        value={template.fontFamily}
+                        value={certificate.fontFamily}
                         onMouseDown={clearActiveCertificateEditorTarget}
                         onChange={(event) => {
                           clearActiveCertificateEditorTarget();
@@ -2624,7 +2684,7 @@ export default function EditCertificate() {
                     <label className="block rounded-2xl border border-slate-200 bg-white/80 px-3 py-3">
                       <span className={LABEL_CLASS}>Page Size</span>
                       <select
-                        value={template.pageSize}
+                        value={certificate.pageSize}
                         onMouseDown={clearActiveCertificateEditorTarget}
                         onChange={(event) => {
                           clearActiveCertificateEditorTarget();
@@ -2839,9 +2899,12 @@ export default function EditCertificate() {
                       />
                     ) : (
                       <div
+                        onPointerDown={handleDragStart("content")}
                         onDoubleClick={startInlineEditing("content")}
                         data-drag-key={getDragKey("content")}
-                        className="certificate-canvas-text absolute z-10 select-none font-sans leading-[1.55]"
+                        className={`certificate-canvas-text absolute z-10 cursor-grab select-none font-sans leading-[1.55] active:cursor-grabbing ${
+                          dragTarget === getDragKey("content") ? "outline outline-2 outline-slate-300/70" : ""
+                        }`}
                         style={contentStyle}
                       >
                         {certificate.contentBlock.text}
@@ -2882,9 +2945,12 @@ export default function EditCertificate() {
                     ) : (
                       <div
                         key={block.id}
+                        onPointerDown={handleDragStart("text", block.id)}
                         onDoubleClick={startInlineEditing("text", block.id)}
                         data-drag-key={getDragKey("text", block.id)}
-                        className="certificate-canvas-text absolute z-10 select-none font-sans leading-[1.45]"
+                        className={`certificate-canvas-text absolute z-10 cursor-grab select-none font-sans leading-[1.45] active:cursor-grabbing ${
+                          dragTarget === getDragKey("text", block.id) ? "outline outline-2 outline-slate-300/70" : ""
+                        }`}
                         style={getTextBlockStyle(block)}
                       >
                         {block.text || getDefaultAddedTextLabel(index)}
@@ -2903,8 +2969,8 @@ export default function EditCertificate() {
                       <div
                         key={block.id}
                         data-drag-key={getDragKey("signature", block.id)}
-                        onPointerDown={handleImageOnlyDragStart("signature", block.id)}
-                        className={`absolute z-10 select-none rounded-xl px-2 py-2 text-center font-sans ${
+                        onPointerDown={handleDragStart("signature", block.id)}
+                        className={`absolute z-10 cursor-grab select-none rounded-xl px-2 py-2 text-center font-sans active:cursor-grabbing ${
                           dragTarget === getDragKey("signature", block.id) ? "outline outline-2 outline-slate-300/70" : ""
                         }`}
                         style={getSignatureStyle(block)}
@@ -3418,7 +3484,9 @@ export default function EditCertificate() {
                   canvasProps={{
                     width: signaturePadWidth,
                     height: SIGNATURE_PAD_HEIGHT,
-                    className: "w-full rounded-[18px] bg-white shadow-inner",
+                    // No w-full here: the canvas must render at exactly its
+                    // backing-store size or the stroke drifts from the pointer.
+                    className: "mx-auto block rounded-[18px] bg-white shadow-inner",
                   }}
                 />
               </div>

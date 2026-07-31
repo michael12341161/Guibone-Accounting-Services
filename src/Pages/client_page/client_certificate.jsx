@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, Eye, Search } from "lucide-react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardHeader } from "../../components/UI/card";
 import { Modal } from "../../components/UI/modal";
@@ -304,7 +304,7 @@ export default function ClientCertificatePage() {
   const requestedPreviewIdsRef = useRef(new Set());
   const isMountedRef = useRef(true);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  const [, setError] = useErrorToastState("");
   const [tasks, setTasks] = useState([]);
   const [previewSearchTerm, setPreviewSearchTerm] = useState("");
   const [selectedCertificateId, setSelectedCertificateId] = useState("");
@@ -385,7 +385,7 @@ export default function ClientCertificatePage() {
     }
 
     void loadCertificates({ silent: false });
-    const intervalId = window.setInterval(() => {
+    const intervalId = startAutoRefresh(() => {
       void loadCertificates({ silent: true });
     }, AUTO_REFRESH_INTERVAL_MS);
 

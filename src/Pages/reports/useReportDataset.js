@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AUTO_REFRESH_INTERVAL_MS } from "../../components/auto/autoRefreshConfig";
+import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
 import { api } from "../../services/api";
 import { getAppointmentRows, getClientRows, getSchedulingRows, getTaskRows } from "../../utils/api_rows";
 import { useErrorToastState } from "../../utils/feedback";
 import { isTaskClosed, matchesRange } from "../../utils/reports";
-import { buildEmployeeNameById, resolvePaymentDate, selectTeamMembers } from "./report_helpers";
+import {
+  buildEmployeeNameById,
+  resolveEmployeeCreatedAt,
+  resolvePaymentDate,
+  selectTeamMembers,
+} from "./report_helpers";
 
 const EMPTY = Object.freeze([]);
 
@@ -70,8 +75,20 @@ export function useReportDataset({
   useEffect(() => {
     void loadReports({ silent: false });
 
-    const intervalId = window.setInterval(() => {
-      void loadReports({ silent: true });
+    // Skip a tick while the previous refresh is still running: two
+    // overlapping polls can resolve out of order and overwrite fresh
+    // data with stale.
+    let refreshInFlight = false;
+    const intervalId = startAutoRefresh(() => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      void (async () => {
+        try {
+          await loadReports({ silent: true });
+        } finally {
+          refreshInFlight = false;
+        }
+      })();
     }, AUTO_REFRESH_INTERVAL_MS);
 
     return () => {
@@ -123,6 +140,11 @@ export function useReportDataset({
   const teamMembers = useMemo(() => selectTeamMembers(users), [users]);
   const employeeNameById = useMemo(() => buildEmployeeNameById(teamMembers), [teamMembers]);
 
+  const teamMembersInRange = useMemo(
+    () => teamMembers.filter((user) => matchesRange(resolveEmployeeCreatedAt(user), range)),
+    [range, teamMembers]
+  );
+
   return {
     loading,
     tasks,
@@ -137,6 +159,7 @@ export function useReportDataset({
     clientsRegisteredInRange,
     openTasks,
     teamMembers,
+    teamMembersInRange,
     employeeNameById,
   };
 }

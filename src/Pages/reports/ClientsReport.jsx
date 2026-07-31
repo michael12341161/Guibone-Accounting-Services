@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { formatReportDate as formatDate } from "../../utils/reports";
+import { createAllTimeReportRange, formatReportDate as formatDate } from "../../utils/reports";
 import ReportShell, { CONTROL_CLASS, LABEL_CLASS } from "./ReportShell";
 import {
   ALL_CLIENT_APPROVALS,
@@ -23,17 +23,20 @@ const COLUMNS = [
 
 const EMPTY_MESSAGE = "No client records available.";
 
-// Total Clients. This is a full directory rather than a windowed report, so the
-// date range picker is hidden — the underlying list is never range-filtered.
+// Total Clients. The directory lists every client by default and the calendar
+// narrows it down by registration date, so the range starts with both ends open
+// rather than on the rolling window the activity reports use.
 export default function ClientsReport() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState(createAllTimeReportRange);
   const [approvalFilter, setApprovalFilter] = useState(ALL_CLIENT_APPROVALS);
-  const { clients } = useReportDataset({ range, withClients: true });
+  const { clientsRegisteredInRange } = useReportDataset({ range, withClients: true });
 
   const reportClients = useMemo(() => {
-    if (approvalFilter === ALL_CLIENT_APPROVALS) return clients;
-    return clients.filter((client) => normalizeApprovalLabel(client) === approvalFilter);
-  }, [approvalFilter, clients]);
+    if (approvalFilter === ALL_CLIENT_APPROVALS) return clientsRegisteredInRange;
+    return clientsRegisteredInRange.filter(
+      (client) => normalizeApprovalLabel(client) === approvalFilter
+    );
+  }, [approvalFilter, clientsRegisteredInRange]);
 
   const approvalBreakdown = useMemo(() => {
     const counts = { Approved: 0, Pending: 0, Rejected: 0, Other: 0 };
@@ -83,10 +86,10 @@ export default function ClientsReport() {
     <ReportShell
       reportKey={`clients-${approvalFilter}`}
       title="Total Clients"
-      description="Approval status mix and the full client directory."
+      description="Approval status mix and the client directory for the selected registration window."
       range={range}
       onRangeChange={setRange}
-      showRangeFilter={false}
+      defaultRange={createAllTimeReportRange()}
       filters={filters}
       listCaption={
         approvalFilter === ALL_CLIENT_APPROVALS ? "All clients" : `${approvalFilter} clients`

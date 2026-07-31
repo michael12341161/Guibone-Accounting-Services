@@ -1,3 +1,12 @@
+/**
+ * Escape hatch appended to every purpose checklist: ticking it reveals a free
+ * text field so a client can describe a purpose the list does not cover.
+ */
+export const OTHER_PURPOSE_VALUE = "other";
+export const MAX_OTHER_PURPOSE_LENGTH = 200;
+
+const OTHER_PURPOSE_OPTION = { value: OTHER_PURPOSE_VALUE, label: "Others" };
+
 const CONSULTATION_PURPOSE_OPTIONS = [
   { value: "service_inquiry", label: "Initial inquiry about the service" },
   { value: "requirements", label: "Requirements and documents needed" },
@@ -98,6 +107,11 @@ function isConsultationPurposeService(value) {
   return normalizePurposeServiceValue(value).startsWith("consult");
 }
 
+/** "Others" always sits at the end, after the service-specific suggestions. */
+function withOtherPurposeOption(purposes) {
+  return [...purposes, OTHER_PURPOSE_OPTION];
+}
+
 /**
  * Recommended "Notes / Purpose" checklist for the selected service.
  * Consultation requests get consultation-specific reasons regardless of the
@@ -105,7 +119,7 @@ function isConsultationPurposeService(value) {
  */
 export function getAppointmentPurposeOptions(service, consultationService = "") {
   if (isConsultationPurposeService(service)) {
-    return CONSULTATION_PURPOSE_OPTIONS;
+    return withOtherPurposeOption(CONSULTATION_PURPOSE_OPTIONS);
   }
 
   const normalized = normalizePurposeServiceValue(service);
@@ -115,7 +129,15 @@ export function getAppointmentPurposeOptions(service, consultationService = "") 
     aliases.some((alias) => normalized === alias || normalized.includes(alias))
   );
 
-  return match ? match.purposes : [];
+  return match ? withOtherPurposeOption(match.purposes) : [];
+}
+
+/** True when the free-text "Others" purpose is among the ticked values. */
+export function isOtherPurposeSelected(values) {
+  return (
+    Array.isArray(values) &&
+    values.some((value) => String(value || "").trim() === OTHER_PURPOSE_VALUE)
+  );
 }
 
 /** Keeps only values that exist in `options`, in the order the options declare. */
@@ -131,14 +153,25 @@ export function normalizePurposeSelection(values, options) {
     .filter((value) => selected.has(value));
 }
 
-/** Human-readable summary of the ticked purposes, e.g. "A; B; C". */
-export function formatSelectedPurposes(values, options) {
+/**
+ * Human-readable summary of the ticked purposes, e.g. "A; B; C".
+ * A ticked "Others" is rendered as the text the client typed, falling back to
+ * the plain label so the selection never vanishes from the summary.
+ */
+export function formatSelectedPurposes(values, options, otherPurposeText = "") {
   if (!Array.isArray(values) || !Array.isArray(options)) return "";
 
   const labels = new Map(options.map((option) => [option.value, option.label]));
+  const customPurpose = String(otherPurposeText || "").trim();
 
   return normalizePurposeSelection(values, options)
-    .map((value) => labels.get(value))
+    .map((value) => {
+      if (value !== OTHER_PURPOSE_VALUE) {
+        return labels.get(value);
+      }
+
+      return customPurpose ? `Others: ${customPurpose}` : labels.get(value);
+    })
     .filter(Boolean)
     .join("; ");
 }
