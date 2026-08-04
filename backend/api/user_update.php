@@ -9,9 +9,9 @@ require_once __DIR__ . '/audit_logs_helper.php';
 require_once __DIR__ . '/management_catalog_settings_helper.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/field_validation_helpers.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/client_record_helpers.php';
+require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -552,34 +552,6 @@ function applyVerifiedGmailChange(
     ];
 }
 
-function inferNamesFromUsername(string $username): array {
-    $parts = preg_split('/[\s._-]+/', trim($username)) ?: [];
-    $parts = array_values(array_filter(array_map('trim', $parts), function ($value) {
-        return $value !== '';
-    }));
-
-    if (empty($parts)) {
-        return ['', '', ''];
-    }
-
-    $first = ucfirst(strtolower($parts[0]));
-    $middle = '';
-    $last = ucfirst(strtolower($parts[count($parts) - 1]));
-
-    if (count($parts) === 1) {
-        $last = $first;
-    } elseif (count($parts) > 2) {
-        $middle = ucfirst(strtolower(implode(' ', array_slice($parts, 1, -1))));
-    }
-
-    return [$first, $middle, $last];
-}
-
-function normalizeAccountNumber($value): ?string {
-    $raw = trim((string)($value ?? ''));
-    return $raw !== '' ? $raw : null;
-}
-
 function hasGovernmentAccountNumbersPayload(array $employeeDetails): bool {
     return array_key_exists('sss_account_number', $employeeDetails)
         || array_key_exists('pagibig_account_number', $employeeDetails)
@@ -617,22 +589,6 @@ function syncOwnSessionUser(array $sessionUser, int $targetUserId, array $patch)
     monitoring_store_session_user($nextSessionUser);
 }
 
-function extractGovernmentAccountNumbers(array $employeeDetails): array {
-    $mapping = [
-        1 => normalizeAccountNumber($employeeDetails['sss_account_number'] ?? null),
-        2 => normalizeAccountNumber($employeeDetails['pagibig_account_number'] ?? null),
-        3 => normalizeAccountNumber($employeeDetails['philhealth_account_number'] ?? null),
-    ];
-
-    $result = [];
-    foreach ($mapping as $typeId => $accountNumber) {
-        if ($accountNumber !== null) {
-            $result[(int)$typeId] = $accountNumber;
-        }
-    }
-    return $result;
-}
-
 function buildGovernmentFinancialDetails(array $accountsByType): array {
     $definitions = [
         1 => 'SSS',
@@ -662,11 +618,6 @@ function buildGovernmentFinancialDetails(array $accountsByType): array {
     return $details;
 }
 
-function normalizeOptionalString($value): ?string {
-    $raw = trim((string)($value ?? ''));
-    return $raw !== '' ? $raw : null;
-}
-
 function normalizeOptionalDate($value): ?string {
     $raw = trim((string)($value ?? ''));
     if ($raw === '') {
@@ -684,10 +635,6 @@ function normalizeOptionalDate($value): ?string {
 function backendBaseDirectory(): string {
     $real = realpath(__DIR__ . '/..');
     return $real !== false ? $real : dirname(__DIR__);
-}
-
-function normalizeStoredUploadPath(string $path): string {
-    return ltrim(str_replace('\\', '/', trim($path)), '/');
 }
 
 function resolveRole(PDO $conn, string $roleRaw): array {

@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/announcement_audience_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -38,17 +39,36 @@ try {
 
     $startDate = $startDate !== '' ? $startDate : null;
     $endDate = $endDate !== '' ? $endDate : null;
+    $audience = monitoring_announcement_normalize_audience($data['audience'] ?? null);
 
-    $stmt = $conn->prepare('UPDATE announcements SET title = :t, description = :d, start_date = :sd, end_date = :ed WHERE announcement_ID = :id');
-    $stmt->execute([
+    $params = [
         ':t' => $title,
         ':d' => $description,
         ':sd' => $startDate,
         ':ed' => $endDate,
         ':id' => $id,
-    ]);
+    ];
 
-    respond(200, ['success' => true]);
+    if (monitoring_announcements_have_audience_column($conn)) {
+        $params[':au'] = $audience;
+        $sql = 'UPDATE announcements
+                SET title = :t, description = :d, audience = :au, start_date = :sd, end_date = :ed
+                WHERE announcement_ID = :id';
+    } else {
+        $audience = MONITORING_ANNOUNCEMENT_AUDIENCE_ALL;
+        $sql = 'UPDATE announcements
+                SET title = :t, description = :d, start_date = :sd, end_date = :ed
+                WHERE announcement_ID = :id';
+    }
+
+    $stmt = $conn->prepare($sql);
+    $stmt->execute($params);
+
+    respond(200, [
+        'success' => true,
+        'audience' => $audience,
+        'audience_label' => monitoring_announcement_audience_label($audience),
+    ]);
 } catch (Throwable $e) {
     error_log('announcement_update error: ' . $e->getMessage());
     respond(500, ['success' => false, 'message' => 'Server error']);

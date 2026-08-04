@@ -912,6 +912,75 @@ export function hasModuleAccess(user, moduleKey, permissions = null) {
   return Boolean(modulePermissions[roleKey]);
 }
 
+export const MODULE_ACCESS_VIEW = Object.freeze({
+  LOADING: "loading",
+  LOGIN: "login",
+  ERROR: "error",
+  GRANTED: "granted",
+  DENIED: "denied",
+});
+
+/**
+ * Which screen should `ModuleAccessGate` render?
+ *
+ * Permissions reach the gate from two places: a localStorage cache written by
+ * the previous session, and the server. The cache is read synchronously on
+ * mount so an allowed page paints without a spinner - that part is worth
+ * keeping. What it must not do is *deny* on the cached copy, because a cache
+ * that disagrees with the server leaves the user staring at "Access restricted"
+ * until the background refresh lands and the page swaps itself out.
+ *
+ * Hence the asymmetry below: grant on any evidence, deny only on evidence the
+ * server confirmed this session (`isPermissionsConfirmed`). Everything short of
+ * that resolves to the loading panel, and a failed refresh resolves to the
+ * retry panel rather than to a denial nobody can act on.
+ *
+ * Every input is a boolean so the decision table stays testable on its own.
+ */
+export function resolveModuleAccessView({
+  isAuthReady = false,
+  hasResolvedUser = false,
+  hasUser = false,
+  hasPermissions = false,
+  isPermissionsLoading = false,
+  isPermissionsConfirmed = false,
+  hasError = false,
+  hasAccess = false,
+} = {}) {
+  // No restored session and no stored user: nothing is known yet.
+  if (!isAuthReady && !hasResolvedUser) {
+    return MODULE_ACCESS_VIEW.LOADING;
+  }
+
+  // A user is on file, but no permissions have arrived and nothing has failed.
+  if (hasResolvedUser && !hasPermissions && !hasError) {
+    return MODULE_ACCESS_VIEW.LOADING;
+  }
+
+  if (!hasUser) {
+    return MODULE_ACCESS_VIEW.LOGIN;
+  }
+
+  if (isPermissionsLoading && !hasPermissions) {
+    return MODULE_ACCESS_VIEW.LOADING;
+  }
+
+  if (hasAccess) {
+    return MODULE_ACCESS_VIEW.GRANTED;
+  }
+
+  // The answer from here is "no". Show it only if the server actually said so.
+  if (hasError && !hasPermissions) {
+    return MODULE_ACCESS_VIEW.ERROR;
+  }
+
+  if (!isPermissionsConfirmed) {
+    return hasError ? MODULE_ACCESS_VIEW.ERROR : MODULE_ACCESS_VIEW.LOADING;
+  }
+
+  return MODULE_ACCESS_VIEW.DENIED;
+}
+
 export function filterNavItemsByAccess(user, navItems, permissions = null) {
   return (navItems || []).reduce((accumulator, item) => {
     if (!item || typeof item !== "object") {

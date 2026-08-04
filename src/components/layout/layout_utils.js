@@ -58,6 +58,37 @@ export function normalizePath(value) {
   return raw.replace(/\/+$/, "");
 }
 
+/**
+ * Does `to` count as the active destination for `pathname`?
+ *
+ * This mirrors what `NavLink` computes internally - exact match when `end` is
+ * set, otherwise the target plus a segment boundary, compared case-insensitively.
+ * The sidebar needs its own copy because `NavLink` can only ever answer for the
+ * location React has committed, and the highlight has to be able to run ahead of
+ * that. See `pendingNav` in `dashboard_shell.jsx`.
+ */
+export function isNavPathActive(pathname, to, { end = false } = {}) {
+  // Guard on the raw values: `normalizePath` turns "" into "/", and "/" is a
+  // parent of every route, so a nav item with no `to` would light up everywhere.
+  if (!String(to ?? "").trim() || !String(pathname ?? "").trim()) {
+    return false;
+  }
+
+  const currentPath = normalizePath(pathname).toLowerCase();
+  const targetPath = normalizePath(to).toLowerCase();
+
+  if (currentPath === targetPath) {
+    return true;
+  }
+
+  if (end) {
+    return false;
+  }
+
+  // "/" is a prefix of everything, but `${"/"}/` is a prefix of nothing.
+  return targetPath === "/" || currentPath.startsWith(`${targetPath}/`);
+}
+
 export function findMatchingNavItem(pathname, items) {
   const currentPath = normalizePath(pathname);
 

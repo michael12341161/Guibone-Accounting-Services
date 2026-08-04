@@ -94,7 +94,7 @@ export default function BusinessLocationModal({
       active = false;
       controller.abort();
     };
-  }, [business, businessSearchQueries, loading, open]);
+  }, [business, businessSearchQueries, loading, open, setMapError]);
 
   return (
     <Modal open={open} onClose={onClose} title={title} description={description} size="lg">

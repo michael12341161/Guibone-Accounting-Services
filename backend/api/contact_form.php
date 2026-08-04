@@ -60,9 +60,7 @@ $safeTimestamp = htmlspecialchars($submittedAtLabel, ENT_QUOTES, 'UTF-8');
 $safeCompanyName = htmlspecialchars($companyName !== '' ? $companyName : 'Guibone Accounting Website', ENT_QUOTES, 'UTF-8');
 
 // PHPMailer
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;

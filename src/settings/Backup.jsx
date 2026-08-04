@@ -460,6 +460,7 @@ export default function BackupSection({
                     <table className="min-w-full table-fixed text-sm">
                       <thead className="bg-slate-50 text-slate-600">
                         <tr>
+                          <th className="w-14 px-3 py-2 text-left font-medium">#</th>
                           <th className="px-3 py-2 text-left font-medium">Table</th>
                           <th className="w-32 px-3 py-2 text-left font-medium">Engine</th>
                           <th className="w-36 px-3 py-2 text-right font-medium">Approx. Rows</th>
@@ -467,8 +468,9 @@ export default function BackupSection({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
-                        {backupTables.map((table) => (
+                        {backupTables.map((table, tableIndex) => (
                           <tr key={table.name}>
+                            <td className="px-3 py-2 text-slate-600">{tableIndex + 1}</td>
                             <td className="px-3 py-2 text-slate-800">{table.name}</td>
                             <td className="px-3 py-2 text-slate-600">{table.engine || "-"}</td>
                             <td className="px-3 py-2 text-right text-slate-700">

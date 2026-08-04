@@ -4,6 +4,7 @@ monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/appointment_email_helpers.php';
+require_once __DIR__ . '/appointment_status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -46,27 +47,6 @@ function upsertAppointmentStatusMetaLine(string $description, string $key, strin
 
     $nextLine = '[' . $key . '] ' . $trimmedValue;
     return $withoutKey === '' ? $nextLine : $withoutKey . "\n" . $nextLine;
-}
-
-function normalizeAppointmentStatus(string $statusInput): string {
-    $value = strtolower(trim($statusInput));
-    $aliases = [
-        'approve' => 'approved',
-        'active' => 'approved',
-        'started' => 'approved',
-        'in progress' => 'approved',
-        'complete' => 'approved',
-        'completed' => 'approved',
-        'done' => 'approved',
-        'reject' => 'rejected',
-        'rejected' => 'rejected',
-        'decline' => 'rejected',
-        'declined' => 'rejected',
-        'cancelled' => 'rejected',
-        'canceled' => 'rejected',
-        'not started' => 'pending',
-    ];
-    return isset($aliases[$value]) ? $aliases[$value] : $value;
 }
 
 function resolveAppointmentActionColumn(PDO $conn): ?string {

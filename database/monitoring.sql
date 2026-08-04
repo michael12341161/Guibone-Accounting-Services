@@ -1019,7 +1019,7 @@ INSERT INTO `status` (`Status_id`, `Status_group`, `Status_name`) VALUES
 CREATE TABLE `user` (
   `User_id` int(11) NOT NULL,
   `Username` varchar(100) NOT NULL,
-  `Password` varchar(64) NOT NULL,
+  `Password` varchar(255) NOT NULL COMMENT 'bcrypt (60 chars). Sized at 255 so a future PASSWORD_DEFAULT such as Argon2id (~96) cannot be silently truncated. Legacy 64-char SHA-256 hashes are re-hashed to bcrypt on next successful login.',
   `Password_changed_at` datetime DEFAULT current_timestamp(),
   `Failed_login_attempts` int(11) NOT NULL DEFAULT 0,
   `Locked_until` datetime DEFAULT NULL,

@@ -9,6 +9,9 @@ require_once __DIR__ . '/service_type_helpers.php';
 require_once __DIR__ . '/task_workload_settings_helper.php';
 require_once __DIR__ . '/task_deadline_monitor.php';
 require_once __DIR__ . '/employee_specialization.php';
+require_once __DIR__ . '/notification_helpers.php';
+require_once __DIR__ . '/person_name_helpers.php';
+require_once __DIR__ . '/task_record_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -119,17 +122,6 @@ function removeDescriptionMetaLine(string $source, string $key): string {
     return trim(implode("\n", $next));
 }
 
-function buildPersonName($first, $middle, $last): string {
-    $parts = [];
-    foreach ([$first, $middle, $last] as $part) {
-        $value = trim((string)($part ?? ''));
-        if ($value !== '') {
-            $parts[] = $value;
-        }
-    }
-    return trim(implode(' ', $parts));
-}
-
 function resolveUserDisplayName(PDO $conn, int $userId): string {
     if ($userId <= 0) {
         return '';
@@ -156,30 +148,6 @@ function resolveUserDisplayName(PDO $conn, int $userId): string {
     }
 
     return trim((string)($row['username'] ?? ''));
-}
-
-function fetchTaskAssignableUser(PDO $conn, int $userId): ?array {
-    if ($userId <= 0) {
-        return null;
-    }
-
-    $stmt = $conn->prepare(
-        'SELECT
-            u.User_id AS id,
-            u.Username AS username,
-            u.first_name AS first_name,
-            u.middle_name AS middle_name,
-            u.last_name AS last_name,
-            u.Role_id AS role_id,
-            r.Role_name AS role_name
-         FROM user u
-         LEFT JOIN role r ON r.Role_id = u.Role_id
-         WHERE u.User_id = :uid
-         LIMIT 1'
-    );
-    $stmt->execute([':uid' => $userId]);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    return $row ?: null;
 }
 
 function resolveTaskUserDisplayName(array $user): string {
@@ -282,23 +250,6 @@ function resolveClientUserId(PDO $conn, int $clientId): int {
     $stmt = $conn->prepare('SELECT User_id FROM client WHERE Client_ID = :cid LIMIT 1');
     $stmt->execute([':cid' => $clientId]);
     return (int)($stmt->fetchColumn() ?: 0);
-}
-
-function insertNotification(PDO $conn, int $userId, ?int $senderId, string $type, string $message): void {
-    if ($userId <= 0 || trim($message) === '') {
-        return;
-    }
-
-    $stmt = $conn->prepare(
-        'INSERT INTO notifications (user_id, sender_id, type, message, is_read)
-         VALUES (:uid, :sid, :type, :message, 0)'
-    );
-    $stmt->execute([
-        ':uid' => $userId,
-        ':sid' => ($senderId && $senderId > 0) ? $senderId : null,
-        ':type' => $type,
-        ':message' => $message,
-    ]);
 }
 
 function normalizeWorkloadTaskStatus(string $statusName, string $description): string {

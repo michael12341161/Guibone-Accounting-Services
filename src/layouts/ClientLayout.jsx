@@ -159,6 +159,8 @@ export default function ClientLayout({ user, onLogout, children }) {
         title: "Guibone Accounting Services",
         userName: displayName,
         profileDisplayName: displayName,
+        profileRole: "Client",
+        profileMeta: user?.email || user?.username || "",
         avatarSrc,
         rightContent: <LayoutHeaderActions />,
         onLogout,

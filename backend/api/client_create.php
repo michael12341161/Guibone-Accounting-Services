@@ -9,9 +9,10 @@ require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/status_helpers.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/field_validation_helpers.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/client_record_helpers.php';
+require_once __DIR__ . '/notification_helpers.php';
+require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -118,11 +119,6 @@ function ensureClientActionByColumn(PDO $conn): bool {
     return true;
 }
 
-function userDisplayNameSql(string $alias): string {
-    return "NULLIF(TRIM(CONCAT_WS(' ', NULLIF(TRIM({$alias}.first_name), ''), NULLIF(TRIM({$alias}.middle_name), ''), NULLIF(TRIM({$alias}.last_name), ''))), '')";
-}
-
-
 function normalizeRegistrationSource($value): string {
     $raw = strtolower(trim((string)$value));
 
@@ -162,17 +158,6 @@ function normalizeRejectionReason($value): string {
     return trim(substr($normalized, 0, 2000));
 }
 
-function buildPersonName($first, $middle, $last): string {
-    $parts = [];
-    foreach ([$first, $middle, $last] as $part) {
-        $value = trim((string)($part ?? ''));
-        if ($value !== '') {
-            $parts[] = $value;
-        }
-    }
-    return trim(implode(' ', $parts));
-}
-
 function resolveAdminRoleId(PDO $conn): int {
     $roleId = MONITORING_ROLE_ADMIN;
     try {
@@ -210,23 +195,6 @@ function fetchAdminUserIds(PDO $conn): array {
     }
 
     return array_keys($ids);
-}
-
-function insertNotification(PDO $conn, int $userId, ?int $senderId, string $type, string $message): void {
-    if ($userId <= 0 || trim($message) === '') {
-        return;
-    }
-
-    $stmt = $conn->prepare(
-        'INSERT INTO notifications (user_id, sender_id, type, message, is_read)
-         VALUES (:uid, :sid, :type, :message, 0)'
-    );
-    $stmt->execute([
-        ':uid' => $userId,
-        ':sid' => ($senderId && $senderId > 0) ? $senderId : null,
-        ':type' => $type,
-        ':message' => $message,
-    ]);
 }
 
 function buildClientSignupLabel(array $client, ?array $business): string {
@@ -280,10 +248,6 @@ function notifyAdminsOfClientSignup(PDO $conn, array $client, ?array $business, 
 function backendBaseDirectory(): string {
     $real = realpath(__DIR__ . '/..');
     return $real !== false ? $real : dirname(__DIR__);
-}
-
-function normalizeStoredUploadPath(string $path): string {
-    return ltrim(str_replace('\\', '/', trim($path)), '/');
 }
 
 function deleteClientProfileImageFile(string $path): void {
@@ -749,12 +713,17 @@ function findExistingAccountByEmail(PDO $conn, string $email): ?array {
     }
 
     $userStmt = $conn->prepare(
+        // One placeholder per occurrence: native prepared statements reject a
+        // repeated name, and both columns are matched against the same value.
         'SELECT User_id AS id
          FROM user
-         WHERE Email = :email OR Username = :email
+         WHERE Email = :email_match OR Username = :username_match
          LIMIT 1'
     );
-    $userStmt->execute([':email' => $normalizedEmail]);
+    $userStmt->execute([
+        ':email_match' => $normalizedEmail,
+        ':username_match' => $normalizedEmail,
+    ]);
     $userId = $userStmt->fetchColumn();
     if ($userId !== false) {
         return [
@@ -974,24 +943,6 @@ function resolveCivilStatusTypeId(PDO $conn, $civilStatusTypeId, string $civilSt
     $stmt->execute([':name' => $civilStatusName]);
     $id = (int)($stmt->fetchColumn() ?: 0);
     return $id > 0 ? $id : null;
-}
-
-function getBusinessTradeColumn(PDO $conn): string {
-    static $column = null;
-    if ($column !== null) {
-        return $column;
-    }
-
-    try {
-        $check = $conn->query("SHOW COLUMNS FROM business LIKE 'Trade_name'");
-        if ($check && $check->fetch(PDO::FETCH_ASSOC)) {
-            $column = 'Trade_name';
-            return $column;
-        }
-    } catch (Throwable $__) {}
-
-    $column = 'Brand_name';
-    return $column;
 }
 
 function resolveBusinessStatusIdFromDetails(PDO $conn, int $clientId, array $businessDetails): ?int {

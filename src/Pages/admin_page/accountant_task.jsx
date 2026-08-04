@@ -15,12 +15,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { Modal } from "../../components/UI/modal";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
-import ArchiveTasksCompleted from "./archive_tasks_completed";
+import ArchiveTasksCompleted from "../shared/ArchiveTasksCompleted";
 import PartnerAccountantPicker from "../../components/tasks/PartnerAccountantPicker";
 import { getAutoDueDateForService, getEstimatedServiceDuration } from "../../utils/serviceDurations";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { findClientById, getClientId, matchesClientId } from "../../utils/client_identity";
-import { joinPersonName } from "../../utils/person_name";
 import { remapIndexedStepMeta } from "../../utils/task_step_metadata";
 import { getTaskDeadlineState } from "../../utils/task_deadline";
 import {
@@ -40,76 +39,46 @@ import {
   isTaskCountedInWorkload,
   normalizeTaskWorkloadLimit,
 } from "../../utils/task_workload";
-
-const TASK_MANAGEMENT_LIST_PARAMS = Object.freeze({ view: "task_management" });
-
-const fetchTaskManagementTasks = (config = {}) =>
-  api.get("task_list.php", {
-    ...config,
-    monitoringChangeResources: ["tasks"],
-    params: {
-      ...TASK_MANAGEMENT_LIST_PARAMS,
-      ...(config?.params || {}),
-    },
-  });
-
-const ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
-const SECRETARY_ARCHIVED_TAG_RE = /^\s*\[SecretaryArchived\]\s*(?:1|true|yes)?\s*$/i;
-const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*(.*)$/i;
-const STEP_DONE_RE = /^\s*\[StepDone\]\s*([^\r\n]*)\s*$/i;
-const STEP_PENDING_RE = /^\s*\[StepPending\]\s*([^\r\n]*)\s*$/i;
-const PROGRESS_RE = /^\s*\[Progress\]\s*(\d{1,3})\s*$/i;
-
-const normalizeStepAssignee = (value, fallback = "accountant") => {
-  const v = String(value || "").trim().toLowerCase();
-  if (v === "owner" || v === "admin") return "owner";
-  if (v === "accountant") return "accountant";
-  if (v === "secretary") return "secretary";
-  if (fallback === "owner") return "owner";
-  if (fallback === "secretary") return "secretary";
-  return "accountant";
-};
-
-const stepAssigneeLabel = (assignee) => {
-  const normalized = normalizeStepAssignee(assignee);
-  if (normalized === "owner") return "Owner";
-  if (normalized === "secretary") return "Secretary";
-  return "Accountant";
-};
-
-const hasBundleDraft = (drafts, bundleKey) =>
-  Object.prototype.hasOwnProperty.call(drafts || {}, bundleKey);
-
-const getBundleDraftSteps = (drafts, bundleKey, fallbackSteps) =>
-  cloneServiceBundleSteps(hasBundleDraft(drafts, bundleKey) ? drafts[bundleKey] : fallbackSteps);
-
-const stepAssigneeTone = (assignee) => {
-  const normalized = normalizeStepAssignee(assignee);
-  if (normalized === "owner") {
-    return {
-      wrap: "border-sky-200 bg-sky-50 text-sky-700",
-      icon: "bg-sky-100 text-sky-700",
-    };
-  }
-  if (normalized === "secretary") {
-    return {
-      wrap: "border-amber-200 bg-amber-50 text-amber-700",
-      icon: "bg-amber-100 text-amber-700",
-    };
-  }
-  return {
-    wrap: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    icon: "bg-emerald-100 text-emerald-700",
-  };
-};
-
-const getTaskCreatorLabel = (task) => {
-  const direct = String(task?.created_by_name || task?.created_by_username || "").trim();
-  if (direct) return direct;
-
-  const creatorId = Number(task?.created_by || 0);
-  return creatorId > 0 ? `User #${creatorId}` : "-";
-};
+import {
+  getClientDisplayName,
+  getClientSecondaryLabel,
+  isActiveClient,
+  getAccountantSpecialization,
+  getUserRoleLabel,
+  getReadableUserRole,
+  isSecretaryUser,
+  isAccountantUser,
+} from "../shared/task_helpers";
+import { hasMissingBusinessPermit } from "../shared/business_permit_helpers";
+import {
+  ARCHIVED_TAG_RE,
+  SECRETARY_ARCHIVED_TAG_RE,
+  fetchTaskManagementTasks,
+  formatDueDate,
+  formatTaskStepLine,
+  getBundleDraftSteps,
+  getTaskCreatorLabel,
+  getTaskKey,
+  hasBundleDraft,
+  isTaskCompleted,
+  normalizeStepAssignee,
+  parseCompletedStepNumbers,
+  parsePendingStepNumbers,
+  parsePriority,
+  parseTaskSteps,
+  priorityStyle,
+  replaceTaskSteps,
+  setCompletedStepNumbers,
+  setPendingStepNumbers,
+  setProgress,
+  sortTasksNewestFirst,
+  stepAssigneeLabel,
+  stepAssigneeTone,
+  upsertTaskMetaLine,
+} from "../shared/task_step_helpers";
+import {
+  cleanDescription,
+} from "../shared/task_helpers";
 
 function TaskWorkloadLimitEditor({
   currentLimit,
@@ -189,272 +158,12 @@ function StepAssigneeIdentity({ assignee }) {
   );
 }
 
-const isStepLine = (line) => STEP_LINE_RE.test(String(line || ""));
-
-const formatTaskStepLine = (stepNumber, text, assignee) => {
-  const safeStep = Number.isFinite(Number(stepNumber)) && Number(stepNumber) > 0 ? Number(stepNumber) : 1;
-  const safeText = String(text || "").trim();
-  return `Step ${safeStep} (${stepAssigneeLabel(assignee)}): ${safeText}`;
-};
-
-const parseTaskSteps = (descriptionRaw) => {
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const extracted = [];
-
-  for (const line of lines) {
-    const match = String(line || "").match(STEP_LINE_RE);
-    if (!match) continue;
-    const text = String(match[3] || "").trim();
-    if (!text) continue;
-    extracted.push({
-      assignee: normalizeStepAssignee(match[2], "accountant"),
-      text,
-    });
-  }
-
-  return extracted.map((step, index) => ({
-    number: index + 1,
-    assignee: step.assignee,
-    text: step.text,
-  }));
-};
-
-const replaceTaskSteps = (descriptionRaw, steps) => {
-  const baseLines = String(descriptionRaw || "")
-    .split(/\r?\n/)
-    .filter((line) => !isStepLine(line));
-
-  const stepLines = (Array.isArray(steps) ? steps : []).map((step, index) =>
-    formatTaskStepLine(index + 1, step?.text || "", step?.assignee || "accountant")
-  );
-
-  const nextLines = [...baseLines];
-  while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
-    nextLines.pop();
-  }
-
-  if (stepLines.length) {
-    if (nextLines.length && String(nextLines[nextLines.length - 1] || "").trim()) {
-      nextLines.push(...stepLines);
-    } else {
-      while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
-        nextLines.pop();
-      }
-      nextLines.push(...stepLines);
-    }
-  }
-
-  return nextLines.join("\n").trim();
-};
-
-const parseTaggedStepNumbers = (descriptionRaw, matcher) => {
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const set = new Set();
-
-  for (const line of lines) {
-    const match = String(line || "").match(matcher);
-    if (!match) continue;
-    const values = String(match[1] || "")
-      .split(/[,\s]+/)
-      .map((token) => parseInt(token, 10))
-      .filter((n) => Number.isInteger(n) && n > 0);
-    values.forEach((n) => set.add(n));
-  }
-
-  return set;
-};
-
-const parseCompletedStepNumbers = (descriptionRaw) => parseTaggedStepNumbers(descriptionRaw, STEP_DONE_RE);
-const parsePendingStepNumbers = (descriptionRaw) => parseTaggedStepNumbers(descriptionRaw, STEP_PENDING_RE);
-
-const setTaggedStepNumbers = (descriptionRaw, matcher, tag, stepSet) => {
-  const numbers = Array.from(stepSet || [])
-    .map((n) => parseInt(n, 10))
-    .filter((n) => Number.isInteger(n) && n > 0)
-    .sort((a, b) => a - b);
-
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const nextLines = [];
-  let written = false;
-
-  for (const line of lines) {
-    if (matcher.test(String(line || ""))) {
-      if (!written && numbers.length > 0) {
-        nextLines.push(`[${tag}] ${numbers.join(",")}`);
-        written = true;
-      }
-      continue;
-    }
-    nextLines.push(line);
-  }
-
-  if (!written && numbers.length > 0) {
-    while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
-      nextLines.pop();
-    }
-    nextLines.push(`[${tag}] ${numbers.join(",")}`);
-  }
-
-  return nextLines.join("\n").trim();
-};
-
-const setCompletedStepNumbers = (descriptionRaw, completedSet) =>
-  setTaggedStepNumbers(descriptionRaw, STEP_DONE_RE, "StepDone", completedSet);
-
-const setPendingStepNumbers = (descriptionRaw, pendingSet) =>
-  setTaggedStepNumbers(descriptionRaw, STEP_PENDING_RE, "StepPending", pendingSet);
-
-const setProgress = (descriptionRaw, progressRaw) => {
-  const progress = Math.max(0, Math.min(100, parseInt(progressRaw, 10) || 0));
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const nextLines = [];
-  let replaced = false;
-
-  for (const line of lines) {
-    if (PROGRESS_RE.test(String(line || ""))) {
-      if (!replaced) {
-        nextLines.push(`[Progress] ${progress}`);
-        replaced = true;
-      }
-      continue;
-    }
-    nextLines.push(line);
-  }
-
-  if (!replaced) {
-    nextLines.unshift(`[Progress] ${progress}`);
-  }
-
-  return nextLines.join("\n").trim();
-};
-
 // Status style helpers
-const isTaskCompleted = (task) => {
-  const status = String(task?.status || "").trim().toLowerCase();
-  return ["done", "completed"].includes(status);
-};
-
 const isTaskArchived = (task) => {
   const lines = String(task?.description || "").split(/\r?\n/);
   return lines.some((line) =>
     ARCHIVED_TAG_RE.test(String(line || "")) || SECRETARY_ARCHIVED_TAG_RE.test(String(line || ""))
   );
-};
-
-const upsertTaskMetaLine = (descriptionRaw, tag, value) => {
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const nextLines = [];
-  let replaced = false;
-  const tagPattern = new RegExp(`^\\s*\\[${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\]\\s*`, "i");
-
-  for (const line of lines) {
-    if (tagPattern.test(String(line || ""))) {
-      if (!replaced) {
-        nextLines.push(`[${tag}] ${String(value || "").trim()}`);
-        replaced = true;
-      }
-      continue;
-    }
-    nextLines.push(line);
-  }
-
-  if (!replaced) {
-    while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
-      nextLines.pop();
-    }
-    nextLines.push(`[${tag}] ${String(value || "").trim()}`);
-  }
-
-  return nextLines.join("\n").trim();
-};
-
-const getTaskKey = (task) => String(task?.id ?? task?.task_id ?? "").trim();
-
-const sortTasksNewestFirst = (list) => {
-  return (Array.isArray(list) ? list : []).slice().sort((a, b) => {
-    const aTime = Date.parse(a?.created_at || a?.createdAt || a?.date_created || a?.created_on || a?.timestamp || "");
-    const bTime = Date.parse(b?.created_at || b?.createdAt || b?.date_created || b?.created_on || b?.timestamp || "");
-
-    const aHasTime = !Number.isNaN(aTime) && aTime > 0;
-    const bHasTime = !Number.isNaN(bTime) && bTime > 0;
-    if (aHasTime && bHasTime) return bTime - aTime;
-    if (aHasTime && !bHasTime) return -1;
-    if (!aHasTime && bHasTime) return 1;
-
-    const aId = Number(a?.id ?? a?.task_id);
-    const bId = Number(b?.id ?? b?.task_id);
-    const aHasId = Number.isFinite(aId);
-    const bHasId = Number.isFinite(bId);
-    if (aHasId && bHasId) return bId - aId;
-    if (aHasId && !bHasId) return -1;
-    if (!aHasId && bHasId) return 1;
-    return 0;
-  });
-};
-
-const formatDueDate = (raw) => {
-  if (!raw) return "-";
-
-  const value = String(raw).trim();
-  let dateValue;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    dateValue = new Date(`${value}T00:00:00`);
-  } else if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?$/.test(value)) {
-    dateValue = new Date(value.replace(" ", "T"));
-  } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(value)) {
-    const [dd, mm, yyyy] = value.split("/");
-    dateValue = new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
-  } else {
-    dateValue = new Date(value);
-  }
-
-  if (Number.isNaN(dateValue?.getTime?.())) {
-    return String(raw);
-  }
-
-  return dateValue.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-};
-
-const cleanDescription = (desc) => {
-  const d = String(desc || "");
-  return d
-    .split(/\r?\n/)
-    .filter((line) => {
-      const l = line.trim();
-      if (!l) return false;
-      if (/^\[Progress\]\s*\d{0,3}\s*$/i.test(l)) return false;
-      if (/^\[Priority\]\s*/i.test(l)) return false;
-      if (/^\[Deadline\]\s*/i.test(l)) return false;
-      if (/^\[CreatedAt\]\s*/i.test(l)) return false;
-      if (/^\[Appointment_ID\]\s*/i.test(l)) return false;
-      if (/^\[Done\]\s*$/i.test(l)) return false;
-      if (/^\[Declined reason\]\s*/i.test(l)) return false;
-      if (/^\[(?:SecretaryArchived|Archived)\]\s*/i.test(l)) return false;
-      if (/^\[StepDone\]\s*/i.test(l)) return false;
-      if (/^\[StepPending\]\s*/i.test(l)) return false;
-      if (/^\[(?:StepCompletedAt|StepRemark|StepRemarkAt|StepReadAt|StepContinueAt|StepActivity)\s+\d+\]\s*/i.test(l)) return false;
-      if (/^Step\s+\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*:/i.test(l)) return false;
-      return true;
-    })
-    .join(" ")
-    .trim();
-};
-
-const parsePriority = (desc) => {
-  const d = String(desc || "");
-  const m = d.match(/^\s*\[Priority\]\s*(Low|Medium|High)\s*$/im);
-  return m ? m[1] : "Low";
-};
-
-const priorityStyle = (priorityRaw) => {
-  const p = (priorityRaw || "Low").toLowerCase();
-  if (p === "high") return "bg-rose-500 text-white";
-  if (p === "medium") return "bg-amber-500 text-white";
-  return "bg-emerald-500 text-white";
 };
 
 function PriorityPill({ description }) {
@@ -466,75 +175,12 @@ function PriorityPill({ description }) {
   );
 }
 
-function getClientDisplayName(client) {
-  const fullName = joinPersonName([client?.first_name, client?.middle_name, client?.last_name]);
-  const clientId = getClientId(client);
-  return fullName || client?.email || (clientId ? `Client #${clientId}` : "Client");
-}
-
-function getClientSecondaryLabel(client) {
-  const clientId = getClientId(client);
-  return String(
-    client?.business_trade_name ||
-      client?.email ||
-      (clientId ? `Client ID: ${clientId}` : "")
-  ).trim();
-}
-
-function hasUploadedBusinessPermit(client) {
-  const value = client?.has_business_permit;
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") return value > 0;
-
-  const normalized = String(value ?? "").trim().toLowerCase();
-  return ["1", "true", "yes", "y"].includes(normalized);
-}
-
-function hasMissingBusinessPermit(client) {
-  return !hasUploadedBusinessPermit(client);
-}
-
-function isActiveClient(client) {
-  const statusText = String(client?.status || "").trim().toLowerCase();
-  const statusId = Number(client?.status_id || 0);
-  return statusText === "active" || statusId === 1;
-}
-
 function normalizeServiceMatchKey(value) {
   return normalizeServiceNameKey(value);
 }
 
 function isProcessingService(value) {
   return normalizeServiceMatchKey(value) === "processing";
-}
-
-function getAccountantSpecialization(accountant) {
-  const names = Array.isArray(accountant?.employee_specialization_type_names)
-    ? accountant.employee_specialization_type_names.map((value) => String(value || "").trim()).filter(Boolean)
-    : [];
-  if (names.length > 0) {
-    return names.join(", ");
-  }
-  return String(accountant?.employee_specialization_type_name || "").trim();
-}
-
-function getUserRoleLabel(user) {
-  return String(user?.role || "").trim();
-}
-
-function getReadableUserRole(user) {
-  const role = getUserRoleLabel(user).toLowerCase();
-  if (role === "accountant") return "Accountant";
-  if (role === "secretary") return "Secretary";
-  return getUserRoleLabel(user) || "User";
-}
-
-function isSecretaryUser(user) {
-  return getUserRoleLabel(user).toLowerCase() === "secretary";
-}
-
-function isAccountantUser(user) {
-  return getUserRoleLabel(user).toLowerCase() === "accountant";
 }
 
 function getUserSpecializationIds(user) {
@@ -3302,6 +2948,7 @@ export default function AdminAccountantTaskManagement() {
                 <table className="min-w-full divide-y divide-slate-200 text-sm">
                   <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
+                      <th className="w-14 px-4 py-3">#</th>
                       <th className="px-4 py-3">Name</th>
                       <th className="px-4 py-3">Role</th>
                       <th className="px-4 py-3 text-right">Active Tasks</th>
@@ -3309,7 +2956,7 @@ export default function AdminAccountantTaskManagement() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {filteredStaffWorkloadRows.map((staff) => {
+                    {filteredStaffWorkloadRows.map((staff, staffIndex) => {
                       const workloadLevel = getTaskWorkloadLevel(staff.totalTasks, workloadLimit);
                       const workloadStatusLabel =
                         workloadLevel === "over" ? "Over limit" : workloadLevel === "at" ? "At limit" : "Available";
@@ -3322,6 +2969,7 @@ export default function AdminAccountantTaskManagement() {
 
                       return (
                         <tr key={staff.id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 text-slate-700">{staffIndex + 1}</td>
                           <td className="px-4 py-3 font-medium text-slate-800">{staff.name}</td>
                           <td className="px-4 py-3">
                             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">

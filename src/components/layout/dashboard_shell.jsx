@@ -63,6 +63,9 @@ export function DashboardShell({
     desktopSidebarCollapsible ? desktopSidebarDefaultOpen : true
   );
   const [routeLoading, setRouteLoading] = useState(false);
+  // Where the reader last clicked in the sidebar, held only until React commits
+  // the navigation. See the effect below for why the highlight cannot wait.
+  const [pendingNav, setPendingNav] = useState(null);
   const [manilaDateKey, setManilaDateKey] = useState(() => getManilaDateKey());
   const loadingToRef = useRef(null);
   const location = useLocation();
@@ -112,6 +115,34 @@ export function DashboardShell({
   }, [location.key, routeLoading]);
 
   useEffect(() => () => window.clearTimeout(loadingToRef.current), []);
+
+  // React Router commits a navigation inside `startTransition`, and every route
+  // is `React.lazy`. A page whose chunk has not been downloaded yet suspends,
+  // and React answers a suspended transition by holding the entire previous
+  // tree on screen rather than tearing it down - so `useLocation()` keeps
+  // returning the page the reader just left until the chunk lands. The sidebar
+  // used to read the highlight straight off that stale location and sat there
+  // pointing at the previous page for the length of the download.
+  //
+  // `pendingNav` carries the destination from the click itself, which is the
+  // only place it is known before the commit. It is deliberately short-lived:
+  // any committed change of location hands authority straight back to the
+  // router, including a redirect that lands somewhere other than the target.
+  useEffect(() => {
+    if (!pendingNav) {
+      return undefined;
+    }
+
+    if (normalizePath(location.pathname) !== pendingNav.fromPath) {
+      setPendingNav(null);
+      return undefined;
+    }
+
+    // A navigation that never lands must not strand the highlight on a page
+    // nobody is looking at. Matches the guard on `startRouteLoading`.
+    const timeoutId = window.setTimeout(() => setPendingNav(null), 8000);
+    return () => window.clearTimeout(timeoutId);
+  }, [location.pathname, pendingNav]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -244,8 +275,17 @@ export function DashboardShell({
       return;
     }
 
+    // `fromPath` is the router's committed location, not the sidebar's
+    // effective one: it records what has to change before the pending highlight
+    // is released, and a second click during a slow chunk must not record a
+    // location the router never actually reached.
+    setPendingNav({ toPath: targetPath, fromPath: normalizePath(location.pathname) });
     startRouteLoading();
   };
+
+  // The click-time destination wins while it lasts; everything the shell did
+  // not initiate - browser Back, an in-page link - falls through to the router.
+  const activeNavPath = pendingNav?.toPath || normalizePath(location.pathname);
 
   const resolvedNavbarProps = {
     ...navbarProps,
@@ -290,6 +330,7 @@ export function DashboardShell({
               items={navItems}
               routeLoading={routeLoading}
               onItemClick={onSidebarItemClick}
+              activePath={activeNavPath}
               {...desktopSidebarProps}
             />
           </aside>
@@ -306,6 +347,7 @@ export function DashboardShell({
                 items={navItems}
                 routeLoading={routeLoading}
                 onItemClick={onSidebarItemClick}
+                activePath={activeNavPath}
                 {...resolvedSidebarProps}
                 collapsed={false}
                 onRequestClose={() => setMobileSidebarOpen(false)}

@@ -4,6 +4,7 @@ monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/appointment_email_helpers.php';
+require_once __DIR__ . '/consultation_action_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -56,29 +57,6 @@ function normalizeSchedulingStatus(string $statusName): string {
         'rescheduled' => 'reschedule',
     ];
     return isset($aliasMap[$key]) ? $aliasMap[$key] : $key;
-}
-
-function resolveConsultationActionColumn(PDO $conn): ?string {
-    static $cached = null;
-    if ($cached !== null) {
-        return $cached !== '' ? $cached : null;
-    }
-
-    foreach (['action_by', 'User_ID'] as $column) {
-        try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `consultation` LIKE :column');
-            $stmt->execute([':column' => $column]);
-            if ($stmt->fetch(PDO::FETCH_ASSOC)) {
-                $cached = $column;
-                return $cached;
-            }
-        } catch (Throwable $__) {
-            // Try the next candidate.
-        }
-    }
-
-    $cached = '';
-    return null;
 }
 
 function resolveConsultationPendingStatusIds(PDO $conn): array {

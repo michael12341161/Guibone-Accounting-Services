@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/client_service_access.php';
 require_once __DIR__ . '/service_type_helpers.php';
+require_once __DIR__ . '/appointment_status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -134,30 +135,6 @@ function appointmentHasDescriptionColumn(PDO $conn): bool {
     }
 
     return $cached;
-}
-
-function processingDocumentCatalog(): array {
-    return [
-        'business_permit' => 'Business Permit',
-        'dti' => 'DTI',
-        'sec' => 'SEC',
-        'bir' => 'BIR',
-        'philhealth' => 'PhilHealth',
-        'pag_ibig' => 'Pag-IBIG',
-        'sss' => 'SSS',
-    ];
-}
-
-function normalizeProcessingDocumentKey(string $value): string {
-    $normalized = strtolower(trim($value));
-    $normalized = preg_replace('/[^a-z0-9]+/', '_', $normalized);
-    $normalized = trim((string)$normalized, '_');
-
-    if ($normalized === 'businesspermit') {
-        return 'business_permit';
-    }
-
-    return $normalized;
 }
 
 function resolveProcessingDocuments($value): array {

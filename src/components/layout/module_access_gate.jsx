@@ -14,11 +14,13 @@ import {
   hasFeatureActionAccess,
   hasModuleAccess,
   MODULE_ACCESS_DENIED_MESSAGE,
+  MODULE_ACCESS_VIEW,
+  resolveModuleAccessView,
 } from "../../utils/module_permissions";
 
 export function ModuleAccessGate({ moduleKey, actionKey = null, children }) {
   const { user, role, isAuthReady } = useAuth();
-  const { permissions, isLoading, error, refreshPermissions } = useModulePermissions();
+  const { permissions, isLoading, isConfirmed, error, refreshPermissions } = useModulePermissions();
   const location = useLocation();
   const navigate = useNavigate();
   const [requesting, setRequesting] = useState(false);
@@ -34,35 +36,38 @@ export function ModuleAccessGate({ moduleKey, actionKey = null, children }) {
     return actionLabel ? `${featureLabel}: ${actionLabel}` : featureLabel;
   }, [actionKey, moduleKey]);
 
-  if ((!isAuthReady && !hasResolvedUser) || (hasResolvedUser && !permissions && !error)) {
-    return (
-      <div className="py-8">
-        <RouteLoadingPanel />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  if (isLoading && !permissions) {
-    return (
-      <div className="py-8">
-        <RouteLoadingPanel />
-      </div>
-    );
-  }
-
   const hasAccess = actionKey
     ? hasFeatureActionAccess(user, moduleKey, actionKey, permissions)
     : hasModuleAccess(user, moduleKey, permissions);
 
-  if (hasAccess) {
+  const view = resolveModuleAccessView({
+    isAuthReady,
+    hasResolvedUser,
+    hasUser: Boolean(user),
+    hasPermissions: Boolean(permissions),
+    isPermissionsLoading: isLoading,
+    isPermissionsConfirmed: isConfirmed,
+    hasError: Boolean(error),
+    hasAccess,
+  });
+
+  if (view === MODULE_ACCESS_VIEW.LOADING) {
+    return (
+      <div className="py-8">
+        <RouteLoadingPanel />
+      </div>
+    );
+  }
+
+  if (view === MODULE_ACCESS_VIEW.LOGIN) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (view === MODULE_ACCESS_VIEW.GRANTED) {
     return children;
   }
 
-  if (error && !permissions) {
+  if (view === MODULE_ACCESS_VIEW.ERROR) {
     return (
       <div className="flex min-h-[420px] items-center justify-center py-8">
         <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">

@@ -260,6 +260,22 @@ function monitoring_change_install(PDO $conn): bool
 }
 
 /**
+ * Disables the counter signal, and with it the auto-created counter table.
+ *
+ * The schema is meant to be exactly what `database/monitoring.sql` declares, so
+ * this module is no longer allowed to add a table and 36 triggers to it behind
+ * the operator's back. Turning this on is the whole opt-out: the install path
+ * below never runs, and every caller falls through to the checksum aggregates in
+ * system_changes.php, which stay correct but cost a scan per poll instead of a
+ * primary-key lookup.
+ *
+ * Set this to false to restore the fast path. Nothing else has to change -
+ * monitoring_change_install() recreates the table and the triggers on the next
+ * request.
+ */
+const MONITORING_CHANGE_SIGNAL_DISABLED = true;
+
+/**
  * True when the probe may trust the counters.
  *
  * Resolved once per request. The full trigger comparison reads
@@ -270,6 +286,12 @@ function monitoring_change_install(PDO $conn): bool
 function monitoring_change_signal_ready(PDO $conn): bool
 {
     static $ready = null;
+
+    // Checked before the cache so the opt-out cannot be bypassed by an earlier
+    // call in the same request having already resolved to true.
+    if (MONITORING_CHANGE_SIGNAL_DISABLED) {
+        return false;
+    }
 
     if ($ready !== null) {
         return $ready;

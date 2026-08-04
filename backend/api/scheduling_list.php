@@ -4,6 +4,7 @@ monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/service_type_helpers.php';
+require_once __DIR__ . '/consultation_action_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -56,29 +57,6 @@ function readDescriptionMetaValue(string $text, string $key): ?string {
     }
 
     return $values[count($values) - 1];
-}
-
-function resolveConsultationActionColumn(PDO $conn): ?string {
-    static $cached = null;
-    if ($cached !== null) {
-        return $cached !== '' ? $cached : null;
-    }
-
-    foreach (['action_by', 'User_ID'] as $column) {
-        try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `consultation` LIKE :column');
-            $stmt->execute([':column' => $column]);
-            if ($stmt->fetch(PDO::FETCH_ASSOC)) {
-                $cached = $column;
-                return $cached;
-            }
-        } catch (Throwable $__) {
-            // Try the next candidate.
-        }
-    }
-
-    $cached = '';
-    return null;
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {

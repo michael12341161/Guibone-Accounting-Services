@@ -9,6 +9,12 @@ import { fetchPhilippinePublicHolidays, getCalendarYearsFromRange } from "../ser
 import { normalizeTaskStatusLabel } from "../utils/task_deadline";
 import { formatDate } from "../utils/helpers";
 import {
+  ANNOUNCEMENT_AUDIENCE,
+  ANNOUNCEMENT_AUDIENCE_OPTIONS,
+  getAnnouncementAudienceLabel,
+  normalizeAnnouncementAudience,
+} from "../utils/announcement_audience";
+import {
   formatStepDateTime,
   parseStepCompletionTimestamps,
   parseStepRemarkTimestamps,
@@ -526,13 +532,20 @@ export default function Calendar() {
     id: null,
     title: "",
     description: "",
+    audience: ANNOUNCEMENT_AUDIENCE.ALL,
     startDate: "",
   });
 
   const openCreate = () => {
     setError("");
     setEditorMode("create");
-    setEditorForm({ id: null, title: "", description: "", startDate: "" });
+    setEditorForm({
+      id: null,
+      title: "",
+      description: "",
+      audience: ANNOUNCEMENT_AUDIENCE.ALL,
+      startDate: "",
+    });
     setEditorOpen(true);
   };
 
@@ -543,6 +556,7 @@ export default function Calendar() {
       id: evt.id,
       title: evt.title || "Announcement",
       description: evt.description || "",
+      audience: normalizeAnnouncementAudience(evt.audience),
       startDate: String(evt.start || "").slice(0, 10),
     });
 
@@ -571,11 +585,14 @@ export default function Calendar() {
       // Use a single date if provided; otherwise allow empty (announcement without a calendar date)
       const start_date = editorForm.startDate ? editorForm.startDate : null;
 
+      const audience = normalizeAnnouncementAudience(editorForm.audience);
+
       if (editorMode === "edit" && editorForm.id) {
         await api.post("announcement_update.php", {
           id: Number(editorForm.id),
           title: editorForm.title.trim(),
           description: editorForm.description || "",
+          audience,
           start_date,
           end_date: null,
         });
@@ -583,6 +600,7 @@ export default function Calendar() {
         await api.post("announcement_create.php", {
           title: editorForm.title.trim(),
           description: editorForm.description || "",
+          audience,
           start_date,
           end_date: null,
           created_by: sessionUser?.id || null,
@@ -619,7 +637,7 @@ export default function Calendar() {
     return () => {
       alive = false;
     };
-  }, [sessionUser]);
+  }, [sessionUser, setError]);
 
   useEffect(() => {
     if (!isSecretary && !isAccountant && !isAdmin) return;
@@ -704,7 +722,7 @@ export default function Calendar() {
       alive = false;
       window.clearInterval(intv);
     };
-  }, [canViewTaskCalendar]);
+  }, [canViewTaskCalendar, setError]);
 
   // Build task events for secretary, accountant, and admin
   const taskEvents = useMemo(() => {
@@ -780,6 +798,7 @@ export default function Calendar() {
           extendedProps: {
             kind: "announcement",
             description: a.description || "",
+            audience: normalizeAnnouncementAudience(a.audience),
             start,
             end: end || start,
             allDay,
@@ -866,6 +885,7 @@ export default function Calendar() {
         id: info.event.extendedProps?._rawId || info.event.id,
         title: info.event.title,
         description: info.event.extendedProps?.description || "",
+        audience: info.event.extendedProps?.audience || ANNOUNCEMENT_AUDIENCE.ALL,
         start: info.event.extendedProps?.start || info.event.startStr,
         end: info.event.extendedProps?.end || info.event.endStr || info.event.startStr,
         allDay: !!info.event.allDay,
@@ -977,7 +997,7 @@ export default function Calendar() {
     const client = t?.client_name || "";
 
     return (
-      <div className="acct-event" title={client ? `${title} â€” ${client}` : title}>
+      <div className="acct-event" title={client ? `${title} — ${client}` : title}>
         <div className="acct-event-title">{title}</div>
         {client ? <div className="acct-event-client">{client}</div> : null}
       </div>
@@ -1444,6 +1464,17 @@ export default function Calendar() {
                         </div>
                       </div>
 
+                      {/* Admin and secretary receive every announcement so they can still
+                          edit one addressed to clients - this says who it actually reaches. */}
+                      {activeTask.kind === "announcement" && canManageCalendar ? (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
+                          <div className="text-[11px] uppercase tracking-wide text-slate-500">Posted to</div>
+                          <div className="mt-1 text-sm text-slate-800">
+                            {getAnnouncementAudienceLabel(activeTask.audience)}
+                          </div>
+                        </div>
+                      ) : null}
+
                       <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
                         <div className="text-[11px] uppercase tracking-wide text-slate-500">
                           {activeTask.kind === "holiday" ? "Holiday name" : "Description"}
@@ -1526,7 +1557,7 @@ export default function Calendar() {
                   {editorMode === "edit" ? "Edit" : "Add"} Announcement
                 </h3>
                 <div className="mt-1 text-xs text-slate-500">
-                  Title, description, and optional date/time.
+                  Title, description, who it reaches, and an optional date.
                 </div>
               </div>
               <button
@@ -1559,6 +1590,31 @@ export default function Calendar() {
                   onChange={(e) => setEditorForm((f) => ({ ...f, description: e.target.value }))}
                   placeholder="Optional details"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700" htmlFor="announcement-audience">
+                  Post to
+                </label>
+                <select
+                  id="announcement-audience"
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                  value={normalizeAnnouncementAudience(editorForm.audience)}
+                  onChange={(e) => setEditorForm((f) => ({ ...f, audience: e.target.value }))}
+                >
+                  {ANNOUNCEMENT_AUDIENCE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="mt-1 text-[11px] text-slate-500">
+                  {
+                    ANNOUNCEMENT_AUDIENCE_OPTIONS.find(
+                      (option) => option.value === normalizeAnnouncementAudience(editorForm.audience)
+                    )?.hint
+                  }
+                </div>
               </div>
 
               <div>

@@ -120,12 +120,17 @@ switch ($category) {
     // any signed-in user may load one - but only if it is a registered avatar.
     case 'profile_images':
         $lookup = $conn->prepare(
-            'SELECT 1 FROM user   WHERE Profile_Image = :path
+            // One placeholder per branch of the UNION: native prepared
+            // statements reject a repeated name.
+            'SELECT 1 FROM user   WHERE Profile_Image = :user_path
               UNION ALL
-             SELECT 1 FROM client WHERE Profile_Image = :path
+             SELECT 1 FROM client WHERE Profile_Image = :client_path
               LIMIT 1'
         );
-        $lookup->execute([':path' => $normalized]);
+        $lookup->execute([
+            ':user_path' => $normalized,
+            ':client_path' => $normalized,
+        ]);
         if (!$lookup->fetchColumn()) {
             fail(404, 'File not found');
         }

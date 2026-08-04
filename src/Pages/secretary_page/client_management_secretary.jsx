@@ -22,7 +22,6 @@ import {
   checkRegistrationEmailAvailability,
   requestModuleAccess,
 } from "../../services/api";
-import { buildBusinessAddress } from "../../utils/business_location";
 import {
   getClientFullName as fullName,
   normalizeMiddleName,
@@ -47,8 +46,30 @@ import {
   CLIENT_TIN_DUPLICATE_MESSAGE,
   validateClientValues,
 } from "../../utils/client_form_validation";
+import {
+  isValidEmailCandidate,
+  normalizeEmail,
+  normalizeTin,
+  normalizeIdValue,
+  createEmptyForm,
+  createEmptyBusinessAddress,
+  getStatusPillClass,
+  getTradeName,
+  getBusinessLocation,
+  hasMissingBusinessPermit,
+  hasBusinessDetails,
+  formatDocumentTypeLabel,
+  buildBusinessTypeOptions,
+} from "../shared/client_management_helpers";
+import {
+  CLIENT_LIST_PARAMS,
+  EMAIL_CHECK_DEBOUNCE_MS,
+  FALLBACK_BUSINESS_TYPES,
+  FALLBACK_CIVIL_STATUS_TYPES,
+  FALLBACK_DOCUMENT_TYPES,
+  PAGE_SIZE,
+} from "../shared/client_management_helpers";
 
-const PAGE_SIZE = 10;
 const ADD_FIELD_BASE_CLASS =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/30";
 const ADD_FIELD_ERROR_CLASS =
@@ -57,72 +78,6 @@ const EDIT_FIELD_BASE_CLASS =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30";
 const EDIT_FIELD_ERROR_CLASS =
   "w-full rounded-lg border border-rose-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-500/30";
-const EMAIL_CHECK_DEBOUNCE_MS = 400;
-const FALLBACK_BUSINESS_TYPES = [
-  { id: 1, name: "Sole Proprietor" },
-  { id: 2, name: "Partnership" },
-  { id: 3, name: "Corporation" },
-];
-const FALLBACK_CIVIL_STATUS_TYPES = [
-  { id: 1, name: "Single" },
-  { id: 2, name: "Married" },
-  { id: 3, name: "Widowed" },
-  { id: 4, name: "Separated" },
-  { id: 5, name: "Divorced" },
-  { id: 6, name: "Annulled" },
-];
-const FALLBACK_DOCUMENT_TYPES = [
-  { id: 1, name: "valid_id" },
-  { id: 2, name: "birth_certificate" },
-  { id: 3, name: "marriage_contract" },
-  { id: 4, name: "business_permit" },
-  { id: 5, name: "dti" },
-  { id: 6, name: "sec" },
-  { id: 7, name: "bir" },
-  { id: 9, name: "philhealth" },
-  { id: 10, name: "pag_ibig" },
-  { id: 8, name: "sss" },
-];
-const CLIENT_LIST_PARAMS = { exclude_unapproved_self_signup: 1 };
-
-function isValidEmailCandidate(value) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value ?? "").trim());
-}
-
-function createEmptyForm() {
-  return {
-    first_name: "",
-    middle_name: "",
-    last_name: "",
-    email: "",
-    phone: "",
-    date_of_birth: "",
-    civil_status_type_id: "",
-    province: "",
-    municipality: "",
-    postal_code: "",
-    barangay: "",
-    street_address: "",
-    tin_no: "",
-    status_id: "1",
-    user_password: "",
-    business: {
-      trade_name: "",
-      business_name: "",
-      business_type_id: "",
-      business_province: "",
-      business_municipality: "",
-      business_postal_code: "",
-      business_barangay: "",
-      business_street_address: "",
-      email_address: "",
-      tin_number: "",
-      contact_number: "",
-      type_of_business: "",
-    },
-  };
-}
-
 function createEmptyAddressSelection() {
   return {
     province: "",
@@ -131,24 +86,6 @@ function createEmptyAddressSelection() {
     postalCode: "",
     country: "Philippines",
   };
-}
-
-function createEmptyBusinessAddress() {
-  return {
-    street: "",
-    barangay: "",
-    city: "",
-    province: "",
-    postalCode: "",
-    country: "Philippines",
-  };
-}
-
-function getStatusPillClass(status) {
-  const statusText = String(status || "-").toLowerCase();
-  if (statusText === "active") return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  if (statusText === "-") return "bg-slate-50 text-slate-600 border-slate-200";
-  return "bg-rose-50 text-rose-700 border-rose-200";
 }
 
 function createAddressSelectionFromRecord({ province, municipality, barangay }) {
@@ -168,99 +105,6 @@ function createAddressSelectionFromRecord({ province, municipality, barangay }) 
     city: cityCode,
     barangay: barangayCode,
   };
-}
-
-function normalizeEmail(value) {
-  return String(value || "").trim().toLowerCase();
-}
-
-function normalizeTin(value) {
-  return String(value || "").trim();
-}
-
-function normalizeIdValue(value) {
-  const parsed = Number.parseInt(String(value ?? "").trim(), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
-function getTradeName(client) {
-  return String(client?.business_trade_name || client?.business_brand || client?.business?.trade_name || "").trim();
-}
-
-function getBusinessLocation(client) {
-  return buildBusinessAddress(client);
-}
-
-function hasUploadedBusinessPermit(client) {
-  const value = client?.has_business_permit;
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") return value > 0;
-
-  const normalized = String(value ?? "").trim().toLowerCase();
-  return ["1", "true", "yes", "y"].includes(normalized);
-}
-
-function hasMissingBusinessPermit(client) {
-  return !hasUploadedBusinessPermit(client);
-}
-
-function hasBusinessDetails(business) {
-  return [
-    business?.trade_name,
-    business?.business_street_address,
-    business?.business_barangay,
-    business?.business_municipality,
-    business?.business_province,
-    business?.business_postal_code,
-    business?.email_address,
-    business?.tin_number,
-    business?.contact_number,
-    business?.business_type_id,
-  ].some((value) => String(value ?? "").trim() !== "");
-}
-
-function formatDocumentTypeLabel(value) {
-  const raw = String(value || "").trim().toLowerCase();
-  if (raw === "valid_id") return "Valid ID";
-  if (raw === "birth_certificate") return "PSA Birth Certificate";
-  if (raw === "marriage_contract") return "Marriage Contract (if applicable)";
-  if (raw === "business_permit") return "Business Permit";
-  if (raw === "dti") return "DTI";
-  if (raw === "sec") return "SEC";
-  if (raw === "bir") return "BIR";
-  if (raw === "philhealth") return "PhilHealth";
-  if (raw === "pag_ibig" || raw === "pagibig") return "Pag-IBIG";
-  if (raw === "sss") return "SSS";
-  return raw
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function buildBusinessTypeOptions(businessTypes, clients) {
-  const ordered = [];
-  const seen = new Set();
-  const extras = [];
-  const addOrdered = (value) => {
-    const normalized = String(value || "").trim();
-    const key = normalized.toLowerCase();
-    if (!normalized || seen.has(key)) return;
-    seen.add(key);
-    ordered.push(normalized);
-  };
-  const addExtra = (value) => {
-    const normalized = String(value || "").trim();
-    const key = normalized.toLowerCase();
-    if (!normalized || seen.has(key)) return;
-    seen.add(key);
-    extras.push(normalized);
-  };
-
-  businessTypes.forEach((option) => addOrdered(option?.name));
-  clients.forEach((client) => addExtra(client?.business_type || client?.business?.business_name || ""));
-
-  return ["All", ...ordered, ...extras.sort((a, b) => a.localeCompare(b))];
 }
 
 function buildClientPayload(values, businessTypes, overrides = {}) {
@@ -971,7 +815,7 @@ export default function ClientManagementSecretary() {
       setError("");
       setSuccess("");
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     if (canAddNewClient || !addOpen) {
@@ -986,7 +830,7 @@ export default function ClientManagementSecretary() {
     setEditingClient(null);
     setError("");
     setSuccess("");
-  }, [addOpen, canAddNewClient]);
+  }, [addOpen, canAddNewClient, setError]);
 
   const handleChange = useCallback((event) => {
     const { name, value } = event.target;
@@ -1038,7 +882,7 @@ export default function ClientManagementSecretary() {
   const closeAddModal = useCallback(() => {
     setAddOpen(false);
     setError("");
-  }, []);
+  }, [setError]);
 
   const closeEditModal = useCallback(() => {
     setEditOpen(false);
@@ -1062,6 +906,7 @@ export default function ClientManagementSecretary() {
     civilStatusTypes.length,
     documentTypes.length,
     fetchFormOptions,
+    setError,
   ]);
 
   const closeViewModal = () => {
@@ -1209,6 +1054,7 @@ export default function ClientManagementSecretary() {
     clients,
     fetchClients,
     uploadClientDocuments,
+    setError,
   ]);
 
   const onOpenEdit = async (client) => {
@@ -1554,7 +1400,7 @@ export default function ClientManagementSecretary() {
     } finally {
       setStatusActionClientId(null);
     }
-  }, [canSetClientAccountStatus]);
+  }, [canSetClientAccountStatus, setError]);
 
   const businessTypeOptions = useMemo(() => {
     return buildBusinessTypeOptions(businessTypes, clients);

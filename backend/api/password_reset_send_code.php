@@ -9,9 +9,7 @@ require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
 
 // PHPMailer (bundled in project)
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;

@@ -7,6 +7,7 @@ require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/client_service_access.php';
 require_once __DIR__ . '/consultation_slot_helpers.php';
 require_once __DIR__ . '/appointment_email_helpers.php';
+require_once __DIR__ . '/consultation_action_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -18,29 +19,6 @@ function respond($code, $payload) {
 
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
-}
-
-function resolveConsultationActionColumn(PDO $conn): ?string {
-    static $cached = null;
-    if ($cached !== null) {
-        return $cached !== '' ? $cached : null;
-    }
-
-    foreach (['action_by', 'User_ID'] as $column) {
-        try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `consultation` LIKE :column');
-            $stmt->execute([':column' => $column]);
-            if ($stmt->fetch(PDO::FETCH_ASSOC)) {
-                $cached = $column;
-                return $cached;
-            }
-        } catch (Throwable $__) {
-            // Try the next candidate.
-        }
-    }
-
-    $cached = '';
-    return null;
 }
 
 function resolveClientId(PDO $conn, int $clientId, string $clientUsername): int {

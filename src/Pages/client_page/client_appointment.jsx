@@ -2204,7 +2204,7 @@ export default function ClientAppointment() {
         </div>
 
         {loadingAppointments ? (
-          <div className="p-6 text-sm text-slate-600">Loading appointmentsâ€¦</div>
+          <div className="p-6 text-sm text-slate-600">Loading appointments…</div>
         ) : appointments.length === 0 ? (
           <div className="p-6 text-sm text-slate-600">
             No appointments or consultations found.
@@ -2215,6 +2215,9 @@ export default function ClientAppointment() {
               <table className="min-w-full text-sm table-fixed">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
+                    <th className="w-14 text-left font-semibold px-4 py-3 align-middle">
+                      #
+                    </th>
                     <th className="text-left font-semibold px-4 py-3 align-middle">
                       Services
                     </th>
@@ -2436,6 +2439,9 @@ export default function ClientAppointment() {
 
                   return (
                     <tr key={id} className="hover:bg-slate-50/50">
+                      <td className="px-4 py-3 text-slate-800 align-middle">
+                        {appointmentStartIndex + idx + 1}
+                      </td>
                       <td className="px-4 py-3 text-slate-800 align-middle">
                         <div>{service}</div>
                         {/* The table mixes both request kinds, so name the kind

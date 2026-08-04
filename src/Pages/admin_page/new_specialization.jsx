@@ -293,6 +293,12 @@ export default function NewSpecialization() {
   const columns = useMemo(
     () => [
       {
+        key: "index",
+        header: "#",
+        width: "6%",
+        render: (_value, _row, rowIndex) => rowIndex + 1,
+      },
+      {
         key: "name",
         header: "Specialization",
         render: (value, row) => (

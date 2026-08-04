@@ -1,8 +1,6 @@
 <?php
 require_once __DIR__ . '/employee_specialization.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 if (!function_exists('monitoring_appointment_email_meta_value')) {
     function monitoring_appointment_email_meta_value(string $source, string $key): string

@@ -32,13 +32,36 @@ import {
   toDateTimeLocalInput,
   uploadTaskStepFile,
 } from "../../utils/task_step_activity";
+import {
+  ARCHIVED_TAG_RE,
+  PriorityBadge,
+  SECRETARY_ARCHIVED_TAG_RE,
+  extractMetaFromDescription,
+  formatDate,
+  formatStepNumberLabel,
+  getAssignedStepsForRole,
+  getDeadline,
+  getNextOpenStepIndex,
+  getProgress,
+  getTaskKey,
+  isAccountantUser,
+  isHistoryTask,
+  isSecretaryUser,
+  parseCompletedStepNumbers,
+  parsePendingStepNumbers,
+  parseTaskSteps,
+  roleCanCompleteStep,
+  setCompletedStepNumbers,
+  setPendingStepNumbers,
+  setProgress,
+  stepAssigneeLabel,
+  stepAssigneeTone,
+} from "../shared/task_step_helpers";
+import {
+  cleanDescription,
+  shouldCloseStepsPanel,
+} from "../shared/work_update_helpers";
 
-const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*(.*)$/i;
-const STEP_DONE_RE = /^\s*\[StepDone\]\s*([^\r\n]*)\s*$/i;
-const STEP_PENDING_RE = /^\s*\[StepPending\]\s*([^\r\n]*)\s*$/i;
-const PROGRESS_RE = /^\s*\[Progress\]\s*(\d{1,3})\s*$/i;
-const ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
-const SECRETARY_ARCHIVED_TAG_RE = /^\s*\[SecretaryArchived\]\s*(?:1|true|yes)?\s*$/i;
 const MY_TASKS_LIST_PARAMS = Object.freeze({ view: "my_tasks" });
 
 const fetchMyTasks = (config = {}) =>
@@ -50,43 +73,6 @@ const fetchMyTasks = (config = {}) =>
       ...(config?.params || {}),
     },
   });
-
-const normalizeStepAssignee = (value, fallback = "accountant") => {
-  const v = String(value || "").trim().toLowerCase();
-  if (v === "owner" || v === "admin") return "owner";
-  if (v === "accountant") return "accountant";
-  if (v === "secretary") return "secretary";
-  if (fallback === "owner") return "owner";
-  if (fallback === "secretary") return "secretary";
-  return "accountant";
-};
-
-const stepAssigneeLabel = (assignee) => {
-  const normalized = normalizeStepAssignee(assignee);
-  if (normalized === "owner") return "Owner";
-  if (normalized === "secretary") return "Secretary";
-  return "Accountant";
-};
-
-const stepAssigneeTone = (assignee) => {
-  const normalized = normalizeStepAssignee(assignee);
-  if (normalized === "owner") {
-    return {
-      wrap: "border-sky-200 bg-sky-50 text-sky-700",
-      icon: "bg-sky-100 text-sky-700",
-    };
-  }
-  if (normalized === "secretary") {
-    return {
-      wrap: "border-amber-200 bg-amber-50 text-amber-700",
-      icon: "bg-amber-100 text-amber-700",
-    };
-  }
-  return {
-    wrap: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    icon: "bg-emerald-100 text-emerald-700",
-  };
-};
 
 function StepAssigneeIdentity({ assignee }) {
   const label = stepAssigneeLabel(assignee);
@@ -103,167 +89,6 @@ function StepAssigneeIdentity({ assignee }) {
     </span>
   );
 }
-
-const getUserRole = (userLike) => String(userLike?.role || "").trim().toLowerCase();
-const isSecretaryUser = (userLike) => getUserRole(userLike) === "secretary";
-const isAccountantUser = (userLike) => getUserRole(userLike) === "accountant";
-
-const parseTaskSteps = (descriptionRaw) => {
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const extracted = [];
-
-  for (const line of lines) {
-    const match = String(line || "").match(STEP_LINE_RE);
-    if (!match) continue;
-    const text = String(match[3] || "").trim();
-    if (!text) continue;
-    extracted.push({
-      assignee: normalizeStepAssignee(match[2], "accountant"),
-      text,
-    });
-  }
-
-  return extracted.map((step, index) => ({
-    number: index + 1,
-    assignee: step.assignee,
-    text: step.text,
-  }));
-};
-
-const parseTaggedStepNumbers = (descriptionRaw, matcher) => {
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const set = new Set();
-
-  for (const line of lines) {
-    const match = String(line || "").match(matcher);
-    if (!match) continue;
-    const values = String(match[1] || "")
-      .split(/[,\s]+/)
-      .map((token) => parseInt(token, 10))
-      .filter((n) => Number.isInteger(n) && n > 0);
-    values.forEach((n) => set.add(n));
-  }
-
-  return set;
-};
-
-const parseCompletedStepNumbers = (descriptionRaw) => parseTaggedStepNumbers(descriptionRaw, STEP_DONE_RE);
-const parsePendingStepNumbers = (descriptionRaw) => parseTaggedStepNumbers(descriptionRaw, STEP_PENDING_RE);
-
-const extractProgress = (descriptionRaw) => {
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  for (const line of lines) {
-    const match = String(line || "").match(PROGRESS_RE);
-    if (!match) continue;
-    const progress = parseInt(match[1], 10);
-    if (!Number.isFinite(progress)) return 0;
-    return Math.max(0, Math.min(100, progress));
-  }
-  return 0;
-};
-
-const setTaggedStepNumbers = (descriptionRaw, matcher, tag, stepSet) => {
-  const numbers = Array.from(stepSet || [])
-    .map((n) => parseInt(n, 10))
-    .filter((n) => Number.isInteger(n) && n > 0)
-    .sort((a, b) => a - b);
-
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const nextLines = [];
-  let written = false;
-
-  for (const line of lines) {
-    if (matcher.test(String(line || ""))) {
-      if (!written && numbers.length > 0) {
-        nextLines.push(`[${tag}] ${numbers.join(",")}`);
-        written = true;
-      }
-      continue;
-    }
-    nextLines.push(line);
-  }
-
-  if (!written && numbers.length > 0) {
-    while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
-      nextLines.pop();
-    }
-    nextLines.push(`[${tag}] ${numbers.join(",")}`);
-  }
-
-  return nextLines.join("\n").trim();
-};
-
-const setCompletedStepNumbers = (descriptionRaw, completedSet) =>
-  setTaggedStepNumbers(descriptionRaw, STEP_DONE_RE, "StepDone", completedSet);
-
-const setPendingStepNumbers = (descriptionRaw, pendingSet) =>
-  setTaggedStepNumbers(descriptionRaw, STEP_PENDING_RE, "StepPending", pendingSet);
-
-const setProgress = (descriptionRaw, progressRaw) => {
-  const progress = Math.max(0, Math.min(100, parseInt(progressRaw, 10) || 0));
-  const lines = String(descriptionRaw || "").split(/\r?\n/);
-  const nextLines = [];
-  let replaced = false;
-
-  for (const line of lines) {
-    if (PROGRESS_RE.test(String(line || ""))) {
-      if (!replaced) {
-        nextLines.push(`[Progress] ${progress}`);
-        replaced = true;
-      }
-      continue;
-    }
-    nextLines.push(line);
-  }
-
-  if (!replaced) {
-    nextLines.unshift(`[Progress] ${progress}`);
-  }
-
-  return nextLines.join("\n").trim();
-};
-
-const roleCanCompleteStep = (stepAssignee, actorRole) => {
-  const stepRole = normalizeStepAssignee(stepAssignee, "accountant");
-  const actor = normalizeStepAssignee(actorRole, "accountant");
-  return stepRole === actor;
-};
-
-const getAssignedStepsForRole = (steps, actorRole) =>
-  (Array.isArray(steps) ? steps : []).filter((step) => roleCanCompleteStep(step?.assignee, actorRole));
-
-const getNextOpenStepIndex = (steps, doneSet, pendingSet, remarkSet) => {
-  const taskSteps = Array.isArray(steps) ? steps : [];
-  const completedSteps = doneSet instanceof Set ? doneSet : new Set(doneSet || []);
-  const pendingSteps = pendingSet instanceof Set ? pendingSet : new Set(pendingSet || []);
-  const remarkedSteps =
-    remarkSet instanceof Set
-      ? remarkSet
-      : new Set(Object.keys(remarkSet || {}).map((stepNumber) => Number.parseInt(stepNumber, 10)).filter(Boolean));
-
-  for (let i = 0; i < taskSteps.length; i++) {
-    const stepNumber = i + 1;
-    if (completedSteps.has(stepNumber)) continue;
-    if (pendingSteps.has(stepNumber)) continue;
-    if (remarkedSteps.has(stepNumber)) continue;
-    return i;
-  }
-
-  return taskSteps.length;
-};
-
-const formatStepNumberLabel = (steps) => {
-  const numbers = (Array.isArray(steps) ? steps : [])
-    .map((step) => Number(step?.number))
-    .filter((value) => Number.isInteger(value) && value > 0);
-
-  if (!numbers.length) return "";
-  if (numbers.length === 1) return `Step ${numbers[0]}`;
-  if (numbers.length === 2) return `Steps ${numbers[0]} and ${numbers[1]}`;
-
-  const preview = numbers.slice(0, 3).join(", ");
-  return `Steps ${preview}${numbers.length > 3 ? ` +${numbers.length - 3}` : ""}`;
-};
 
 // Helpers copied/adapted from secretary task management to keep the same look/behavior
 const statusStyle = (statusRaw) => {
@@ -289,113 +114,6 @@ const StatusBadge = ({ value }) => (
   </span>
 );
 
-const priorityMeta = (priorityRaw) => {
-  const p = String(priorityRaw || "").trim().toLowerCase();
-  if (p === "high" || p === "urgent") {
-    return { label: "High", cls: "bg-rose-50 text-rose-700 border-rose-200" };
-  }
-  if (p === "medium" || p === "normal") {
-    return { label: "Medium", cls: "bg-amber-50 text-amber-800 border-amber-200" };
-  }
-  if (p === "low") {
-    return { label: "Low", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-  }
-  return {
-    label: priorityRaw ? String(priorityRaw) : "—",
-    cls: "bg-slate-50 text-slate-700 border-slate-200",
-  };
-};
-
-const PriorityBadge = ({ value }) => {
-  const meta = priorityMeta(value);
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${meta.cls}`}>
-      <span className="inline-block h-1.5 w-1.5 rounded-full bg-current" />
-      {meta.label}
-    </span>
-  );
-};
-
-const extractMetaFromDescription = (descRaw) => {
-  const desc = String(descRaw || "");
-
-  const get = (key) => {
-    // Supports: [Priority] Medium
-    //          [Deadline] 25/02/2026
-    //          [Progress] 80
-    const re = new RegExp(`^\\s*\\[${key}\\]\\s*(.+?)\\s*$`, "im");
-    const m = desc.match(re);
-    return m?.[1]?.trim() || "";
-  };
-
-  return {
-    priority: get("Priority"),
-    deadline: get("Deadline"),
-    progress: get("Progress"),
-  };
-};
-
-const parseDate = (value) => {
-  if (!value) return null;
-  const v = String(value).trim();
-  if (!v || v === "-") return null;
-
-  // Day-first (dd/mm/yyyy) is resolved before the native parser, because
-  // new Date("03/04/2026") reads it as US month-first. That disagreed with the
-  // calendar's normalizeDueDate for every day <= 12, so the same task showed
-  // two different deadlines depending on the page.
-  const dayFirst = v.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (dayFirst) {
-    const day = Number(dayFirst[1]);
-    const month = Number(dayFirst[2]);
-    const year = Number(dayFirst[3]);
-    const parsed = new Date(year, month - 1, day);
-    // Date silently rolls impossible values over (month 13 became January of
-    // the next year), so confirm every part survived the round trip.
-    if (
-      parsed.getFullYear() === year &&
-      parsed.getMonth() === month - 1 &&
-      parsed.getDate() === day
-    ) {
-      return parsed;
-    }
-    // Not a valid day-first date (e.g. 04/25/2026). Fall through so the native
-    // parser can still read it month-first rather than losing the date.
-  }
-
-  // ISO strings like 2026-02-25, plus anything else the engine understands.
-  const native = new Date(v);
-  return Number.isNaN(native.getTime()) ? null : native;
-};
-
-const formatDate = (value) => {
-  const d = value instanceof Date ? value : parseDate(value);
-  if (!d) return "—";
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
-};
-
-const getDeadline = (task) => {
-  // Prefer explicit fields, otherwise fall back to bracket meta in description.
-  return (
-    task?.deadline ||
-    task?.due_date ||
-    task?.end_date ||
-    extractMetaFromDescription(task?.description)?.deadline ||
-    ""
-  );
-};
-
-const getProgress = (task) => {
-  return extractProgress(task?.description);
-};
-
-const isHistoryTask = (task) => {
-  const status = String(task?.status || "").trim().toLowerCase();
-  return status === "done" || status === "completed";
-};
-
-const getTaskKey = (task) => String(task?.id ?? task?.task_id ?? "").trim();
-
 const isTaskArchived = (task) => {
   const lines = String(task?.description || "").split(/\r?\n/);
   return lines.some((line) =>
@@ -403,84 +121,9 @@ const isTaskArchived = (task) => {
   );
 };
 
-const cleanDescription = (desc) => {
-  let d = String(desc || "");
-
-  // Remove meta lines/segments that are not part of the actual step-by-step tasks.
-  // Supports formats like:
-  // [Progress] 80
-  // [Priority] Medium
-  // [Deadline] 25/02/2026
-  d = d.replace(/^\s*\[(Progress|Priority|Deadline|Done|StepDone|StepPending|Archived|SecretaryArchived|CreatedAt|Appointment_ID)\]\s*.*$/gim, "");
-  d = d.replace(/^\s*\[(StepCompletedAt|StepRemark|StepRemarkAt|StepReadAt|StepContinueAt|StepActivity)\s+\d+\]\s*.*$/gim, "");
-  d = d.replace(/\s*\[Done\]\s*/gi, " ");
-
-  // Remove step-by-step lines from the CARD description preview.
-  // Steps are shown only in the floating "View Steps" card.
-  d = d.replace(/^\s*Step\s*\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*[:\-]\s*.*$/gim, "");
-
-  // Remove inline "Step 1: ... Step 2: ..." segments
-  d = d.replace(/\bStep\s*\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*[:\-]\s*.*?(?=\bStep\s*\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*[:\-]|$)/gis, "");
-
-  return d.trim();
-};
-
 // Extract steps from the RAW description (do not pass through cleanDescription)
 // eslint-disable-next-line no-unused-vars
-const parseSteps = (descRaw) => {
-  const desc = String(descRaw || "").trim();
-  if (!desc) return [];
-
-  // 1) "Step N: ..." lines
-  const stepLines = desc
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const m = l.match(/^\s*Step\s*(\d+)\s*[:\-]\s*(.+)\s*$/i);
-      if (!m) return null;
-      return m[2]?.trim() || "";
-    })
-    .filter(Boolean);
-
-  if (stepLines.length) return stepLines;
-
-  // 2) Numbered/bulleted lines
-  const lines = desc
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const extracted = [];
-  for (const l of lines) {
-    const m = l.match(/^\s*(?:\d+\s*[\.)]|[-*•])\s+(.*)$/);
-    if (m && m[1]) extracted.push(m[1].trim());
-  }
-  if (extracted.length >= 2) return extracted;
-
-  // 3) Inline "Step 1: ... Step 2: ..." in one paragraph
-  const inline = [];
-  const re = /\bStep\s*\d+\s*[:\-]\s*([^]+?)(?=\bStep\s*\d+\s*[:\-]|$)/gi;
-  let match;
-  while ((match = re.exec(desc))) {
-    const v = String(match[1] || "").trim();
-    if (v) inline.push(v);
-  }
-  if (inline.length) return inline;
-
-  // 4) Fallback: split by semicolons
-  if (desc.includes(";")) {
-    const parts = desc
-      .split(";")
-      .map((p) => p.trim())
-      .filter(Boolean);
-    if (parts.length >= 2) return parts;
-  }
-
-  return [];
-};
-
-// (parseSteps moved above)
+// (parseSteps now lives in ../shared/task_step_helpers)
 
 export default function MyTasks() {
   const { user } = useAuth();
@@ -972,6 +615,24 @@ export default function MyTasks() {
       }),
     [tasks, archivedTaskIdSet]
   );
+
+  // The steps card holds its own copy of the task it was opened for, so nothing
+  // closed it when that task left the active list - marking it done, cancelling
+  // it, or a background refresh picking up an archive from another session all
+  // left a finished task sitting on screen. Users hit this after completing a
+  // task and then creating a new one: the card was still showing the old,
+  // completed task.
+  //
+  // The state setters are used directly rather than closeSteps() because a
+  // component-body function in the dependency list would re-run this on every
+  // render; setState identities are stable.
+  useEffect(() => {
+    if (!shouldCloseStepsPanel(stepsOpen, stepsTask, activeTasks)) return;
+    setStepsOpen(false);
+    setStepsTask(null);
+    setStepRemarkEditor(null);
+  }, [stepsOpen, stepsTask, activeTasks]);
+
   const quickStats = useMemo(() => {
     const data = { total: activeTasks.length, pending: 0, declined: 0, progress: 0 };
     activeTasks.forEach((task) => {

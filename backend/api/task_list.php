@@ -7,6 +7,7 @@ require_once __DIR__ . '/client_service_steps_schema.php';
 require_once __DIR__ . '/service_type_helpers.php';
 require_once __DIR__ . '/task_deadline_monitor.php';
 require_once __DIR__ . '/employee_specialization.php';
+require_once __DIR__ . '/task_record_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -199,20 +200,6 @@ function resolveUserDisplayNames(PDO $conn, array $userIds): array {
     }
 
     return $names;
-}
-
-function extractProgress(string $description): int {
-    if (preg_match('/^\s*\[Progress\]\s*(\d{1,3})\s*$/mi', $description, $m)) {
-        $value = (int)$m[1];
-        if ($value < 0) {
-            return 0;
-        }
-        if ($value > 100) {
-            return 100;
-        }
-        return $value;
-    }
-    return 0;
 }
 
 function normalizeTaskStatus(string $statusName, string $description): string {

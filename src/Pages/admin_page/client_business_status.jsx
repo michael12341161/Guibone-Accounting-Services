@@ -147,9 +147,10 @@ export default function ClientBusinessStatusPage() {
   const pageEndIndex = totalRows === 0 ? 0 : Math.min(currentPage * PAGE_SIZE, totalRows);
   const canPrev = currentPage > 1;
   const canNext = currentPage < totalPages;
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
   const paginatedRows = useMemo(
-    () => filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [currentPage, filteredRows]
+    () => filteredRows.slice(startIndex, startIndex + PAGE_SIZE),
+    [filteredRows, startIndex]
   );
 
   useEffect(() => {
@@ -165,9 +166,15 @@ export default function ClientBusinessStatusPage() {
   const columns = useMemo(
     () => [
       {
+        key: "index",
+        header: "#",
+        width: "6%",
+        render: (_value, _row, rowIndex) => startIndex + rowIndex + 1,
+      },
+      {
         key: "client_name",
         header: "Client Name",
-        width: "26%",
+        width: "24%",
         render: (_, row) => (
           <div className="min-w-[180px]">
             <div className="font-medium text-slate-900">{row.client_name}</div>
@@ -178,7 +185,7 @@ export default function ClientBusinessStatusPage() {
       {
         key: "business_name",
         header: "Business Name",
-        width: "24%",
+        width: "22%",
         render: (value) => <span className="break-words">{value || "-"}</span>,
       },
       {
@@ -227,7 +234,7 @@ export default function ClientBusinessStatusPage() {
         ),
       },
     ],
-    [canOpenDocuments, documentButtonLabel, documentsBasePath, navigate]
+    [canOpenDocuments, documentButtonLabel, documentsBasePath, navigate, startIndex]
   );
 
   return (

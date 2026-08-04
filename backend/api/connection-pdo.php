@@ -7,9 +7,39 @@ monitoring_enforce_rate_limit();
     $dbname = getenv('DB_NAME') ?: "dbmonitoring";
 
     try {
-        $conn = new PDO("mysql:host=$servername;dbname=$dbname", $dbusername, $dbpassword);
-        // set the PDO error mode to exception
-        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        // charset is declared explicitly rather than inherited from the server.
+        // This machine already defaults to utf8mb4 so the setting changes
+        // nothing here, but a differently configured server would otherwise
+        // transcode on the wire and corrupt non-ASCII text.
+        //
+        // NOT set: PDO::ATTR_EMULATE_PREPARES => false.
+        //
+        // It is the better default and it was tried. Two preconditions were
+        // checked and cleared: no statement reuses a named placeholder (pinned
+        // by tests/Static/SqlPlaceholderTest.php), and the wire format does not
+        // change, because since PHP 8.1 pdo_mysql returns native column types
+        // under both modes. 185 SELECTs were prepared, bound and executed
+        // natively against this database without a single failure.
+        //
+        // The blocker is elsewhere: MariaDB does not accept parameters in SHOW
+        // statements. `SHOW TABLES LIKE :table` and `SHOW COLUMNS FROM x LIKE
+        // :column` are a syntax error under native prepares, and the runtime
+        // schema introspection below - plus 30 call sites across 18 files -
+        // is built entirely on that pattern. Worse than failing loudly, every
+        // one of those probes is wrapped in a try/catch that treats an error as
+        // "column absent", so turning emulation off degrades silently into
+        // wrong fallbacks rather than crashing.
+        //
+        // Moving emulation off therefore means porting the introspection layer
+        // to information_schema queries first, which do accept parameters.
+        $conn = new PDO(
+            "mysql:host={$servername};dbname={$dbname};charset=utf8mb4",
+            $dbusername,
+            $dbpassword,
+            [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            ]
+        );
     } catch(PDOException $e) {
         error_log('Database connection failed: ' . $e->getMessage());
         http_response_code(500);

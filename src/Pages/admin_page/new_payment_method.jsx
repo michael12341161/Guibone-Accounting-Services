@@ -235,9 +235,15 @@ export default function NewPaymentMethod() {
 
   const columns = [
     {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => rowIndex + 1,
+    },
+    {
       key: "name",
       header: "Name",
-      width: "28%",
+      width: "26%",
       render: (value) => <div className="min-w-[220px] font-medium text-slate-900">{value}</div>,
     },
     {

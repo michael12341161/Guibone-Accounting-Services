@@ -24,7 +24,7 @@ export default function NotificationList({ notifications, onMarkRead }) {
 
   if (!displayNotifications.length) {
     return (
-      <div className="px-4 py-8 text-center text-sm text-slate-500">
+      <div className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
         No notifications yet.
       </div>
     );

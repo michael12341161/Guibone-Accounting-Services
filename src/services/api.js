@@ -1636,30 +1636,12 @@ export async function requestModuleAccess(moduleKey, moduleLabel, config = {}) {
   return response;
 }
 
-export async function switchToClientAccount(clientId, config = {}) {
-  const response = await api.post(
-    "account_switch.php",
-    {
-      action: "start_client_view",
-      client_id: clientId,
-    },
-    config
-  );
-
-  return response;
-}
-
-export async function restoreOriginalAccount(config = {}) {
-  const response = await api.post(
-    "account_switch.php",
-    {
-      action: "restore_original",
-    },
-    config
-  );
-
-  return response;
-}
+// Removed: switchToClientAccount / restoreOriginalAccount. Both posted to
+// account_switch.php, which has never existed in backend/api, and neither was
+// imported anywhere - so the call could not fire. Account switching
+// (impersonating a client) is a security-sensitive feature and needs a
+// deliberate design with its own authorization and audit trail, not a revived
+// stub. Removed 2026-07-31.
 
 export async function fetchCertificateTemplates(config = {}) {
   return api.get("certificate_templates.php", config);

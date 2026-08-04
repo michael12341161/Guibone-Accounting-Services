@@ -10,8 +10,7 @@ import { api } from "../../services/api";
 import { formatStepDateTime, parseStepCompletionTimestamps } from "../../utils/task_step_metadata";
 import { useErrorToastState } from "../../utils/feedback";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
-import ArchiveTasksCompleted from "../admin_page/archive_tasks_completed";
-import ArchiveTasksCompletedSecretary from "../secretary_page/archive_tasks_completed_secretary";
+import ArchiveTasksCompleted from "../shared/ArchiveTasksCompleted";
 
 const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*(.*)$/i;
 const ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
@@ -603,9 +602,15 @@ export default function TasksUpdateHistory() {
         ]
       : []),
     {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => startIndex + rowIndex + 1,
+    },
+    {
       key: "titleLabel",
       header: "Task",
-      width: "24%",
+      width: "22%",
       render: (_, row) => (
         <div className="min-w-0">
           <div className="font-medium text-slate-900">{row.titleLabel}</div>
@@ -899,19 +904,12 @@ export default function TasksUpdateHistory() {
           </button>
         )}
       >
-        {routeRole === "secretary" ? (
-          <ArchiveTasksCompletedSecretary
-            tasks={archivedTaskRows}
-            onRestore={canRestoreTaskHistory ? restoreArchivedTask : null}
-            restoringTaskId={restoreLoadingId}
-          />
-        ) : (
-          <ArchiveTasksCompleted
-            tasks={archivedTaskRows}
-            onRestore={canRestoreTaskHistory ? restoreArchivedTask : null}
-            restoringTaskId={restoreLoadingId}
-          />
-        )}
+        <ArchiveTasksCompleted
+          scope={routeRole === "secretary" ? "secretary" : "admin"}
+          tasks={archivedTaskRows}
+          onRestore={canRestoreTaskHistory ? restoreArchivedTask : null}
+          restoringTaskId={restoreLoadingId}
+        />
       </Modal>
     </div>
   );

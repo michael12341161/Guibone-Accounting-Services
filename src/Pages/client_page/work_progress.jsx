@@ -200,7 +200,7 @@ export default function WorkProgress() {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, [user?.client_id, user?.Client_ID, user?.first_name, user?.middle_name, user?.last_name]);
+  }, [user?.client_id, user?.Client_ID, user?.first_name, user?.middle_name, user?.last_name, setError]);
 
   const normalized = useMemo(() => {
     return (tasks || []).map((t) => {

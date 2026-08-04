@@ -118,7 +118,7 @@ export default function LoginPage() {
 
     setCaptchaError("");
     setSum("");
-  }, [isLoginVerificationEnabled]);
+  }, [isLoginVerificationEnabled, setCaptchaError]);
 
   useEffect(() => {
     const pendingAuthNotice = consumeAuthNotice();

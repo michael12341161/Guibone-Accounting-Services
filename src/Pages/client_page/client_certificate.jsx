@@ -393,7 +393,7 @@ export default function ClientCertificatePage() {
       mounted = false;
       window.clearInterval(intervalId);
     };
-  }, [user?.client_id, user?.Client_ID, user?.first_name, user?.middle_name, user?.last_name]);
+  }, [user?.client_id, user?.Client_ID, user?.first_name, user?.middle_name, user?.last_name, setError]);
 
   const certificateEntries = useMemo(
     () =>

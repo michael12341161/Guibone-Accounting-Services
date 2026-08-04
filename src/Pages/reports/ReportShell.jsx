@@ -84,6 +84,22 @@ export default function ReportShell({
   const canPrev = currentPage > 1;
   const canNext = currentPage < totalPages;
 
+  // The row number is display-only: it counts through the whole report rather
+  // than restarting each page, and stays out of `columns` so exports (which read
+  // row[key] and would only find blanks) keep the report's own shape.
+  const tableColumns = useMemo(
+    () => [
+      {
+        key: "index",
+        header: "#",
+        width: "6%",
+        render: (_value, _row, rowIndex) => startIndex + rowIndex + 1,
+      },
+      ...columns,
+    ],
+    [columns, startIndex]
+  );
+
   const handleExport = useCallback(() => {
     const base = `${safeFilenamePart(exportPrefix)}-${safeFilenamePart(rangeLabel)}`;
     const docTitle = `${title} — ${rangeLabel}`;
@@ -228,7 +244,7 @@ export default function ReportShell({
             </CardHeader>
             <CardContent className="space-y-3">
               <DataTable
-                columns={columns}
+                columns={tableColumns}
                 rows={pagedRows}
                 keyField="id"
                 compact

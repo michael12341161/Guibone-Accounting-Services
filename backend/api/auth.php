@@ -58,16 +58,28 @@ function monitoring_is_allowed_origin(string $origin): bool
         return false;
     }
 
-    if (($scheme === 'http' || $scheme === 'https') && in_array($host, ['localhost', '127.0.0.1'], true)) {
-        return true;
-    }
-
     $currentHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
     if ($currentHost !== '') {
         $currentHost = explode(':', $currentHost)[0];
-        if ($host === $currentHost) {
-            return true;
-        }
+    }
+
+    // Development fallback: trust a localhost origin, but only when this server
+    // is itself being reached locally. On a real deployment HTTP_HOST is the
+    // public domain, so a forged `Origin: http://localhost` no longer passes -
+    // while genuine local development, where both sides are localhost, still
+    // works untouched. Setting ALLOWED_ORIGINS bypasses this branch entirely.
+    $serverIsLocal = in_array($currentHost, ['localhost', '127.0.0.1', '::1'], true);
+    if (
+        $serverIsLocal
+        && ($scheme === 'http' || $scheme === 'https')
+        && in_array($host, ['localhost', '127.0.0.1'], true)
+    ) {
+        return true;
+    }
+
+    // Same-origin requests are always allowed, on any host.
+    if ($currentHost !== '' && $host === $currentHost) {
+        return true;
     }
 
     return false;
@@ -221,6 +233,10 @@ function monitoring_auth_settings_connection(): ?PDO
         $username = getenv('DB_USER') ?: 'root';
         $password = getenv('DB_PASS') ?: '';
 
+        // Options mirror connection-pdo.php deliberately: auth runs on its own
+        // connection, and a session lookup should not be prepared differently
+        // from the queries the endpoint goes on to make. See the note there on
+        // why statement emulation stays on.
         $connection = new PDO(
             "mysql:host={$host};dbname={$database};charset=utf8mb4",
             $username,

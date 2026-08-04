@@ -1,9 +1,7 @@
 <?php
 require_once __DIR__ . '/status_helpers.php';
 require_once __DIR__ . '/employee_specialization.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 const MONITORING_PAYMENT_DEADLINE_TIMEZONE = 'Asia/Manila';
 const MONITORING_PAYMENT_EXTENSION_DAYS = 1;

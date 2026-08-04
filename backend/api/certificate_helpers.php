@@ -4,9 +4,7 @@ monitoring_enforce_rate_limit();
 
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/service_type_helpers.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
 

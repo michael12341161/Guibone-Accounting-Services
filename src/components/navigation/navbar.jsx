@@ -1,5 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ChevronDown, Menu } from "lucide-react";
+import {
+  DROPDOWN_DIVIDER_CLASS,
+  DROPDOWN_ITEM_CLASS,
+  DROPDOWN_ITEM_DANGER_CLASS,
+  DropdownPanel,
+  useHeaderDropdown,
+} from "../UI/dropdown";
 import { cn } from "../../lib/utils";
 
 export function Navbar({
@@ -9,6 +16,8 @@ export function Navbar({
   badge,
   userName,
   profileDisplayName,
+  profileRole,
+  profileMeta,
   avatarSrc,
   onToggleSidebar,
   showSidebarToggle = true,
@@ -18,9 +27,16 @@ export function Navbar({
   profileItems,
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileMenuStyle, setProfileMenuStyle] = useState({ top: 88, right: 16 });
   const profileRootRef = useRef(null);
   const profileButtonRef = useRef(null);
+
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const profileMenuPosition = useHeaderDropdown({
+    open: profileOpen,
+    onClose: closeProfile,
+    anchorRef: profileButtonRef,
+    rootRef: profileRootRef,
+  });
 
   const initials = useMemo(() => {
     return (
@@ -39,6 +55,9 @@ export function Navbar({
     return String(profileDisplayName || userName || "User").trim() || "User";
   }, [profileDisplayName, userName]);
 
+  const resolvedProfileRole = String(profileRole || "").trim();
+  const resolvedProfileMeta = String(profileMeta || "").trim();
+
   const effectiveProfileItems = useMemo(() => {
     if (Array.isArray(profileItems) && profileItems.length > 0) return profileItems;
 
@@ -46,61 +65,6 @@ export function Navbar({
     if (onLogout) defaults.push({ key: "logout", label: "Logout", tone: "danger", onClick: onLogout });
     return defaults;
   }, [profileItems, onLogout]);
-
-  useEffect(() => {
-    if (!profileOpen) return undefined;
-
-    const handleDocClick = (event) => {
-      if (!profileRootRef.current) return;
-      if (!profileRootRef.current.contains(event.target)) {
-        setProfileOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") setProfileOpen(false);
-    };
-
-    document.addEventListener("mousedown", handleDocClick);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleDocClick);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [profileOpen]);
-
-  useEffect(() => {
-    if (!profileOpen) return undefined;
-
-    const handleResize = () => setProfileOpen(false);
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [profileOpen]);
-
-  useEffect(() => {
-    if (!profileOpen) return undefined;
-
-    const updateProfileMenuPosition = () => {
-      if (!profileButtonRef.current) return;
-
-      const rect = profileButtonRef.current.getBoundingClientRect();
-      const viewportPadding = 12;
-
-      setProfileMenuStyle({
-        top: Math.max(viewportPadding, rect.bottom + 10),
-        right: Math.max(viewportPadding, window.innerWidth - rect.right),
-      });
-    };
-
-    updateProfileMenuPosition();
-    window.addEventListener("resize", updateProfileMenuPosition);
-    window.addEventListener("scroll", updateProfileMenuPosition, true);
-
-    return () => {
-      window.removeEventListener("resize", updateProfileMenuPosition);
-      window.removeEventListener("scroll", updateProfileMenuPosition, true);
-    };
-  }, [profileOpen]);
 
   const onClickProfileItem = (item) => {
     item?.onClick?.();
@@ -115,13 +79,15 @@ export function Navbar({
             <button
               type="button"
               className={cn(
-                "inline-flex h-[2.25em] w-[2.25em] shrink-0 items-center justify-center rounded-[0.55em] border border-slate-200 text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
+                "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors",
+                "hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
+                "dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 dark:focus-visible:ring-offset-slate-950",
                 showSidebarToggleOnDesktop ? "" : "lg:hidden"
               )}
               onClick={onToggleSidebar}
               aria-label="Toggle sidebar"
             >
-              <Menu className="h-[1.2em] w-[1.2em]" strokeWidth={1.5} aria-hidden="true" />
+              <Menu className="h-[1.15em] w-[1.15em]" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
 
@@ -130,12 +96,12 @@ export function Navbar({
               <img
                 src={logoSrc}
                 alt={logoAlt}
-                className="h-[2em] w-[2em] shrink-0 rounded-[0.55em] object-contain ring-1 ring-slate-200 dark:ring-slate-700"
+                className="h-9 w-9 shrink-0 rounded-lg object-contain ring-1 ring-slate-200 dark:ring-slate-700"
               />
             )}
             <div className="min-w-0">
               {title && (
-                <div className="truncate text-[0.95em] font-semibold text-slate-800 dark:text-slate-100">
+                <div className="truncate text-[0.95em] font-semibold leading-tight tracking-[-0.01em] text-slate-900 dark:text-slate-50">
                   {title}
                 </div>
               )}
@@ -148,11 +114,17 @@ export function Navbar({
           </div>
         </div>
 
-        <div ref={profileRootRef} className="relative flex shrink-0 items-center gap-2 text-[0.95em] sm:gap-3">
+        <div ref={profileRootRef} className="relative flex shrink-0 items-center text-[0.95em]">
           {rightContent && (
-            <div className="flex items-center gap-2 text-[1em]">
-              {rightContent}
-            </div>
+            <>
+              <div className="flex items-center gap-1.5 text-[1em] sm:gap-2">{rightContent}</div>
+              {/* Separates the workspace-wide actions from the account control,
+                  so the two groups do not read as one undifferentiated row. */}
+              <span
+                aria-hidden="true"
+                className="mx-2.5 hidden h-6 w-px bg-slate-200 dark:bg-slate-700 sm:block"
+              />
+            </>
           )}
 
           <button
@@ -160,104 +132,112 @@ export function Navbar({
             type="button"
             onClick={() => setProfileOpen((open) => !open)}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full border py-[0.12em] pl-[0.12em] pr-2 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
+              "ml-1 inline-flex items-center gap-1.5 rounded-full border p-[3px] pr-2 transition-colors sm:ml-0",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950",
               profileOpen
-                ? "border-slate-300 bg-slate-100 text-slate-800 hover:bg-slate-100 dark:border-slate-600 dark:bg-[var(--theme-hover)] dark:text-slate-100 dark:hover:bg-[var(--theme-hover)]"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[var(--theme-surface)] dark:text-slate-200 dark:hover:bg-[var(--theme-hover)]"
+                ? "border-slate-300 bg-slate-100 dark:border-slate-600 dark:bg-slate-800"
+                : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
             )}
             aria-haspopup="menu"
             aria-expanded={profileOpen}
             aria-label="Open profile menu"
           >
-            <span className="inline-flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full bg-indigo-600 p-[0.12em]">
+            <span className="inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-indigo-600">
               {avatarSrc ? (
                 <img
                   src={avatarSrc}
                   alt={resolvedProfileDisplayName}
-                  className="h-full w-full rounded-full border border-white/15 object-cover"
+                  className="h-full w-full object-cover"
                 />
               ) : (
-                <span className="grid h-full w-full place-items-center rounded-full bg-white/10 text-[1.05em] font-semibold text-white">
-                  {initials}
-                </span>
+                <span className="text-[0.8em] font-semibold text-white">{initials}</span>
               )}
             </span>
             <ChevronDown
               className={cn(
-                "h-4 w-4 text-slate-500 transition-transform duration-200 dark:text-slate-300",
+                "h-4 w-4 text-slate-500 transition-transform duration-200 dark:text-slate-400",
                 profileOpen ? "rotate-180" : ""
               )}
-              strokeWidth={1.8}
+              strokeWidth={2}
               aria-hidden="true"
             />
           </button>
 
           {profileOpen && (
-            <div
-              className="fixed z-[70] w-[14.5rem] max-w-[calc(100vw-0.75rem)] overflow-hidden rounded-[1.35rem] border border-slate-200 bg-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.45)] dark:border-slate-800 dark:bg-slate-950 dark:shadow-[0_28px_80px_-40px_rgba(0,0,0,0.9)]"
-              style={{
-                top: `${profileMenuStyle.top}px`,
-                right: `${profileMenuStyle.right}px`,
-              }}
+            <DropdownPanel
+              position={profileMenuPosition}
+              width="17rem"
+              role="menu"
+              aria-label="Profile menu"
             >
-              <div className="px-3 pb-2.5 pt-3.5 text-center">
-                <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-100 p-1 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+              <div className="flex items-center gap-3 px-4 py-3.5">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-indigo-600 ring-1 ring-slate-900/5 dark:ring-white/10">
                   {avatarSrc ? (
                     <img
                       src={avatarSrc}
                       alt={resolvedProfileDisplayName}
-                      className="h-full w-full rounded-full object-cover"
+                      className="h-full w-full object-cover"
                     />
                   ) : (
-                    <span className="grid h-full w-full place-items-center rounded-full bg-indigo-600 text-[2rem] font-semibold text-white shadow-sm">
-                      {initials}
-                    </span>
+                    <span className="text-sm font-semibold text-white">{initials}</span>
                   )}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold leading-tight text-slate-900 dark:text-slate-50">
+                    {resolvedProfileDisplayName}
+                  </div>
+                  {resolvedProfileRole ? (
+                    <div className="mt-0.5 truncate text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                      {resolvedProfileRole}
+                    </div>
+                  ) : null}
+                  {resolvedProfileMeta ? (
+                    <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                      {resolvedProfileMeta}
+                    </div>
+                  ) : null}
                 </div>
-                <p className="mx-auto mt-2 max-w-[9rem] text-[0.95rem] font-medium leading-5 text-slate-700 dark:text-slate-200">
-                  {resolvedProfileDisplayName}
-                </p>
               </div>
 
-              <div className="border-t border-slate-200 dark:border-slate-800" />
+              <div className={DROPDOWN_DIVIDER_CLASS} />
 
-              <div className="py-1">
+              <div className="py-1.5">
                 {effectiveProfileItems.map((item) => {
                   const isDanger = (item?.tone || "default") === "danger";
                   return (
                     <React.Fragment key={item?.key || item?.label}>
-                      {item?.separatorBefore ? <div className="my-1 border-t border-slate-200 dark:border-slate-800" /> : null}
+                      {item?.separatorBefore ? (
+                        <div className={cn("my-1.5", DROPDOWN_DIVIDER_CLASS)} />
+                      ) : null}
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => onClickProfileItem(item)}
-                        className={cn(
-                          "flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.95rem] transition",
-                          isDanger
-                            ? "text-slate-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-[var(--theme-hover)] dark:hover:text-rose-200"
-                            : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
-                        )}
+                        className={isDanger ? DROPDOWN_ITEM_DANGER_CLASS : DROPDOWN_ITEM_CLASS}
                         aria-label={item?.label}
                       >
                         {item?.icon ? (
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-current">
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-current opacity-80">
                             {item.icon}
                           </span>
                         ) : null}
-                        <span>{item?.label}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{item?.label}</span>
+                          {/* Sits under the label rather than beside it: the
+                              expiry wording is nearly as wide as the item name,
+                              and an inline pill truncated both. */}
+                          {item?.badgeLabel ? (
+                            <span className="mt-0.5 block truncate text-xs font-medium text-rose-600 dark:text-rose-400">
+                              {item.badgeLabel}
+                            </span>
+                          ) : null}
+                        </span>
                       </button>
-
-                      {item?.badgeLabel ? (
-                        <div className="flex justify-center px-3 pb-1.5 pt-0.5">
-                          <span className="inline-flex items-center rounded-[1rem] bg-white px-2 py-1 text-[0.74rem] font-medium uppercase leading-none tracking-[0.02em] text-rose-500 dark:bg-slate-900 dark:text-rose-300">
-                            {item.badgeLabel}
-                          </span>
-                        </div>
-                      ) : null}
                     </React.Fragment>
                   );
                 })}
               </div>
-            </div>
+            </DropdownPanel>
           )}
         </div>
       </div>

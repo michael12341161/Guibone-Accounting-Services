@@ -378,6 +378,8 @@ export default function AccountantLayout({ user, onLogout, children }) {
         title: "Guibone Accounting Services",
         userName: displayName,
         profileDisplayName: displayName,
+        profileRole: "Accountant",
+        profileMeta: user?.email || user?.username || "",
         avatarSrc,
         rightContent: <LayoutHeaderActions />,
         onLogout,

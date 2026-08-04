@@ -8,9 +8,8 @@ require_once __DIR__ . '/account_status_helpers.php';
 require_once __DIR__ . '/management_catalog_settings_helper.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/field_validation_helpers.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/Exception.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/PHPMailer.php';
-require_once __DIR__ . '/../../PHPMailer-master/src/SMTP.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/person_name_helpers.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
 
@@ -20,50 +19,6 @@ function respond($code, $payload) {
     http_response_code($code);
     echo json_encode($payload);
     exit;
-}
-
-function inferNamesFromUsername(string $username): array {
-    $parts = preg_split('/[\s._-]+/', trim($username)) ?: [];
-    $parts = array_values(array_filter(array_map('trim', $parts), function ($value) {
-        return $value !== '';
-    }));
-
-    if (empty($parts)) {
-        return ['', '', ''];
-    }
-
-    $first = ucfirst(strtolower($parts[0]));
-    $middle = '';
-    $last = ucfirst(strtolower($parts[count($parts) - 1]));
-
-    if (count($parts) === 1) {
-        $last = $first;
-    } elseif (count($parts) > 2) {
-        $middle = ucfirst(strtolower(implode(' ', array_slice($parts, 1, -1))));
-    }
-
-    return [$first, $middle, $last];
-}
-
-function normalizeAccountNumber($value): ?string {
-    $raw = trim((string)($value ?? ''));
-    return $raw !== '' ? $raw : null;
-}
-
-function extractGovernmentAccountNumbers(array $employeeDetails): array {
-    $mapping = [
-        1 => normalizeAccountNumber($employeeDetails['sss_account_number'] ?? null),
-        2 => normalizeAccountNumber($employeeDetails['pagibig_account_number'] ?? null),
-        3 => normalizeAccountNumber($employeeDetails['philhealth_account_number'] ?? null),
-    ];
-
-    $result = [];
-    foreach ($mapping as $typeId => $accountNumber) {
-        if ($accountNumber !== null) {
-            $result[(int)$typeId] = $accountNumber;
-        }
-    }
-    return $result;
 }
 
 function buildGovernmentFinancialDetails(array $accountsByType): array {
@@ -135,11 +90,6 @@ function resolveRole(PDO $conn, string $roleRaw): array {
     }
 
     return [0, ''];
-}
-
-function normalizeOptionalString($value): ?string {
-    $raw = trim((string)($value ?? ''));
-    return $raw !== '' ? $raw : null;
 }
 
 function normalizeOptionalDate($value): ?string {

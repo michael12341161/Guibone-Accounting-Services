@@ -1,11 +1,13 @@
-# Contact Form Send Message Functionality
+# TODO
 
-## Steps:
-- [x] 1. Create backend/api/contact_form.php
-- [x] 2. Update src/Pages/landing_page/landing_page.jsx
-- [x] 3. Test submission
+The live, prioritised backlog lives in
+**[system_analysis.md → Priority Action List](system_analysis.md#priority-action-list)**,
+alongside the reasoning and measurements behind each item. Keep it there rather
+than duplicating it here — this file exists only for short-lived scratch notes.
 
-Current: Steps 1-2 complete. Ready for testing.
-- Backend: /backend/api/contact_form.php (PHPMailer)
-- Frontend: landing_page.jsx (fetch POST, feedback states)
-Test: Navigate to landing page (#contact), submit form, check email/console.
+## Completed
+
+### Contact form send-message functionality
+- [x] Create `backend/api/contact_form.php` (PHPMailer)
+- [x] Wire up `src/Pages/landing_page/landing_page.jsx` (POST + feedback states)
+- [x] Test submission — landing page `#contact`

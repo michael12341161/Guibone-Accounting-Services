@@ -227,6 +227,7 @@ export default function TempMailBlockerSection() {
                 <table className="min-w-full table-fixed text-sm">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
+                      <th className="w-14 px-4 py-2 text-left font-medium">#</th>
                       <th className="px-4 py-2 text-left font-medium">Blocked entry</th>
                       <th className="w-28 px-4 py-2 text-left font-medium">Type</th>
                       <th className="w-48 px-4 py-2 text-left font-medium">Added</th>
@@ -234,10 +235,11 @@ export default function TempMailBlockerSection() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {filteredEntries.map((entry) => {
+                    {filteredEntries.map((entry, entryIndex) => {
                       const deleting = deletingId === entry.id;
                       return (
                         <tr key={entry.id}>
+                          <td className="px-4 py-3 text-xs text-slate-600">{entryIndex + 1}</td>
                           <td className="break-all px-4 py-3 font-mono text-xs font-semibold text-slate-800">
                             {entry.value}
                           </td>

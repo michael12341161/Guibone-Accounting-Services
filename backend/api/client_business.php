@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/document_helpers.php';
 require_once __DIR__ . '/status_helpers.php';
+require_once __DIR__ . '/client_record_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -57,24 +58,6 @@ function columnExists(PDO $conn, string $table, string $column): bool {
         }
         return false;
     }
-}
-
-function getBusinessTradeColumn(PDO $conn): string {
-    static $column = null;
-    if ($column !== null) {
-        return $column;
-    }
-
-    try {
-        $check = $conn->query("SHOW COLUMNS FROM business LIKE 'Trade_name'");
-        if ($check && $check->fetch(PDO::FETCH_ASSOC)) {
-            $column = 'Trade_name';
-            return $column;
-        }
-    } catch (Throwable $__) {}
-
-    $column = 'Brand_name';
-    return $column;
 }
 
 try {

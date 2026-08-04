@@ -261,6 +261,12 @@ export default function ApprovedAppointmentsCard({
 
   const columns = [
     {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => rowIndex + 1,
+    },
+    {
       key: "clientName",
       header: "Client Name",
       render: (_, row) => (

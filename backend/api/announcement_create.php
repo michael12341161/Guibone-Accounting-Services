@@ -3,6 +3,7 @@ require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/announcement_audience_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -30,6 +31,7 @@ try {
     $description = isset($data['description']) ? trim((string)$data['description']) : '';
     $startDate = isset($data['start_date']) ? trim((string)$data['start_date']) : '';
     $endDate = isset($data['end_date']) ? trim((string)$data['end_date']) : '';
+    $audience = monitoring_announcement_normalize_audience($data['audience'] ?? null);
     $createdBy = (int)($sessionUser['id'] ?? 0);
 
     if ($title === '' || $description === '') {
@@ -43,14 +45,30 @@ try {
         $createdBy = null;
     }
 
-    $stmt = $conn->prepare('INSERT INTO announcements (title, description, start_date, end_date, created_by) VALUES (:t, :d, :sd, :ed, :cb)');
-    $stmt->execute([
+    // Without the column the insert simply omits it and every announcement
+    // stays visible to everyone, which is what happened before the feature.
+    $hasAudience = monitoring_announcements_have_audience_column($conn);
+
+    $params = [
         ':t' => $title,
         ':d' => $description,
         ':sd' => $startDate,
         ':ed' => $endDate,
         ':cb' => $createdBy,
-    ]);
+    ];
+
+    if ($hasAudience) {
+        $params[':au'] = $audience;
+        $sql = 'INSERT INTO announcements (title, description, audience, start_date, end_date, created_by)
+                VALUES (:t, :d, :au, :sd, :ed, :cb)';
+    } else {
+        $audience = MONITORING_ANNOUNCEMENT_AUDIENCE_ALL;
+        $sql = 'INSERT INTO announcements (title, description, start_date, end_date, created_by)
+                VALUES (:t, :d, :sd, :ed, :cb)';
+    }
+
+    $stmt = $conn->prepare($sql);
+    $stmt->execute($params);
 
     $id = (int)$conn->lastInsertId();
 
@@ -61,6 +79,8 @@ try {
             'id' => $id,
             'title' => $title,
             'description' => $description,
+            'audience' => $audience,
+            'audience_label' => monitoring_announcement_audience_label($audience),
             'start_date' => $startDate,
             'end_date' => $endDate,
             'created_by' => $createdBy,

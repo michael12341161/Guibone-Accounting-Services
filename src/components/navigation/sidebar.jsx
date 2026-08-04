@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
-import { findMatchingNavItem } from "../layout/layout_utils";
+import { findMatchingNavItem, isNavPathActive } from "../layout/layout_utils";
 import { cn } from "../../lib/utils";
 
 function getMatchingGroupKeys(items, pathname) {
@@ -178,22 +178,30 @@ export function Sidebar({
   collapsed = false,
   onExpandFromCollapsed,
   onRequestClose,
+  activePath,
 }) {
   const location = useLocation();
+  // React Router commits a navigation inside `startTransition`, and every page
+  // is `React.lazy`, so React keeps the old tree on screen - old location and
+  // all - until the destination's chunk resolves. `activePath` is the shell's
+  // record of where the reader clicked, which lets the highlight move at click
+  // time instead of a chunk-download later. It falls back to the committed
+  // location for anything the shell did not initiate, such as browser Back.
+  const currentPath = activePath || location.pathname;
   const expandableGroupKeys = useMemo(() => getExpandableGroupKeys(items), [items]);
   const sections = useMemo(() => groupItemsIntoSections(items), [items]);
   const [expandedGroupKey, setExpandedGroupKey] = useState(() => {
-    const matchingGroup = Array.from(getMatchingGroupKeys(items, location.pathname))[0];
+    const matchingGroup = Array.from(getMatchingGroupKeys(items, currentPath))[0];
     return matchingGroup || null;
   });
-  const lastPathnameRef = useRef(location.pathname);
+  const lastPathnameRef = useRef(currentPath);
 
   useEffect(() => {
-    const nextOpenGroupKey = Array.from(getMatchingGroupKeys(items, location.pathname))[0] || null;
+    const nextOpenGroupKey = Array.from(getMatchingGroupKeys(items, currentPath))[0] || null;
     // `items` changes identity whenever the attention badges poll, so only an
     // actual navigation may collapse a group the reader opened by hand.
-    const navigated = lastPathnameRef.current !== location.pathname;
-    lastPathnameRef.current = location.pathname;
+    const navigated = lastPathnameRef.current !== currentPath;
+    lastPathnameRef.current = currentPath;
 
     setExpandedGroupKey((current) => {
       if (nextOpenGroupKey) {
@@ -215,7 +223,7 @@ export function Sidebar({
 
       return null;
     });
-  }, [expandableGroupKeys, items, location.pathname]);
+  }, [currentPath, expandableGroupKeys, items]);
 
   const profileInitials = useMemo(() => {
     const seed = [profileName, profileMeta, headerTitle].find((value) => String(value || "").trim()) || "User";
@@ -345,10 +353,11 @@ export function Sidebar({
   const renderNavItem = (item) => {
     const hasChildren = Array.isArray(item?.children) && item.children.length > 0;
     const isExpandedGroup = expandedGroupKey === item.key;
-    const hasActiveChild = hasChildren
-      ? Boolean(findMatchingNavItem(location.pathname, item.children))
-      : false;
-    const isGroupMatch = hasChildren ? Boolean(findMatchingNavItem(location.pathname, [item])) : false;
+    const hasActiveChild = hasChildren ? Boolean(findMatchingNavItem(currentPath, item.children)) : false;
+    const isGroupMatch = hasChildren ? Boolean(findMatchingNavItem(currentPath, [item])) : false;
+    const isItemActive = isNavPathActive(currentPath, item?.to, {
+      end: Boolean(item?.end || item?.exact || item?.key === "dashboard"),
+    });
 
     return (
       <li key={item.key || item.to}>
@@ -390,17 +399,15 @@ export function Sidebar({
               onClick={(event) => {
                 if (typeof onItemClick === "function") {
                   onItemClick(item, event, {
-                    currentPath: location.pathname,
+                    currentPath,
                   });
                 }
               }}
-              className={({ isActive }) =>
-                cn(
-                  "group relative flex h-11 w-full items-center justify-center rounded-xl border-l-4 px-3 transition-all duration-150 ring-1 ring-transparent",
-                  isActive ? activeNavItemClasses : inactiveNavItemClasses,
-                  routeLoading && "pointer-events-none opacity-60"
-                )
-              }
+              className={cn(
+                "group relative flex h-11 w-full items-center justify-center rounded-xl border-l-4 px-3 transition-all duration-150 ring-1 ring-transparent",
+                isItemActive ? activeNavItemClasses : inactiveNavItemClasses,
+                routeLoading && "pointer-events-none opacity-60"
+              )}
               aria-disabled={routeLoading}
               tabIndex={routeLoading ? -1 : 0}
               aria-label={getSidebarItemLabel(item)}
@@ -475,18 +482,18 @@ export function Sidebar({
                     onClick={(event) => {
                       if (typeof onItemClick === "function") {
                         onItemClick(child, event, {
-                          currentPath: location.pathname,
+                          currentPath,
                         });
                       }
                     }}
-                    className={({ isActive }) =>
-                      cn(
-                        "group flex w-full gap-2 rounded-lg border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
-                        child?.helperText ? "min-h-12 items-start py-2" : "h-10 items-center",
-                        isActive ? activeNavItemClasses : inactiveNavItemClasses,
-                        routeLoading && "pointer-events-none opacity-60"
-                      )
-                    }
+                    className={cn(
+                      "group flex w-full gap-2 rounded-lg border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
+                      child?.helperText ? "min-h-12 items-start py-2" : "h-10 items-center",
+                      isNavPathActive(currentPath, child?.to, { end: Boolean(child?.end || child?.exact) })
+                        ? activeNavItemClasses
+                        : inactiveNavItemClasses,
+                      routeLoading && "pointer-events-none opacity-60"
+                    )}
                     aria-disabled={routeLoading}
                     tabIndex={routeLoading ? -1 : 0}
                     aria-label={getSidebarItemLabel(child)}
@@ -521,18 +528,16 @@ export function Sidebar({
             onClick={(event) => {
               if (typeof onItemClick === "function") {
                 onItemClick(item, event, {
-                  currentPath: location.pathname,
+                  currentPath,
                 });
               }
             }}
-            className={({ isActive }) =>
-              cn(
-                "group relative flex min-h-11 w-full gap-3 rounded-xl border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
-                item?.helperText ? "items-start py-2.5" : "items-center",
-                isActive ? activeNavItemClasses : inactiveNavItemClasses,
-                routeLoading && "pointer-events-none opacity-60"
-              )
-            }
+            className={cn(
+              "group relative flex min-h-11 w-full gap-3 rounded-xl border-l-4 px-3 text-sm font-medium transition-all duration-150 ring-1 ring-transparent",
+              item?.helperText ? "items-start py-2.5" : "items-center",
+              isItemActive ? activeNavItemClasses : inactiveNavItemClasses,
+              routeLoading && "pointer-events-none opacity-60"
+            )}
             aria-disabled={routeLoading}
             tabIndex={routeLoading ? -1 : 0}
           >

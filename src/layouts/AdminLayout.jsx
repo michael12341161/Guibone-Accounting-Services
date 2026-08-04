@@ -522,6 +522,8 @@ export default function AdminLayout({ user, onLogout, children }) {
         title: "Guibone Accounting Services",
         userName: displayName,
         profileDisplayName: displayName,
+        profileRole: "Administrator",
+        profileMeta: adminEmail,
         avatarSrc,
         rightContent: <LayoutHeaderActions />,
         onLogout,

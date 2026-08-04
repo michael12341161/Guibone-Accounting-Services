@@ -52,25 +52,38 @@ export default function NotificationItem({ notification, onMarkRead }) {
   const canMarkRead = notificationIds.length > 0 && !isRead;
   const deadlineKind = getTaskDeadlineNotificationKind(notification?.type ?? notification?.kind);
   const isBusinessPermitNotification = isBusinessPermitExpiryNotification(notification);
+  // Each tone carries its dark counterpart: the panel around these rows switches
+  // palette, so a light-only card would sit as a bright block on a dark surface.
+  const amberTone = {
+    iconWrap: isRead
+      ? "bg-amber-100 text-amber-500 dark:bg-amber-950/60 dark:text-amber-500/80"
+      : "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+    cardWrap: isRead
+      ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/20"
+      : "border-amber-200 bg-white dark:border-amber-900/60 dark:bg-slate-800/60",
+  };
+
   const tone =
     deadlineKind === "overdue"
       ? {
-          iconWrap: isRead ? "bg-rose-100 text-rose-500" : "bg-rose-100 text-rose-700",
-          cardWrap: isRead ? "border-rose-200 bg-rose-50/70" : "border-rose-200 bg-white",
+          iconWrap: isRead
+            ? "bg-rose-100 text-rose-500 dark:bg-rose-950/60 dark:text-rose-500/80"
+            : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+          cardWrap: isRead
+            ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/20"
+            : "border-rose-200 bg-white dark:border-rose-900/60 dark:bg-slate-800/60",
         }
       : isBusinessPermitNotification
-        ? {
-            iconWrap: isRead ? "bg-amber-100 text-amber-500" : "bg-amber-100 text-amber-700",
-            cardWrap: isRead ? "border-amber-200 bg-amber-50/70" : "border-amber-200 bg-white",
-          }
+        ? amberTone
       : deadlineKind === "today" || deadlineKind === "soon"
-        ? {
-            iconWrap: isRead ? "bg-amber-100 text-amber-500" : "bg-amber-100 text-amber-700",
-            cardWrap: isRead ? "border-amber-200 bg-amber-50/70" : "border-amber-200 bg-white",
-          }
+        ? amberTone
         : {
-            iconWrap: isRead ? "bg-slate-200 text-slate-500" : "bg-indigo-50 text-indigo-600",
-            cardWrap: isRead ? "border-slate-200 bg-slate-50" : "border-slate-200 bg-white",
+            iconWrap: isRead
+              ? "bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400"
+              : "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300",
+            cardWrap: isRead
+              ? "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/40"
+              : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/70",
           };
 
   return (
@@ -83,13 +96,23 @@ export default function NotificationItem({ notification, onMarkRead }) {
         <BellIcon className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className={`text-sm ${isRead ? "text-slate-500" : "text-slate-700"}`}>{message}</p>
-        {createdAt ? <p className="mt-0.5 text-xs text-slate-400">{createdAt}</p> : null}
+        <p
+          className={`text-sm ${
+            isRead
+              ? "text-slate-500 dark:text-slate-400"
+              : "text-slate-700 dark:text-slate-200"
+          }`}
+        >
+          {message}
+        </p>
+        {createdAt ? (
+          <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{createdAt}</p>
+        ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="inline-flex items-center rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            className="inline-flex items-center rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             View
           </button>
@@ -102,8 +125,8 @@ export default function NotificationItem({ notification, onMarkRead }) {
             disabled={!canMarkRead}
             className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm transition ${
               canMarkRead
-                ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500"
             }`}
           >
             {isRead ? "Read" : "Mark as Read"}
@@ -119,7 +142,9 @@ export default function NotificationItem({ notification, onMarkRead }) {
         size="sm"
       >
         <div className="space-y-3">
-          <p className="text-base leading-relaxed text-slate-800 whitespace-pre-line">{message}</p>
+          <p className="text-base leading-relaxed text-slate-800 whitespace-pre-line dark:text-slate-200">
+            {message}
+          </p>
         </div>
       </Modal>
     </li>

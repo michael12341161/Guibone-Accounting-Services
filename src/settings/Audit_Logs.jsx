@@ -127,6 +127,7 @@ export default function AuditLogsSection({
               <table className="min-w-full table-fixed text-sm">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
+                    <th className="w-14 px-3 py-2 text-left font-medium align-middle">#</th>
                     <th className="w-44 px-3 py-2 text-left font-medium align-middle">Time</th>
                     <th className="w-44 px-3 py-2 text-left font-medium align-middle">User</th>
                     <th className="w-48 px-3 py-2 text-left font-medium align-middle">Action</th>
@@ -138,8 +139,13 @@ export default function AuditLogsSection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {auditLogs.map((log) => (
+                  {auditLogs.map((log, logIndex) => (
                     <tr key={log.id}>
+                      {/* Paging happens server-side, so the number continues from
+                          the current page's offset rather than restarting at 1. */}
+                      <td className="px-3 py-2 align-middle text-slate-600">
+                        {(auditMeta.page - 1) * auditMeta.per_page + logIndex + 1}
+                      </td>
                       <td className="px-3 py-2 align-middle text-slate-700">
                         {formatDateTime(log.created_at)}
                       </td>

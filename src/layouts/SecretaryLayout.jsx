@@ -458,6 +458,8 @@ export default function SecretaryLayout({ user, onLogout, children }) {
         title: "Guibone Accounting Services",
         userName: displayName,
         profileDisplayName: displayName,
+        profileRole: "Secretary",
+        profileMeta: user?.email || user?.username || "",
         avatarSrc,
         rightContent: <LayoutHeaderActions />,
         onLogout,

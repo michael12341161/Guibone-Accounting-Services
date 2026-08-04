@@ -344,9 +344,15 @@ export default function NewRole() {
 
   const columns = [
     {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => rowIndex + 1,
+    },
+    {
       key: "name",
       header: "Role Name",
-      width: "24%",
+      width: "22%",
       render: (value) => <div className="min-w-[180px] font-medium text-slate-900">{value}</div>,
     },
     {

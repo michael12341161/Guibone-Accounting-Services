@@ -1,5 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { IconButton } from "../UI/buttons";
+import {
+  DROPDOWN_HEADER_CLASS,
+  DropdownPanel,
+  useHeaderDropdown,
+} from "../UI/dropdown";
 import { useNotification } from "../../hooks/useNotification";
 import NotificationList from "./NotificationList";
 import { getTaskDeadlineNotificationKind } from "../../utils/task_deadline";
@@ -15,13 +20,21 @@ function buildOverdueSummaryMessage(count) {
   return `\u26A0\uFE0F You have ${count} overdue ${taskLabel}. Please complete ${pronoun} as soon as possible.`;
 }
 
-export default function NotificationBell({
-  buttonClass = "",
-  panelClass = "absolute right-0 top-[3em] w-[22em] max-w-[92vw] rounded-xl border border-slate-200 bg-white shadow-xl z-50",
-}) {
+export default function NotificationBell({ buttonClass = "", panelClass = "" }) {
   const { notifications, refreshNotifications, markNotificationRead } = useNotification();
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  const closePanel = useCallback(() => setOpen(false), []);
+  // Shared with the profile menu so both header dropdowns place themselves,
+  // dismiss and handle Escape identically.
+  const panelPosition = useHeaderDropdown({
+    open,
+    onClose: closePanel,
+    anchorRef: triggerRef,
+    rootRef,
+  });
   // Count the rows the panel actually renders, not the raw rows. The panel collapses
   // multiple business-permit notifications into one, so raw counts disagreed with it.
   const count = countUnreadDisplayNotifications(notifications);
@@ -50,72 +63,56 @@ export default function NotificationBell({
   }
 
   useEffect(() => {
-    function handleDocClick(event) {
-      if (!open) return;
-      if (!rootRef.current) return;
-      if (!rootRef.current.contains(event.target)) {
-        setOpen(false);
-      }
-    }
-
-    function handleKey(event) {
-      if (event.key === "Escape") setOpen(false);
-    }
-
-    document.addEventListener("mousedown", handleDocClick);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleDocClick);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return undefined;
+    if (!open) return;
     if (typeof refreshNotifications === "function") {
       refreshNotifications();
     }
-    const handleResize = () => setOpen(false);
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
   }, [open, refreshNotifications]);
 
   return (
     <div ref={rootRef} className="relative">
-      <IconButton
-        variant="secondary"
-        type="button"
-        aria-label="Notifications"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        className={`relative ${buttonClass}`}
-      >
-        <BellIcon className="h-5 w-5" />
-        {count > 0 ? (
-          <span className="absolute -right-1 -top-1 inline-flex min-w-[1.25rem] items-center justify-center">
-            <span className="absolute inset-0 rounded-full bg-rose-400/70 animate-ping" />
-            <span className="relative inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              {badgeText}
+      <span ref={triggerRef} className="inline-flex">
+        <IconButton
+          variant="secondary"
+          type="button"
+          aria-label="Notifications"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen((prev) => !prev)}
+          className={`relative ${buttonClass}`}
+        >
+          <BellIcon className="h-5 w-5" />
+          {count > 0 ? (
+            <span className="absolute -right-1 -top-1 inline-flex min-w-[1.25rem] items-center justify-center">
+              <span className="absolute inset-0 rounded-full bg-rose-400/70 animate-ping" />
+              <span className="relative inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {badgeText}
+              </span>
             </span>
-          </span>
-        ) : null}
-      </IconButton>
+          ) : null}
+        </IconButton>
+      </span>
 
       {open ? (
-        <div className={panelClass} role="dialog" aria-label="Notifications">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <div className="text-sm font-semibold text-slate-800">Notifications</div>
-            <div className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+        <DropdownPanel
+          position={panelPosition}
+          width="22rem"
+          className={panelClass}
+          role="dialog"
+          aria-label="Notifications"
+        >
+          <div className={DROPDOWN_HEADER_CLASS}>
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-50">Notifications</div>
+            <div className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {count}
             </div>
           </div>
           {overdueCount > 0 ? (
-            <div className="border-b border-rose-100 bg-rose-50 px-4 py-3">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-700">
+            <div className="border-b border-rose-200 bg-rose-50 px-4 py-3 dark:border-rose-900/60 dark:bg-rose-950/40">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-700 dark:text-rose-300">
                 Overdue Task Alert
               </div>
-              <p className="mt-1 text-sm leading-relaxed text-rose-800">
+              <p className="mt-1 text-sm leading-relaxed text-rose-800 dark:text-rose-200">
                 {buildOverdueSummaryMessage(overdueCount)}
               </p>
             </div>
@@ -123,7 +120,7 @@ export default function NotificationBell({
           <div className="max-h-80 overflow-auto">
             <NotificationList notifications={notifications} onMarkRead={handleMarkRead} />
           </div>
-        </div>
+        </DropdownPanel>
       ) : null}
     </div>
   );

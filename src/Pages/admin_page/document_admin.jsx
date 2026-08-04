@@ -562,9 +562,15 @@ export default function DocumentAdminPage() {
 
   const watchlistColumns = [
     {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => rowIndex + 1,
+    },
+    {
       key: "clientName",
       header: "Client Name",
-      width: "28%",
+      width: "26%",
       render: (_, row) => (
         <div className="min-w-[190px]">
           <div className="font-medium text-slate-900">{row.clientName}</div>

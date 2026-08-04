@@ -1033,7 +1033,7 @@ export default function AdminSettings() {
       active = false;
       controller.abort();
     };
-  }, [showAudit, auditRange, deferredAuditSearch, auditRefreshKey, auditPage, auditPerPage]);
+  }, [showAudit, auditRange, deferredAuditSearch, auditRefreshKey, auditPage, auditPerPage, setAuditError]);
 
   React.useEffect(() => {
     if (!showSystemSettings) {

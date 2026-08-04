@@ -608,9 +608,15 @@ function fetchConversationPage(
     int $afterMessageId = 0
 ): array {
     $normalizedLimit = normalizeConversationLimit($limit);
+    // Both ids are matched twice - once per direction of the conversation - so
+    // each occurrence gets its own placeholder. Native prepared statements
+    // reject a repeated name, and the sibling query in fetchChatPartners()
+    // already follows this convention.
     $params = [
-        ':current_user_id' => $currentUserId,
-        ':partner_id' => $partnerId,
+        ':outgoing_current_user_id' => $currentUserId,
+        ':outgoing_partner_id' => $partnerId,
+        ':incoming_partner_id' => $partnerId,
+        ':incoming_current_user_id' => $currentUserId,
     ];
     $extraWhereSql = '';
     $orderSql = 'm.Message_ID DESC';
@@ -642,8 +648,8 @@ function fetchConversationPage(
          FROM `messages` m
          LEFT JOIN `user` sender_user ON sender_user.User_id = m.sender_id
          WHERE (
-                (m.sender_id = :current_user_id AND m.receiver_id = :partner_id)
-             OR (m.sender_id = :partner_id AND m.receiver_id = :current_user_id)
+                (m.sender_id = :outgoing_current_user_id AND m.receiver_id = :outgoing_partner_id)
+             OR (m.sender_id = :incoming_partner_id AND m.receiver_id = :incoming_current_user_id)
          )'
          . $extraWhereSql .
         ' ORDER BY ' . $orderSql . '

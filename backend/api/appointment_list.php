@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/service_type_helpers.php';
 require_once __DIR__ . '/payment_deadline_monitor.php';
+require_once __DIR__ . '/appointment_status_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -273,30 +274,6 @@ function fetchLatestPaymentsByAppointment(PDO $conn, array $appointmentIds): arr
     }
 
     return $paymentsByAppointment;
-}
-
-function processingDocumentCatalog(): array {
-    return [
-        'business_permit' => 'Business Permit',
-        'dti' => 'DTI',
-        'sec' => 'SEC',
-        'bir' => 'BIR',
-        'philhealth' => 'PhilHealth',
-        'pag_ibig' => 'Pag-IBIG',
-        'sss' => 'SSS',
-    ];
-}
-
-function normalizeProcessingDocumentKey(string $value): string {
-    $normalized = strtolower(trim($value));
-    $normalized = preg_replace('/[^a-z0-9]+/', '_', $normalized);
-    $normalized = trim((string)$normalized, '_');
-
-    if ($normalized === 'businesspermit') {
-        return 'business_permit';
-    }
-
-    return $normalized;
 }
 
 function readDescriptionMetaLines(string $text, string $key): array {

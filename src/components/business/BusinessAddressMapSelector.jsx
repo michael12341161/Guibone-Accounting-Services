@@ -264,7 +264,7 @@ function BusinessAddressMapSelector({
       setNoResultsMessage("");
       setError("");
     },
-    [commitValue]
+    [commitValue, setError]
   );
 
   useEffect(() => {
@@ -309,7 +309,7 @@ function BusinessAddressMapSelector({
     seededQueryRef.current = seededQuery;
     skipNextAutocompleteRef.current = seededQuery;
     setSearchValue(seededQuery);
-  }, [barangayValue, cityValue, hasAddressValue, postalCodeValue, provinceValue, selectedLocation, streetValue]);
+  }, [barangayValue, cityValue, hasAddressValue, postalCodeValue, provinceValue, selectedLocation, streetValue, setError]);
 
   const handleSuggestionSelect = useCallback(
     (location) => {
@@ -402,7 +402,7 @@ function BusinessAddressMapSelector({
         activeControllerRef.current = null;
       }
     };
-  }, [searchValue]);
+  }, [searchValue, setError]);
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -463,7 +463,7 @@ function BusinessAddressMapSelector({
         }
       }
     },
-    [applyResolvedLocation]
+    [applyResolvedLocation, setError]
   );
 
   const handleFieldChange = useCallback(

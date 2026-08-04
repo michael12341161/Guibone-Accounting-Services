@@ -59,6 +59,11 @@ export function ModulePermissionsProvider({ children }) {
   const initialCachedPermissions = readCachedPermissions(user?.id);
   const [permissions, setPermissions] = useState(() => initialCachedPermissions);
   const [isLoading, setIsLoading] = useState(() => Boolean(user?.id) && !initialCachedPermissions);
+  // False while `permissions` is still the localStorage copy from an earlier
+  // session, true once the server has answered for the current user. Consumers
+  // may grant access on the cached copy, but must not deny on it - see
+  // `resolveModuleAccessView`.
+  const [isConfirmed, setIsConfirmed] = useState(false);
   const [error, setError] = useErrorToastState("");
   const isMountedRef = useRef(false);
 
@@ -85,6 +90,7 @@ export function ModulePermissionsProvider({ children }) {
           return null;
         }
         setPermissions(cachedPermissions);
+        setIsConfirmed(false);
         setError("");
         if (!silent) {
           setIsLoading(Boolean(user?.id) && !cachedPermissions);
@@ -97,6 +103,7 @@ export function ModulePermissionsProvider({ children }) {
           return null;
         }
         setPermissions(null);
+        setIsConfirmed(false);
         setError("");
         if (!silent) {
           setIsLoading(false);
@@ -115,6 +122,7 @@ export function ModulePermissionsProvider({ children }) {
         }
         const nextPermissions = mergePermissions(response?.data?.permissions);
         setPermissions(nextPermissions);
+        setIsConfirmed(true);
         writeCachedPermissions(user?.id, nextPermissions);
         setError("");
         return nextPermissions;
@@ -134,7 +142,7 @@ export function ModulePermissionsProvider({ children }) {
         }
       }
     },
-    [isAuthReady, user?.id]
+    [isAuthReady, user?.id, setError]
   );
 
   const savePermissions = useCallback(
@@ -145,6 +153,7 @@ export function ModulePermissionsProvider({ children }) {
       }
       const normalized = mergePermissions(response?.data?.permissions ?? nextPermissions);
       setPermissions(normalized);
+      setIsConfirmed(true);
       writeCachedPermissions(user?.id, normalized);
       setError("");
       try {
@@ -153,7 +162,7 @@ export function ModulePermissionsProvider({ children }) {
       window.dispatchEvent(new Event(MODULE_PERMISSION_CHANGE_EVENT));
       return normalized;
     },
-    [user?.id]
+    [user?.id, setError]
   );
 
   useEffect(() => {
@@ -162,6 +171,7 @@ export function ModulePermissionsProvider({ children }) {
     if (!isAuthReady) {
       if (isMountedRef.current) {
         setPermissions(cachedPermissions);
+        setIsConfirmed(false);
         setError("");
         setIsLoading(Boolean(user?.id) && !cachedPermissions);
       }
@@ -171,6 +181,7 @@ export function ModulePermissionsProvider({ children }) {
     if (!user?.id) {
       if (isMountedRef.current) {
         setPermissions(null);
+        setIsConfirmed(false);
         setError("");
         setIsLoading(false);
       }
@@ -179,6 +190,9 @@ export function ModulePermissionsProvider({ children }) {
 
     if (isMountedRef.current) {
       setPermissions(cachedPermissions);
+      // A new sign-in inherits the previous session's cache; it is a guess
+      // again until this user's own fetch comes back.
+      setIsConfirmed(false);
       setError("");
       setIsLoading(!cachedPermissions);
     }
@@ -231,17 +245,18 @@ export function ModulePermissionsProvider({ children }) {
       window.removeEventListener(MODULE_PERMISSION_CHANGE_EVENT, handlePermissionChange);
       window.removeEventListener("focus", handleFocus);
     };
-  }, [isAuthReady, refreshPermissions, user?.id]);
+  }, [isAuthReady, refreshPermissions, user?.id, setError]);
 
   const value = useMemo(
     () => ({
       permissions,
       isLoading,
+      isConfirmed,
       error,
       refreshPermissions,
       savePermissions,
     }),
-    [error, isLoading, permissions, refreshPermissions, savePermissions]
+    [error, isConfirmed, isLoading, permissions, refreshPermissions, savePermissions]
   );
 
   return <ModulePermissionsContext.Provider value={value}>{children}</ModulePermissionsContext.Provider>;

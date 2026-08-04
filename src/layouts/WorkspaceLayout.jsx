@@ -216,6 +216,8 @@ export default function WorkspaceLayout({ user, onLogout, children }) {
         title: "Guibone Accounting Services",
         userName: displayName,
         profileDisplayName: displayName,
+        profileRole: roleLabel,
+        profileMeta: user?.email || user?.username || "",
         avatarSrc,
         rightContent: <LayoutHeaderActions />,
         onLogout,

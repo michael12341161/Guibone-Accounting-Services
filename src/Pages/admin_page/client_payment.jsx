@@ -367,8 +367,14 @@ export default function AdminClientPaymentPage() {
   };
 
   const columns = [
-    { key: "client", header: "Client", width: "15%" },
-    { key: "service", header: "Service", width: "14%" },
+    {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => startIndex + rowIndex + 1,
+    },
+    { key: "client", header: "Client", width: "14%" },
+    { key: "service", header: "Service", width: "13%" },
     {
       key: "appointmentDate",
       header: "Appointment Date",

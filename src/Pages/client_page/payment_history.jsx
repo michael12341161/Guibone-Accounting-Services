@@ -257,7 +257,7 @@ export default function PaymentHistoryPage() {
       mounted = false;
       window.clearInterval(intervalId);
     };
-  }, [currentUser?.client_id, currentUser?.Client_ID, currentUser?.username]);
+  }, [currentUser?.client_id, currentUser?.Client_ID, currentUser?.username, setError]);
 
   const filteredRows = useMemo(() => {
     const query = String(search || "").trim().toLowerCase();
@@ -293,9 +293,15 @@ export default function PaymentHistoryPage() {
 
   const columns = [
     {
+      key: "index",
+      header: "#",
+      width: "6%",
+      render: (_value, _row, rowIndex) => startIndex + rowIndex + 1,
+    },
+    {
       key: "appointmentLabel",
       header: "Appointment",
-      width: "30%",
+      width: "28%",
       render: (_, row) => (
         <div className="min-w-0">
           <div className="font-medium text-slate-900">{row.appointmentLabel}</div>

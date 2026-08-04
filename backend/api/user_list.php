@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
+require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -16,34 +17,6 @@ function respond($code, $payload) {
 
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
-}
-
-function inferNamesFromUsername(string $username): array {
-    $parts = preg_split('/[\s._-]+/', trim($username)) ?: [];
-    $parts = array_values(array_filter(array_map('trim', $parts), function ($value) {
-        return $value !== '';
-    }));
-
-    if (empty($parts)) {
-        return ['', '', ''];
-    }
-
-    $first = ucfirst(strtolower($parts[0]));
-    $middle = '';
-    $last = ucfirst(strtolower($parts[count($parts) - 1]));
-
-    if (count($parts) === 1) {
-        $last = $first;
-    } elseif (count($parts) > 2) {
-        $middle = ucfirst(strtolower(implode(' ', array_slice($parts, 1, -1))));
-    }
-
-    return [$first, $middle, $last];
-}
-
-function normalizeOptionalString($value): ?string {
-    $raw = trim((string)($value ?? ''));
-    return $raw !== '' ? $raw : null;
 }
 
 function publicSecuritySettings(array $settings): array {

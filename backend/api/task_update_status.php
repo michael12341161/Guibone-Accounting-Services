@@ -8,6 +8,8 @@ require_once __DIR__ . '/client_service_steps_schema.php';
 require_once __DIR__ . '/service_type_helpers.php';
 require_once __DIR__ . '/certificate_helpers.php';
 require_once __DIR__ . '/task_deadline_monitor.php';
+require_once __DIR__ . '/person_name_helpers.php';
+require_once __DIR__ . '/task_record_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -82,41 +84,6 @@ function resolveTaskPartnerId(string $description): int {
     return $value > 0 ? $value : 0;
 }
 
-function buildPersonName($first, $middle, $last): string {
-    $parts = [];
-    foreach ([$first, $middle, $last] as $part) {
-        $value = trim((string)($part ?? ''));
-        if ($value !== '') {
-            $parts[] = $value;
-        }
-    }
-    return trim(implode(' ', $parts));
-}
-
-function fetchTaskAssignableUser(PDO $conn, int $userId): ?array {
-    if ($userId <= 0) {
-        return null;
-    }
-
-    $stmt = $conn->prepare(
-        'SELECT
-            u.User_id AS id,
-            u.Username AS username,
-            u.first_name AS first_name,
-            u.middle_name AS middle_name,
-            u.last_name AS last_name,
-            u.Role_id AS role_id,
-            r.Role_name AS role_name
-         FROM user u
-         LEFT JOIN role r ON r.Role_id = u.Role_id
-         WHERE u.User_id = :uid
-         LIMIT 1'
-    );
-    $stmt->execute([':uid' => $userId]);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    return $row ?: null;
-}
-
 function resolveTaskUserDisplayName(array $user): string {
     $fullName = buildPersonName($user['first_name'] ?? '', $user['middle_name'] ?? '', $user['last_name'] ?? '');
     if ($fullName !== '') {
@@ -147,20 +114,6 @@ function ensureProgressTag(string $description): string {
     }
     $description = trim($description);
     return $description !== '' ? ("[Progress] 0\n" . $description) : '[Progress] 0';
-}
-
-function extractProgress(string $description): int {
-    if (preg_match('/^\s*\[Progress\]\s*(\d{1,3})\s*$/mi', $description, $m)) {
-        $value = (int)$m[1];
-        if ($value < 0) {
-            return 0;
-        }
-        if ($value > 100) {
-            return 100;
-        }
-        return $value;
-    }
-    return 0;
 }
 
 function setProgress(string $description, int $progress): string {

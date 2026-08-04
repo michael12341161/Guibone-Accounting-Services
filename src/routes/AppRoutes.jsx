@@ -37,10 +37,10 @@ const AdminClientPaymentPage = lazy(() => import("../Pages/admin_page/client_pay
 const ClientCertificatePage = lazy(() => import("../Pages/client_page/client_certificate"));
 const ClientManagementSecretary = lazy(() => import("../Pages/secretary_page/client_management_secretary"));
 const SecretaryTaskManagement = lazy(() => import("../Pages/secretary_page/task_management_secretary"));
-const AppointmentManagement = lazy(() => import("../Pages/secretary_page/appointment_management"));
+// One implementation for both roles; the differences are a `scope` prop.
+const AppointmentManagementPage = lazy(() => import("../Pages/shared/appointment_management_page"));
 const SchedulingManagementSecretary = lazy(() => import("../Pages/secretary_page/scheduling_management_secretary"));
 const WorkUpdate = lazy(() => import("../Pages/secretary_page/work_update"));
-const AdminAppointmentManagement = lazy(() => import("../Pages/admin_page/client_appointment"));
 const AdminWorkUpdate = lazy(() => import("../Pages/admin_page/accountant_work_update"));
 const AdminAccountantTaskManagement = lazy(() => import("../Pages/admin_page/accountant_task"));
 const NewServices = lazy(() => import("../Pages/admin_page/new_services"));
@@ -172,7 +172,7 @@ function createReportsRoute(roleKey) {
 
 function createCustomWorkspaceChildren() {
   return [
-    { path: "appointments", element: withModuleAccess("appointments", <AdminAppointmentManagement />) },
+    { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="admin" />) },
     { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
     { path: "work-update", element: withModuleAccess("work-update", <AdminWorkUpdate />) },
     { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
@@ -212,7 +212,7 @@ const privateRouteGroups = [
     roleId: 1,
     component: AdminDashboard,
     children: [
-      { path: "appointments", element: withModuleAccess("appointments", <AdminAppointmentManagement />) },
+      { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="admin" />) },
       { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
       { path: "work-update", element: withModuleAccess("work-update", <AdminWorkUpdate />) },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
@@ -244,7 +244,7 @@ const privateRouteGroups = [
     roleId: 2,
     component: SecretaryDashboard,
     children: [
-      { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagement />) },
+      { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="secretary" />) },
       { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
       { path: "scheduling", element: withModuleAccess("scheduling", <SchedulingManagementSecretary />) },
       { path: "clients", element: <Navigate to="/secretary" replace /> },
@@ -270,7 +270,7 @@ const privateRouteGroups = [
     roleId: 3,
     component: AccountantDashboard,
     children: [
-      { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagement />) },
+      { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="secretary" />) },
       { path: "scheduling", element: withModuleAccess("scheduling", <SchedulingManagementSecretary />) },
       { path: "client-management", element: withModuleAccess("client-management", <ClientManagementSecretary />) },
       { path: "new-client-management", element: withModuleAccess("new-client-management", <NewClientManagement />) },

@@ -357,9 +357,15 @@ export default function NewClientManagement() {
   const columns = useMemo(
     () => [
       {
+        key: "index",
+        header: "#",
+        width: "6%",
+        render: (_value, _row, rowIndex) => startIndex + rowIndex + 1,
+      },
+      {
         key: "client_name",
         header: "Client Name",
-        width: "22%",
+        width: "20%",
         render: (_, row) => (
           <div className="min-w-[180px]">
             <div className="font-medium text-slate-900">{fullName(row) || "-"}</div>
@@ -470,7 +476,7 @@ export default function NewClientManagement() {
         },
       },
     ],
-    [actionState]
+    [actionState, startIndex]
   );
 
   const rejectBusy = actionState.clientId === rejectTargetClient?.id && actionState.status === "Rejected";

@@ -148,7 +148,7 @@ export default function BusinessPage() {
       mounted = false;
       window.clearInterval(intervalId);
     };
-  }, [clientId]);
+  }, [clientId, setError]);
 
   const businessName = formatDisplayValue(business?.business_trade_name || business?.business_brand, "No business profile yet");
   const businessType = formatDisplayValue(business?.business_type, "Type of business not available");

@@ -389,7 +389,7 @@ function BubbleChatSurface({
         }
       }
     },
-    []
+    [setError]
   );
 
   useEffect(() => {
@@ -436,7 +436,7 @@ function BubbleChatSurface({
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [chatCacheKey, normalizedInitialPartnerId]);
+  }, [chatCacheKey, normalizedInitialPartnerId, setError]);
 
   useEffect(() => {
     selectedPartnerIdRef.current = selectedPartnerId;

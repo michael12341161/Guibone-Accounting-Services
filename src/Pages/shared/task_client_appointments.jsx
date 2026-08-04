@@ -83,7 +83,7 @@ export default function TaskClientAppointmentsPage() {
       active = false;
       window.clearInterval(intervalId);
     };
-  }, []);
+  }, [setError]);
 
   const handleSelect = (appointment) => {
     navigate(tasksPath, {

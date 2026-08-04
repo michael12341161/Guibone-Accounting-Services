@@ -5,6 +5,8 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/document_helpers.php';
 require_once __DIR__ . '/status_helpers.php';
+require_once __DIR__ . '/client_record_helpers.php';
+require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -68,10 +70,6 @@ function isTruthyQueryParam(string $key): bool {
     return in_array($value, ['1', 'true', 'yes', 'on'], true);
 }
 
-function userDisplayNameSql(string $alias): string {
-    return "NULLIF(TRIM(CONCAT_WS(' ', NULLIF(TRIM({$alias}.first_name), ''), NULLIF(TRIM({$alias}.middle_name), ''), NULLIF(TRIM({$alias}.last_name), ''))), '')";
-}
-
 function resolveApprovalStatus($statusId, ?string $statusName = null, string $fallback = 'Pending'): string {
     return monitoring_client_approval_status($statusName, $statusId, $fallback);
 }
@@ -88,24 +86,6 @@ function resolveBusinessStatus(?string $statusName, $statusId, bool $hasActiveBu
         return monitoring_business_status_label($statusName, $statusId, $hasBusinessRecord ? 'Pending' : 'Unregistered');
     }
     return $hasBusinessRecord ? 'Pending' : 'Unregistered';
-}
-
-function getBusinessTradeColumn(PDO $conn): string {
-    static $column = null;
-    if ($column !== null) {
-        return $column;
-    }
-
-    try {
-        $check = $conn->query("SHOW COLUMNS FROM business LIKE 'Trade_name'");
-        if ($check && $check->fetch(PDO::FETCH_ASSOC)) {
-            $column = 'Trade_name';
-            return $column;
-        }
-    } catch (Throwable $__) {}
-
-    $column = 'Brand_name';
-    return $column;
 }
 
 try {
