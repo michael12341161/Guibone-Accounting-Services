@@ -1,0 +1,21 @@
+# Uploaded files are never served directly by Apache.
+#
+# Every download goes through api/file_view.php, which verifies the session and
+# that the caller owns the file (or holds a staff role). That endpoint reads from
+# disk with readfile() - a filesystem operation - so these rules block direct URL
+# access without affecting legitimate downloads.
+#
+# If you add a new upload category, register it in file_view.php as well, or the
+# files will correctly be treated as not found.
+
+<IfModule mod_authz_core.c>
+    # Apache 2.4+
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    # Apache 2.2
+    Order allow,deny
+    Deny from all
+</IfModule>
+
+Options -Indexes

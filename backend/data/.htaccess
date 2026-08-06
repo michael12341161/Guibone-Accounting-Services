@@ -1,0 +1,17 @@
+# Internal application state - never web accessible.
+#
+# Holds the JWT signing secret, database backups, the disposable-mail blocklist,
+# chat presence, and rate limiter counters. PHP reads these from the filesystem,
+# so denying HTTP access here does not affect the application.
+
+<IfModule mod_authz_core.c>
+    # Apache 2.4+
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    # Apache 2.2
+    Order allow,deny
+    Deny from all
+</IfModule>
+
+Options -Indexes

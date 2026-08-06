@@ -1,0 +1,1577 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Monitoring API",
+        "version": "1.0.0",
+        "description": "Generated from backend/api by tools/generate_openapi.php - do not edit by hand.\n\nRequest and response body schemas are deliberately omitted: they are assembled at runtime from arrays with no declared shape, so publishing one here would be a guess presented as a contract. What is described is what the source states outright - path, methods, authentication, authorization and throttling.\n\nNote the `x-authorization` block. Endpoints authorise on role OR module access, so any role listed under `rolesBypassingModuleChecks` reaches the endpoint regardless of the permissions matrix. Row-level scoping, not the gate, is what limits the data those roles receive."
+    },
+    "servers": [
+        {
+            "url": "/Monitoring/monitoring/backend/api",
+            "description": "XAMPP development host"
+        }
+    ],
+    "components": {
+        "securitySchemes": {
+            "bearerAuth": {
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "JWT"
+            },
+            "sessionCookie": {
+                "type": "apiKey",
+                "in": "cookie",
+                "name": "PHPSESSID"
+            }
+        }
+    },
+    "paths": {
+        "/announcement_create.php": {
+            "post": {
+                "operationId": "post_announcement_create",
+                "summary": "announcement_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/announcement_delete.php": {
+            "post": {
+                "operationId": "post_announcement_delete",
+                "summary": "announcement_delete.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/announcement_list.php": {
+            "get": {
+                "operationId": "get_announcement_list",
+                "summary": "announcement_list.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/announcement_update.php": {
+            "post": {
+                "operationId": "post_announcement_update",
+                "summary": "announcement_update.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/appointment_create.php": {
+            "post": {
+                "operationId": "post_appointment_create",
+                "summary": "appointment_create.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/appointment_file.php": {
+            "get": {
+                "operationId": "get_appointment_file",
+                "summary": "appointment_file.php",
+                "description": "Requires an authenticated session. Rate limited. Responds with a file rather than JSON.",
+                "responses": {
+                    "200": {
+                        "description": "File contents."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/appointment_list.php": {
+            "get": {
+                "operationId": "get_appointment_list",
+                "summary": "appointment_list.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: appointments, client-appointments, payment, reports, tasks. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "appointments",
+                        "client-appointments",
+                        "payment",
+                        "reports",
+                        "tasks"
+                    ]
+                }
+            }
+        },
+        "/appointment_reschedule.php": {
+            "post": {
+                "operationId": "post_appointment_reschedule",
+                "summary": "appointment_reschedule.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/appointment_update.php": {
+            "post": {
+                "operationId": "post_appointment_update",
+                "summary": "appointment_update.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/appointment_update_status.php": {
+            "post": {
+                "operationId": "post_appointment_update_status",
+                "summary": "appointment_update_status.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/appointment_upload_file.php": {
+            "post": {
+                "operationId": "post_appointment_upload_file",
+                "summary": "appointment_upload_file.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/audit_logs.php": {
+            "get": {
+                "operationId": "get_audit_logs",
+                "summary": "audit_logs.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/auth.php": {
+            "post": {
+                "operationId": "post_auth",
+                "summary": "auth.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/backup_data.php": {
+            "get": {
+                "operationId": "get_backup_data",
+                "summary": "backup_data.php",
+                "description": "Requires an authenticated session. Rate limited. Responds with a file rather than JSON.",
+                "responses": {
+                    "200": {
+                        "description": "File contents."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "post_backup_data",
+                "summary": "backup_data.php",
+                "description": "Requires an authenticated session. Rate limited. Responds with a file rather than JSON.",
+                "responses": {
+                    "200": {
+                        "description": "File contents."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/certificate_templates.php": {
+            "get": {
+                "operationId": "get_certificate_templates",
+                "summary": "certificate_templates.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: certificate, edit, edit-certificate, remove, remove-auto-send. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "certificate",
+                        "edit",
+                        "edit-certificate",
+                        "remove",
+                        "remove-auto-send"
+                    ]
+                }
+            },
+            "post": {
+                "operationId": "post_certificate_templates",
+                "summary": "certificate_templates.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: certificate, edit, edit-certificate, remove, remove-auto-send. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "certificate",
+                        "edit",
+                        "edit-certificate",
+                        "remove",
+                        "remove-auto-send"
+                    ]
+                }
+            }
+        },
+        "/certificate_view.php": {
+            "get": {
+                "operationId": "get_certificate_view",
+                "summary": "certificate_view.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/chat.php": {
+            "get": {
+                "operationId": "get_chat",
+                "summary": "chat.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "post_chat",
+                "summary": "chat.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/client_business.php": {
+            "get": {
+                "operationId": "get_client_business",
+                "summary": "client_business.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/client_create.php": {
+            "post": {
+                "operationId": "post_client_create",
+                "summary": "client_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/client_document_watchlist.php": {
+            "get": {
+                "operationId": "get_client_document_watchlist",
+                "summary": "client_document_watchlist.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/client_documents.php": {
+            "get": {
+                "operationId": "get_client_documents",
+                "summary": "client_documents.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/client_form_options.php": {
+            "get": {
+                "operationId": "get_client_form_options",
+                "summary": "client_form_options.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/client_list.php": {
+            "get": {
+                "operationId": "get_client_list",
+                "summary": "client_list.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: appointments, business-status, client-appointments, client-management, documents, new-client-management, reports, scheduling, tasks. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "appointments",
+                        "business-status",
+                        "client-appointments",
+                        "client-management",
+                        "documents",
+                        "new-client-management",
+                        "reports",
+                        "scheduling",
+                        "tasks"
+                    ]
+                }
+            }
+        },
+        "/client_upload_document.php": {
+            "post": {
+                "operationId": "post_client_upload_document",
+                "summary": "client_upload_document.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/consultation_slot_settings.php": {
+            "get": {
+                "operationId": "get_consultation_slot_settings",
+                "summary": "consultation_slot_settings.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "post_consultation_slot_settings",
+                "summary": "consultation_slot_settings.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/contact_form.php": {
+            "post": {
+                "operationId": "post_contact_form",
+                "summary": "contact_form.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/file_view.php": {
+            "get": {
+                "operationId": "get_file_view",
+                "summary": "file_view.php",
+                "description": "Requires an authenticated session. Rate limited. Responds with a file rather than JSON.",
+                "responses": {
+                    "200": {
+                        "description": "File contents."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/login.php": {
+            "post": {
+                "operationId": "post_login",
+                "summary": "login.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/logout.php": {
+            "post": {
+                "operationId": "post_logout",
+                "summary": "logout.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/module_access_request.php": {
+            "post": {
+                "operationId": "post_module_access_request",
+                "summary": "module_access_request.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/module_permissions.php": {
+            "get": {
+                "operationId": "get_module_permissions",
+                "summary": "module_permissions.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "post_module_permissions",
+                "summary": "module_permissions.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/notification_list.php": {
+            "get": {
+                "operationId": "get_notification_list",
+                "summary": "notification_list.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/notification_mark_read.php": {
+            "post": {
+                "operationId": "post_notification_mark_read",
+                "summary": "notification_mark_read.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/password_reset_send_code.php": {
+            "post": {
+                "operationId": "post_password_reset_send_code",
+                "summary": "password_reset_send_code.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/password_reset_update.php": {
+            "post": {
+                "operationId": "post_password_reset_update",
+                "summary": "password_reset_update.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/password_reset_verify_code.php": {
+            "post": {
+                "operationId": "post_password_reset_verify_code",
+                "summary": "password_reset_verify_code.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/payment_create.php": {
+            "post": {
+                "operationId": "post_payment_create",
+                "summary": "payment_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/payment_method_create.php": {
+            "post": {
+                "operationId": "post_payment_method_create",
+                "summary": "payment_method_create.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/payment_method_update.php": {
+            "post": {
+                "operationId": "post_payment_method_update",
+                "summary": "payment_method_update.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/payment_methods.php": {
+            "get": {
+                "operationId": "get_payment_methods",
+                "summary": "payment_methods.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: payment-methods. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin"
+                    ],
+                    "moduleChecks": [
+                        "payment-methods"
+                    ]
+                }
+            }
+        },
+        "/payment_update_status.php": {
+            "post": {
+                "operationId": "post_payment_update_status",
+                "summary": "payment_update_status.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: appointments, client-appointments, payment, reports, tasks. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "appointments",
+                        "client-appointments",
+                        "payment",
+                        "reports",
+                        "tasks"
+                    ]
+                }
+            }
+        },
+        "/role_create.php": {
+            "post": {
+                "operationId": "post_role_create",
+                "summary": "role_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/role_list.php": {
+            "get": {
+                "operationId": "get_role_list",
+                "summary": "role_list.php",
+                "description": "No authentication required. Satisfied by role: admin. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: permissions, user-management. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin"
+                    ],
+                    "moduleChecks": [
+                        "permissions",
+                        "user-management"
+                    ]
+                }
+            }
+        },
+        "/role_update.php": {
+            "post": {
+                "operationId": "post_role_update",
+                "summary": "role_update.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/scheduling_create.php": {
+            "post": {
+                "operationId": "post_scheduling_create",
+                "summary": "scheduling_create.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/scheduling_list.php": {
+            "get": {
+                "operationId": "get_scheduling_list",
+                "summary": "scheduling_list.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: calendar, reports, scheduling. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "calendar",
+                        "reports",
+                        "scheduling"
+                    ]
+                }
+            }
+        },
+        "/scheduling_reschedule.php": {
+            "post": {
+                "operationId": "post_scheduling_reschedule",
+                "summary": "scheduling_reschedule.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/scheduling_update_status.php": {
+            "post": {
+                "operationId": "post_scheduling_update_status",
+                "summary": "scheduling_update_status.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/services_create.php": {
+            "post": {
+                "operationId": "post_services_create",
+                "summary": "services_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/services_list.php": {
+            "get": {
+                "operationId": "get_services_list",
+                "summary": "services_list.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/services_update.php": {
+            "post": {
+                "operationId": "post_services_update",
+                "summary": "services_update.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/session_status.php": {
+            "get": {
+                "operationId": "get_session_status",
+                "summary": "session_status.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/specialization_type_create.php": {
+            "post": {
+                "operationId": "post_specialization_type_create",
+                "summary": "specialization_type_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/specialization_type_list.php": {
+            "get": {
+                "operationId": "get_specialization_type_list",
+                "summary": "specialization_type_list.php",
+                "description": "No authentication required. Satisfied by role: admin. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: tasks, user-management. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin"
+                    ],
+                    "moduleChecks": [
+                        "tasks",
+                        "user-management"
+                    ]
+                }
+            }
+        },
+        "/specialization_type_update.php": {
+            "post": {
+                "operationId": "post_specialization_type_update",
+                "summary": "specialization_type_update.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/system_changes.php": {
+            "get": {
+                "operationId": "get_system_changes",
+                "summary": "system_changes.php",
+                "description": "Requires an authenticated session. Satisfied by role: accountant, admin, client, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: appointments, business-status, calendar, client-appointments, client-management, documents, new-client-management, payment, reports, scheduling, tasks, user-management, work-update. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "accountant",
+                        "admin",
+                        "client",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "appointments",
+                        "business-status",
+                        "calendar",
+                        "client-appointments",
+                        "client-management",
+                        "documents",
+                        "new-client-management",
+                        "payment",
+                        "reports",
+                        "scheduling",
+                        "tasks",
+                        "user-management",
+                        "work-update"
+                    ]
+                }
+            }
+        },
+        "/task_create.php": {
+            "post": {
+                "operationId": "post_task_create",
+                "summary": "task_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/task_list.php": {
+            "get": {
+                "operationId": "get_task_list",
+                "summary": "task_list.php",
+                "description": "Requires an authenticated session. Satisfied by role: accountant, admin, client, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: calendar, reports, tasks, work-update. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "accountant",
+                        "admin",
+                        "client",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "calendar",
+                        "reports",
+                        "tasks",
+                        "work-update"
+                    ]
+                }
+            }
+        },
+        "/task_step_activity.php": {
+            "post": {
+                "operationId": "post_task_step_activity",
+                "summary": "task_step_activity.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/task_update_status.php": {
+            "post": {
+                "operationId": "post_task_update_status",
+                "summary": "task_update_status.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/task_workload_settings.php": {
+            "get": {
+                "operationId": "get_task_workload_settings",
+                "summary": "task_workload_settings.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "post_task_workload_settings",
+                "summary": "task_workload_settings.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/temp_mail_blocker.php": {
+            "get": {
+                "operationId": "get_temp_mail_blocker",
+                "summary": "temp_mail_blocker.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            },
+            "post": {
+                "operationId": "post_temp_mail_blocker",
+                "summary": "temp_mail_blocker.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/user_create.php": {
+            "post": {
+                "operationId": "post_user_create",
+                "summary": "user_create.php",
+                "description": "No authentication required. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                }
+            }
+        },
+        "/user_list.php": {
+            "get": {
+                "operationId": "get_user_list",
+                "summary": "user_list.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: settings, user-management. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "settings",
+                        "user-management"
+                    ]
+                }
+            }
+        },
+        "/user_update.php": {
+            "post": {
+                "operationId": "post_user_update",
+                "summary": "user_update.php",
+                "description": "Requires an authenticated session. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        }
+    }
+}

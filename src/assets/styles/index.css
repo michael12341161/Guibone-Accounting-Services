@@ -1,0 +1,1474 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Optional: custom base styles */
+html, body, #root {
+  height: 100%;
+}
+
+html {
+  scroll-behavior: smooth;
+  /* Safari on iOS inflates text when a phone is rotated to landscape unless the
+     page opts out, which would undo the density scale below. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Long unbroken strings (emails, reference codes, URLs) are the usual cause of
+   a phone-width page scrolling sideways, so they wrap instead of pushing out. */
+body {
+  overflow-wrap: break-word;
+}
+
+/* Phone-width floor for form controls. Below 16px, iOS Safari zooms the page in
+   when a field takes focus and does not zoom back out, which strands the user
+   mid-form. The dashboard sets this through its own density tokens; this rule
+   covers the screens outside that scope - login, sign up, forgot password and
+   the landing page. Nothing in the app asks for a larger control font, so this
+   only ever raises a size, never lowers one. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    /* !important because the size it has to beat is a Tailwind text-* utility,
+       which outranks a bare element selector. */
+    font-size: 16px !important;
+  }
+}
+
+:root {
+  --theme-app-bg: #f8fafc;
+  --theme-surface: #ffffff;
+  --theme-surface-muted: #f8fafc;
+  --theme-surface-overlay: rgba(255, 255, 255, 0.84);
+  --theme-surface-deep: #0f172a;
+  --theme-text-primary: #0f172a;
+  --theme-text-secondary: #334155;
+  --theme-text-muted: #64748b;
+  --theme-border: #e2e8f0;
+  --theme-border-strong: #cbd5e1;
+  --theme-hover: #f1f5f9;
+  --theme-emerald-soft: rgba(16, 185, 129, 0.12);
+  --theme-amber-soft: rgba(245, 158, 11, 0.12);
+  --theme-rose-soft: rgba(244, 63, 94, 0.12);
+  --theme-sky-soft: rgba(14, 165, 233, 0.12);
+  --theme-indigo-soft: rgba(99, 102, 241, 0.12);
+  --radius: 0.5rem;
+  --background: 210 40% 98%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+  --primary: 243 75% 59%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 210 40% 96%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 210 40% 96%;
+  --muted-foreground: 215 16% 47%;
+  --accent: 210 40% 96%;
+  --accent-foreground: 222 47% 11%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 214 32% 91%;
+  --input: 214 32% 91%;
+  --ring: 243 75% 59%;
+}
+
+html.dark {
+  color-scheme: dark;
+  --theme-app-bg: #020617;
+  --theme-surface: #0f172a;
+  --theme-surface-muted: #1e293b;
+  --theme-surface-overlay: rgba(2, 6, 23, 0.8);
+  --theme-surface-deep: #020617;
+  --theme-text-primary: #e2e8f0;
+  --theme-text-secondary: #cbd5e1;
+  --theme-text-muted: #94a3b8;
+  --theme-border: rgba(148, 163, 184, 0.22);
+  --theme-border-strong: rgba(148, 163, 184, 0.35);
+  --theme-hover: rgba(51, 65, 85, 0.72);
+  --theme-emerald-soft: rgba(16, 185, 129, 0.18);
+  --theme-amber-soft: rgba(245, 158, 11, 0.18);
+  --theme-rose-soft: rgba(244, 63, 94, 0.18);
+  --theme-sky-soft: rgba(14, 165, 233, 0.18);
+  --theme-indigo-soft: rgba(99, 102, 241, 0.18);
+  --background: 222 84% 4.9%;
+  --foreground: 210 40% 98%;
+  --card: 222 47% 11%;
+  --card-foreground: 210 40% 98%;
+  --popover: 222 47% 11%;
+  --popover-foreground: 210 40% 98%;
+  --primary: 243 75% 59%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 215 28% 17%;
+  --secondary-foreground: 210 40% 98%;
+  --muted: 215 28% 17%;
+  --muted-foreground: 215 20% 65%;
+  --accent: 215 28% 17%;
+  --accent-foreground: 210 40% 98%;
+  --destructive: 0 62% 30%;
+  --destructive-foreground: 210 40% 98%;
+  --border: 217 32% 17%;
+  --input: 217 32% 17%;
+  --ring: 243 75% 59%;
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+html.dark button,
+html.dark a,
+html.dark input,
+html.dark select,
+html.dark textarea {
+  --tw-ring-offset-color: var(--theme-surface);
+}
+
+html.dark .bg-white,
+html.dark [class*="bg-white/"] {
+  background-color: var(--theme-surface);
+}
+
+html.dark .bg-slate-50,
+html.dark [class*="bg-slate-50/"],
+html.dark .bg-slate-100,
+html.dark [class*="bg-slate-100/"] {
+  background-color: var(--theme-surface-muted);
+}
+
+html.dark .bg-slate-900,
+html.dark [class*="bg-slate-900/"],
+html.dark .bg-slate-950,
+html.dark [class*="bg-slate-950/"] {
+  background-color: var(--theme-surface-deep);
+}
+
+html.dark .border-slate-100,
+html.dark [class*="border-slate-100"] {
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+html.dark .border-slate-200,
+html.dark [class*="border-slate-200"] {
+  border-color: var(--theme-border);
+}
+
+html.dark .border-slate-300,
+html.dark [class*="border-slate-300"] {
+  border-color: var(--theme-border-strong);
+}
+
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--theme-border);
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: var(--theme-text-primary);
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: var(--theme-text-secondary);
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+  color: var(--theme-text-muted);
+}
+
+html.dark .bg-emerald-50,
+html.dark [class*="bg-emerald-50/"],
+html.dark .bg-emerald-100,
+html.dark [class*="bg-emerald-100/"] {
+  background-color: var(--theme-emerald-soft);
+}
+
+html.dark .bg-amber-50,
+html.dark [class*="bg-amber-50/"],
+html.dark .bg-amber-100,
+html.dark [class*="bg-amber-100/"] {
+  background-color: var(--theme-amber-soft);
+}
+
+html.dark .bg-rose-50,
+html.dark [class*="bg-rose-50/"],
+html.dark .bg-rose-100,
+html.dark [class*="bg-rose-100/"] {
+  background-color: var(--theme-rose-soft);
+}
+
+html.dark .bg-sky-50,
+html.dark [class*="bg-sky-50/"],
+html.dark .bg-sky-100,
+html.dark [class*="bg-sky-100/"] {
+  background-color: var(--theme-sky-soft);
+}
+
+html.dark .bg-indigo-50,
+html.dark [class*="bg-indigo-50/"],
+html.dark .bg-indigo-100,
+html.dark [class*="bg-indigo-100/"] {
+  background-color: var(--theme-indigo-soft);
+}
+
+html.dark .border-emerald-100,
+html.dark [class*="border-emerald-100"],
+html.dark .border-emerald-200,
+html.dark [class*="border-emerald-200"] {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.dark .border-amber-100,
+html.dark [class*="border-amber-100"],
+html.dark .border-amber-200,
+html.dark [class*="border-amber-200"] {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .border-rose-100,
+html.dark [class*="border-rose-100"],
+html.dark .border-rose-200,
+html.dark [class*="border-rose-200"] {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+html.dark .border-sky-100,
+html.dark [class*="border-sky-100"],
+html.dark .border-sky-200,
+html.dark [class*="border-sky-200"] {
+  border-color: rgba(14, 165, 233, 0.35);
+}
+
+html.dark .border-indigo-100,
+html.dark [class*="border-indigo-100"],
+html.dark .border-indigo-200,
+html.dark [class*="border-indigo-200"] {
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+html.dark .text-emerald-800,
+html.dark .text-emerald-700,
+html.dark .text-emerald-600 {
+  color: #6ee7b7;
+}
+
+html.dark .text-amber-800,
+html.dark .text-amber-700,
+html.dark .text-amber-600 {
+  color: #fcd34d;
+}
+
+html.dark .text-rose-800,
+html.dark .text-rose-700,
+html.dark .text-rose-600 {
+  color: #fda4af;
+}
+
+html.dark .text-sky-800,
+html.dark .text-sky-700,
+html.dark .text-sky-600 {
+  color: #7dd3fc;
+}
+
+html.dark .text-indigo-800,
+html.dark .text-indigo-700,
+html.dark .text-indigo-600 {
+  color: #a5b4fc;
+}
+
+html.dark .ring-white,
+html.dark [class*="ring-white"] {
+  --tw-ring-color: var(--theme-surface);
+}
+
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover {
+  background-color: var(--theme-hover);
+}
+
+html.dark .hover\:text-slate-900:hover,
+html.dark .hover\:text-slate-800:hover,
+html.dark .hover\:text-slate-700:hover {
+  color: var(--theme-text-primary);
+}
+
+html.dark .active\:bg-slate-100:active {
+  background-color: var(--theme-hover);
+}
+
+html.dark a[class*="bg-slate-900"],
+html.dark button[class*="bg-slate-900"] {
+  background-color: #059669;
+}
+
+html.dark a[class*="bg-slate-900"]:hover,
+html.dark button[class*="bg-slate-900"]:hover {
+  background-color: #047857;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.dark select,
+html.dark textarea {
+  background-color: var(--theme-surface);
+  color: var(--theme-text-primary);
+  border-color: var(--theme-border-strong);
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: var(--theme-text-muted);
+}
+
+html.dark select option {
+  background-color: var(--theme-surface);
+  color: var(--theme-text-primary);
+}
+
+html.dark input[type="file"]::file-selector-button {
+  background-color: rgba(16, 185, 129, 0.22);
+  color: #a7f3d0;
+}
+
+html.dark table {
+  color: var(--theme-text-secondary);
+}
+
+.watchlist-selected-row {
+  background-color: #ffffff !important;
+}
+
+.watchlist-selected-row:hover {
+  background-color: #ffffff !important;
+}
+
+.watchlist-selected-row td {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+}
+
+.watchlist-selected-row td:first-child {
+  box-shadow: inset 3px 0 0 #94a3b8;
+}
+
+.watchlist-open-button {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+.watchlist-open-button:hover {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.watchlist-open-button-selected {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+
+html.dark .fc-theme-standard td,
+html.dark .fc-theme-standard th {
+  border-color: var(--theme-border);
+}
+
+html.dark .swal2-popup {
+  background: var(--theme-surface) !important;
+  color: var(--theme-text-primary) !important;
+}
+
+html.dark .swal2-title,
+html.dark .swal2-html-container {
+  color: var(--theme-text-primary) !important;
+}
+
+/* Table alignment fixes */
+table {
+  border-collapse: collapse;
+}
+
+table th,
+table td {
+  vertical-align: middle;
+}
+
+.leaflet-map-surface {
+  position: relative;
+  isolation: isolate;
+}
+
+.leaflet-map-surface .leaflet-container {
+  z-index: 0;
+}
+
+.leaflet-map-surface .leaflet-tile-pane {
+  z-index: 1;
+}
+
+.leaflet-map-surface .leaflet-overlay-pane {
+  z-index: 2;
+}
+
+.leaflet-map-surface .leaflet-shadow-pane {
+  z-index: 3;
+}
+
+.leaflet-map-surface .leaflet-marker-pane {
+  z-index: 4;
+}
+
+.leaflet-map-surface .leaflet-tooltip-pane {
+  z-index: 5;
+}
+
+.leaflet-map-surface .leaflet-popup-pane {
+  z-index: 6;
+}
+
+.leaflet-map-surface .leaflet-top,
+.leaflet-map-surface .leaflet-bottom {
+  z-index: 7;
+}
+
+/* ==========================================================================
+   Responsive dashboard density
+   --------------------------------------------------------------------------
+   Every size the density layer overrides is declared once as a token, then
+   re-tuned per device class. A phone gets readable type and finger-sized
+   controls, a tablet sits between the two, and a desktop keeps the compact
+   layout the pages were designed against. Because the rules below only ever
+   read tokens, supporting a new device class means overriding a tier - never
+   touching the rules themselves.
+
+   Tiers: phone (default) -> tablet (>=640px) -> desktop (>=1024px)
+          -> large desktop (>=1536px), plus a touch-device bump.
+
+   Public landing, login, and forgot-password forms stay outside this scope.
+   ========================================================================== */
+
+/* Phone tier - the mobile-first default. Type stays legible, controls stay
+   tappable, and horizontal padding tightens because width is the scarce axis. */
+:root {
+  --md-base: 0.9375rem;
+
+  --md-text-4xl: 1.6rem;      --md-leading-4xl: 1.95rem;
+  --md-text-3xl: 1.35rem;     --md-leading-3xl: 1.75rem;
+  --md-text-2xl: 1.2rem;      --md-leading-2xl: 1.6rem;
+  --md-text-xl: 1.06rem;      --md-leading-xl: 1.45rem;
+  --md-text-lg: 1rem;         --md-leading-lg: 1.4rem;
+  --md-text-base: 0.95rem;    --md-leading-base: 1.4rem;
+  --md-text-sm: 0.875rem;     --md-leading-sm: 1.3rem;
+  --md-text-xs: 0.78rem;      --md-leading-xs: 1.1rem;
+  --md-text-12: 12px;
+  --md-text-11: 11px;
+  --md-text-10: 10px;
+  --md-text-9: 9.5px;
+  --md-text-2rem: 1.35rem;    --md-leading-2rem: 1.7rem;
+
+  --md-p-8: 1rem;
+  --md-p-7: 0.95rem;
+  --md-p-6: 0.85rem;
+  --md-p-5: 0.75rem;
+  --md-p-4: 0.7rem;
+  --md-p-3: 0.6rem;
+  --md-p-2: 0.45rem;
+  --md-p-1-5: 0.35rem;
+
+  --md-px-8: 0.9rem;
+  --md-px-7: 0.85rem;
+  --md-px-6: 0.8rem;
+  --md-px-5: 0.7rem;
+  --md-px-4: 0.65rem;
+  --md-px-3: 0.55rem;
+  --md-px-2-5: 0.48rem;
+  --md-px-2: 0.4rem;
+
+  --md-py-8: 1.2rem;
+  --md-py-7: 1.1rem;
+  --md-py-6: 0.95rem;
+  --md-py-5: 0.85rem;
+  --md-py-4: 0.75rem;
+  --md-py-3: 0.62rem;
+  --md-py-2-5: 0.55rem;
+  --md-py-2: 0.45rem;
+  --md-py-1-5: 0.35rem;
+
+  --md-gap-6: 0.85rem;
+  --md-gap-5: 0.75rem;
+  --md-gap-4: 0.7rem;
+  --md-gap-3: 0.55rem;
+  --md-gap-2-5: 0.45rem;
+  --md-gap-2: 0.4rem;
+
+  --md-size-14: 3.25rem;
+  --md-size-12: 2.85rem;
+  --md-size-11: 2.6rem;
+  --md-size-10: 2.4rem;
+  --md-size-9: 2.2rem;
+  --md-size-8: 1.9rem;
+  --md-size-7: 1.65rem;
+  --md-size-6: 1.4rem;
+  --md-size-5: 1.2rem;
+  --md-size-4: 1rem;
+  --md-size-3-5: 0.85rem;
+
+  --md-button-min-h: 2.5rem;
+  --md-button-font: 0.82rem;
+  /* 16px is the threshold below which iOS Safari zooms the page in on focus,
+     so phone-tier inputs never drop under it. */
+  --md-input-font: 1rem;
+  --md-input-min-h: 2.75rem;
+  --md-input-py: 0.55rem;
+  --md-input-leading: 1.35rem;
+  --md-input-radius: 0.5rem;
+  --md-textarea-p: 0.6rem 0.7rem;
+  --md-label-font: 0.82rem;
+  --md-label-leading: 1.15rem;
+
+  --md-table-font: 0.82rem;
+  --md-cell-py: 0.55rem;
+  --md-cell-px: 0.6rem;
+  --md-thead-font: 0.72rem;
+  --md-thead-leading: 1.05rem;
+  --md-tbody-font: 0.82rem;
+  --md-tbody-leading: 1.3rem;
+
+  --md-radius-2xl: 0.8rem;
+  --md-radius-xl: 0.65rem;
+  --md-radius-lg: 0.5rem;
+
+  --md-calendar-font: 0.82rem;
+  --md-calendar-title: 1.05rem;
+  --md-calendar-button-p: 0.45rem 0.6rem;
+  --md-calendar-button-font: 0.78rem;
+  --md-calendar-day-min-h: 3.25rem;
+}
+
+/* Tablet tier. */
+@media (min-width: 640px) {
+  :root {
+    --md-base: 0.9rem;
+
+    --md-text-4xl: 1.8rem;    --md-leading-4xl: 2.15rem;
+    --md-text-3xl: 1.5rem;    --md-leading-3xl: 1.95rem;
+    --md-text-2xl: 1.28rem;   --md-leading-2xl: 1.7rem;
+    --md-text-xl: 1.1rem;     --md-leading-xl: 1.5rem;
+    --md-text-lg: 1rem;       --md-leading-lg: 1.45rem;
+    --md-text-base: 0.92rem;  --md-leading-base: 1.35rem;
+    --md-text-sm: 0.83rem;    --md-leading-sm: 1.22rem;
+    --md-text-xs: 0.72rem;    --md-leading-xs: 1.05rem;
+    --md-text-12: 11.5px;
+    --md-text-11: 10.5px;
+    --md-text-10: 9.5px;
+    --md-text-9: 9px;
+    --md-text-2rem: 1.5rem;   --md-leading-2rem: 1.85rem;
+
+    --md-p-8: 1.35rem;
+    --md-p-7: 1.25rem;
+    --md-p-6: 1.05rem;
+    --md-p-5: 0.9rem;
+    --md-p-4: 0.78rem;
+    --md-p-3: 0.6rem;
+    --md-p-2: 0.4rem;
+    --md-p-1-5: 0.3rem;
+
+    --md-px-8: 1.3rem;
+    --md-px-7: 1.2rem;
+    --md-px-6: 0.95rem;
+    --md-px-5: 0.82rem;
+    --md-px-4: 0.7rem;
+    --md-px-3: 0.55rem;
+    --md-px-2-5: 0.45rem;
+    --md-px-2: 0.35rem;
+
+    --md-py-8: 1.45rem;
+    --md-py-7: 1.3rem;
+    --md-py-6: 1.05rem;
+    --md-py-5: 0.9rem;
+    --md-py-4: 0.72rem;
+    --md-py-3: 0.58rem;
+    --md-py-2-5: 0.48rem;
+    --md-py-2: 0.38rem;
+    --md-py-1-5: 0.3rem;
+
+    --md-gap-6: 1.05rem;
+    --md-gap-5: 0.9rem;
+    --md-gap-4: 0.75rem;
+    --md-gap-3: 0.55rem;
+    --md-gap-2-5: 0.45rem;
+    --md-gap-2: 0.35rem;
+
+    --md-size-14: 3.1rem;
+    --md-size-12: 2.7rem;
+    --md-size-11: 2.4rem;
+    --md-size-10: 2.2rem;
+    --md-size-9: 2rem;
+    --md-size-8: 1.75rem;
+    --md-size-7: 1.55rem;
+    --md-size-6: 1.3rem;
+    --md-size-5: 1.12rem;
+    --md-size-4: 0.95rem;
+    --md-size-3-5: 0.8rem;
+
+    --md-button-min-h: 2.15rem;
+    --md-button-font: 0.78rem;
+    --md-input-font: 0.9rem;
+    --md-input-min-h: 2.35rem;
+    --md-input-py: 0.42rem;
+    --md-input-leading: 1.2rem;
+    --md-input-radius: 0.42rem;
+    --md-textarea-p: 0.5rem 0.65rem;
+    --md-label-font: 0.78rem;
+    --md-label-leading: 1.05rem;
+
+    --md-table-font: 0.8rem;
+    --md-cell-py: 0.5rem;
+    --md-cell-px: 0.65rem;
+    --md-thead-font: 0.7rem;
+    --md-thead-leading: 1rem;
+    --md-tbody-font: 0.79rem;
+    --md-tbody-leading: 1.2rem;
+
+    --md-radius-2xl: 0.78rem;
+    --md-radius-xl: 0.62rem;
+    --md-radius-lg: 0.47rem;
+
+    --md-calendar-font: 0.79rem;
+    --md-calendar-title: 1rem;
+    --md-calendar-button-p: 0.4rem 0.58rem;
+    --md-calendar-button-font: 0.75rem;
+    --md-calendar-day-min-h: 3.5rem;
+  }
+}
+
+/* Desktop tier - the density the dashboard pages were built against. */
+@media (min-width: 1024px) {
+  :root {
+    --md-base: 0.875rem;
+
+    --md-text-4xl: 1.875rem;  --md-leading-4xl: 2.25rem;
+    --md-text-3xl: 1.55rem;   --md-leading-3xl: 2rem;
+    --md-text-2xl: 1.3rem;    --md-leading-2xl: 1.75rem;
+    --md-text-xl: 1.1rem;     --md-leading-xl: 1.55rem;
+    --md-text-lg: 0.98rem;    --md-leading-lg: 1.45rem;
+    --md-text-base: 0.9rem;   --md-leading-base: 1.35rem;
+    --md-text-sm: 0.8rem;     --md-leading-sm: 1.18rem;
+    --md-text-xs: 0.68rem;    --md-leading-xs: 1rem;
+    --md-text-12: 11px;
+    --md-text-11: 10px;
+    --md-text-10: 9px;
+    --md-text-9: 8.5px;
+    --md-text-2rem: 1.55rem;  --md-leading-2rem: 1.9rem;
+
+    --md-p-8: 1.5rem;
+    --md-p-7: 1.35rem;
+    --md-p-6: 1.1rem;
+    --md-p-5: 0.95rem;
+    --md-p-4: 0.8rem;
+    --md-p-3: 0.6rem;
+    --md-p-2: 0.4rem;
+    --md-p-1-5: 0.3rem;
+
+    --md-px-8: 1.5rem;
+    --md-px-7: 1.35rem;
+    --md-px-6: 1rem;
+    --md-px-5: 0.85rem;
+    --md-px-4: 0.7rem;
+    --md-px-3: 0.55rem;
+    --md-px-2-5: 0.45rem;
+    --md-px-2: 0.35rem;
+
+    --md-py-8: 1.5rem;
+    --md-py-7: 1.35rem;
+    --md-py-6: 1.05rem;
+    --md-py-5: 0.9rem;
+    --md-py-4: 0.7rem;
+    --md-py-3: 0.55rem;
+    --md-py-2-5: 0.45rem;
+    --md-py-2: 0.35rem;
+    --md-py-1-5: 0.28rem;
+
+    --md-gap-6: 1.1rem;
+    --md-gap-5: 0.95rem;
+    --md-gap-4: 0.75rem;
+    --md-gap-3: 0.55rem;
+    --md-gap-2-5: 0.45rem;
+    --md-gap-2: 0.35rem;
+
+    --md-size-14: 3rem;
+    --md-size-12: 2.6rem;
+    --md-size-11: 2.3rem;
+    --md-size-10: 2.05rem;
+    --md-size-9: 1.85rem;
+    --md-size-8: 1.65rem;
+    --md-size-7: 1.45rem;
+    --md-size-6: 1.25rem;
+    --md-size-5: 1.05rem;
+    --md-size-4: 0.9rem;
+    --md-size-3-5: 0.78rem;
+
+    --md-button-min-h: 1.85rem;
+    --md-button-font: 0.74rem;
+    --md-input-font: 0.78rem;
+    --md-input-min-h: 2rem;
+    --md-input-py: 0.35rem;
+    --md-input-leading: 1.15rem;
+    --md-input-radius: 0.4rem;
+    --md-textarea-p: 0.45rem 0.6rem;
+    --md-label-font: 0.74rem;
+    --md-label-leading: 1rem;
+
+    --md-table-font: 0.78rem;
+    --md-cell-py: 0.45rem;
+    --md-cell-px: 0.65rem;
+    --md-thead-font: 0.66rem;
+    --md-thead-leading: 0.95rem;
+    --md-tbody-font: 0.76rem;
+    --md-tbody-leading: 1.15rem;
+
+    --md-radius-2xl: 0.75rem;
+    --md-radius-xl: 0.6rem;
+    --md-radius-lg: 0.45rem;
+
+    --md-calendar-font: 0.76rem;
+    --md-calendar-title: 1rem;
+    --md-calendar-button-p: 0.35rem 0.55rem;
+    --md-calendar-button-font: 0.72rem;
+    --md-calendar-day-min-h: 3.75rem;
+  }
+}
+
+/* Large desktop tier - a modest bump so the compact scale does not read as
+   undersized on a wide monitor. */
+@media (min-width: 1536px) {
+  :root {
+    --md-base: 0.9375rem;
+
+    --md-text-4xl: 2.05rem;   --md-leading-4xl: 2.45rem;
+    --md-text-3xl: 1.7rem;    --md-leading-3xl: 2.15rem;
+    --md-text-2xl: 1.42rem;   --md-leading-2xl: 1.9rem;
+    --md-text-xl: 1.2rem;     --md-leading-xl: 1.65rem;
+    --md-text-lg: 1.06rem;    --md-leading-lg: 1.55rem;
+    --md-text-base: 0.97rem;  --md-leading-base: 1.45rem;
+    --md-text-sm: 0.86rem;    --md-leading-sm: 1.28rem;
+    --md-text-xs: 0.74rem;    --md-leading-xs: 1.08rem;
+    --md-text-12: 12px;
+    --md-text-11: 11px;
+    --md-text-10: 10px;
+    --md-text-9: 9.5px;
+    --md-text-2rem: 1.7rem;   --md-leading-2rem: 2.05rem;
+
+    --md-p-8: 1.7rem;
+    --md-p-7: 1.5rem;
+    --md-p-6: 1.25rem;
+    --md-p-5: 1.05rem;
+    --md-p-4: 0.9rem;
+    --md-p-3: 0.68rem;
+    --md-p-2: 0.45rem;
+    --md-p-1-5: 0.34rem;
+
+    --md-px-8: 1.7rem;
+    --md-px-7: 1.5rem;
+    --md-px-6: 1.15rem;
+    --md-px-5: 0.95rem;
+    --md-px-4: 0.8rem;
+    --md-px-3: 0.62rem;
+    --md-px-2-5: 0.5rem;
+    --md-px-2: 0.4rem;
+
+    --md-py-8: 1.7rem;
+    --md-py-7: 1.5rem;
+    --md-py-6: 1.2rem;
+    --md-py-5: 1rem;
+    --md-py-4: 0.8rem;
+    --md-py-3: 0.62rem;
+    --md-py-2-5: 0.5rem;
+    --md-py-2: 0.4rem;
+    --md-py-1-5: 0.32rem;
+
+    --md-gap-6: 1.25rem;
+    --md-gap-5: 1.05rem;
+    --md-gap-4: 0.85rem;
+    --md-gap-3: 0.62rem;
+    --md-gap-2-5: 0.5rem;
+    --md-gap-2: 0.4rem;
+
+    --md-size-14: 3.25rem;
+    --md-size-12: 2.8rem;
+    --md-size-11: 2.5rem;
+    --md-size-10: 2.25rem;
+    --md-size-9: 2rem;
+    --md-size-8: 1.8rem;
+    --md-size-7: 1.6rem;
+    --md-size-6: 1.35rem;
+    --md-size-5: 1.15rem;
+    --md-size-4: 0.98rem;
+    --md-size-3-5: 0.85rem;
+
+    --md-button-min-h: 2rem;
+    --md-button-font: 0.78rem;
+    --md-input-font: 0.82rem;
+    --md-input-min-h: 2.15rem;
+    --md-input-py: 0.4rem;
+    --md-input-leading: 1.2rem;
+    --md-input-radius: 0.45rem;
+    --md-textarea-p: 0.5rem 0.65rem;
+    --md-label-font: 0.78rem;
+    --md-label-leading: 1.05rem;
+
+    --md-table-font: 0.82rem;
+    --md-cell-py: 0.5rem;
+    --md-cell-px: 0.72rem;
+    --md-thead-font: 0.7rem;
+    --md-thead-leading: 1rem;
+    --md-tbody-font: 0.8rem;
+    --md-tbody-leading: 1.2rem;
+
+    --md-radius-2xl: 0.85rem;
+    --md-radius-xl: 0.68rem;
+    --md-radius-lg: 0.5rem;
+
+    --md-calendar-font: 0.8rem;
+    --md-calendar-title: 1.1rem;
+    --md-calendar-button-p: 0.4rem 0.6rem;
+    --md-calendar-button-font: 0.76rem;
+    --md-calendar-day-min-h: 4.25rem;
+  }
+}
+
+/* Touch devices land on the desktop tier whenever the screen is wide enough
+   (an iPad in landscape, a touchscreen laptop), so controls get their tap
+   target back without disturbing the type scale. */
+@media (pointer: coarse) {
+  :root {
+    --md-button-min-h: 2.4rem;
+    --md-input-min-h: 2.6rem;
+    --md-input-font: max(1rem, var(--md-text-sm));
+    --md-input-py: 0.5rem;
+    --md-cell-py: max(0.55rem, var(--md-py-2-5));
+  }
+}
+
+.monitoring-compact-ui {
+  --monitoring-density-navbar-height: 3.5rem;
+  --monitoring-density-sidebar-width: 15rem;
+  --monitoring-density-sidebar-collapsed-width: 4.5rem;
+}
+
+@media (min-width: 1024px) {
+  .monitoring-compact-ui {
+    --monitoring-density-sidebar-width: 14rem;
+  }
+}
+
+@media (min-width: 1536px) {
+  .monitoring-compact-ui {
+    --monitoring-density-navbar-height: 3.75rem;
+    --monitoring-density-sidebar-width: 15.5rem;
+    --monitoring-density-sidebar-collapsed-width: 4.9rem;
+  }
+}
+
+/* The fixed navbar and the drawer clear the rounded corners and camera cutout
+   on a notched phone, which otherwise crop the logo and the profile button. */
+@supports (padding: max(0px)) {
+  .monitoring-compact-ui > header > div {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) {
+  font-size: var(--md-base);
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-4xl"]) {
+  font-size: var(--md-text-4xl) !important;
+  line-height: var(--md-leading-4xl) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-3xl"]) {
+  font-size: var(--md-text-3xl) !important;
+  line-height: var(--md-leading-3xl) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-2xl"]) {
+  font-size: var(--md-text-2xl) !important;
+  line-height: var(--md-leading-2xl) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-xl"]) {
+  font-size: var(--md-text-xl) !important;
+  line-height: var(--md-leading-xl) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-lg"]) {
+  font-size: var(--md-text-lg) !important;
+  line-height: var(--md-leading-lg) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-base"]) {
+  font-size: var(--md-text-base) !important;
+  line-height: var(--md-leading-base) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-sm"]) {
+  font-size: var(--md-text-sm) !important;
+  line-height: var(--md-leading-sm) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-xs"]) {
+  font-size: var(--md-text-xs) !important;
+  line-height: var(--md-leading-xs) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-[12px]"]) {
+  font-size: var(--md-text-12) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-[11px]"]) {
+  font-size: var(--md-text-11) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-[10px]"]) {
+  font-size: var(--md-text-10) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-[9px]"]) {
+  font-size: var(--md-text-9) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="text-[2rem]"]) {
+  font-size: var(--md-text-2rem) !important;
+  line-height: var(--md-leading-2rem) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-8"]) {
+  padding: var(--md-p-8) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-7"]) {
+  padding: var(--md-p-7) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-6"]) {
+  padding: var(--md-p-6) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-5"]) {
+  padding: var(--md-p-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-4"]) {
+  padding: var(--md-p-4) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-3"]) {
+  padding: var(--md-p-3) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-2"]) {
+  padding: var(--md-p-2) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="p-1.5"]) {
+  padding: var(--md-p-1-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-8"]) {
+  padding-left: var(--md-px-8) !important;
+  padding-right: var(--md-px-8) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-7"]) {
+  padding-left: var(--md-px-7) !important;
+  padding-right: var(--md-px-7) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-6"]) {
+  padding-left: var(--md-px-6) !important;
+  padding-right: var(--md-px-6) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-5"]) {
+  padding-left: var(--md-px-5) !important;
+  padding-right: var(--md-px-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-4"]) {
+  padding-left: var(--md-px-4) !important;
+  padding-right: var(--md-px-4) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-3"], [class~="px-3.5"]) {
+  padding-left: var(--md-px-3) !important;
+  padding-right: var(--md-px-3) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-2.5"]) {
+  padding-left: var(--md-px-2-5) !important;
+  padding-right: var(--md-px-2-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="px-2"]) {
+  padding-left: var(--md-px-2) !important;
+  padding-right: var(--md-px-2) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-8"]) {
+  padding-top: var(--md-py-8) !important;
+  padding-bottom: var(--md-py-8) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-7"]) {
+  padding-top: var(--md-py-7) !important;
+  padding-bottom: var(--md-py-7) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-6"]) {
+  padding-top: var(--md-py-6) !important;
+  padding-bottom: var(--md-py-6) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-5"]) {
+  padding-top: var(--md-py-5) !important;
+  padding-bottom: var(--md-py-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-4"]) {
+  padding-top: var(--md-py-4) !important;
+  padding-bottom: var(--md-py-4) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-3"], [class~="py-3.5"]) {
+  padding-top: var(--md-py-3) !important;
+  padding-bottom: var(--md-py-3) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-2.5"]) {
+  padding-top: var(--md-py-2-5) !important;
+  padding-bottom: var(--md-py-2-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-2"]) {
+  padding-top: var(--md-py-2) !important;
+  padding-bottom: var(--md-py-2) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="py-1.5"]) {
+  padding-top: var(--md-py-1-5) !important;
+  padding-bottom: var(--md-py-1-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="gap-6"]) {
+  gap: var(--md-gap-6) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="gap-5"]) {
+  gap: var(--md-gap-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="gap-4"]) {
+  gap: var(--md-gap-4) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="gap-3"]) {
+  gap: var(--md-gap-3) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="gap-2.5"]) {
+  gap: var(--md-gap-2-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="gap-2"]) {
+  gap: var(--md-gap-2) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="space-y-6"]) > :not([hidden]) ~ :not([hidden]) {
+  margin-top: calc(var(--md-gap-6) * calc(1 - var(--tw-space-y-reverse))) !important;
+  margin-bottom: calc(var(--md-gap-6) * var(--tw-space-y-reverse)) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="space-y-5"]) > :not([hidden]) ~ :not([hidden]) {
+  margin-top: calc(var(--md-gap-5) * calc(1 - var(--tw-space-y-reverse))) !important;
+  margin-bottom: calc(var(--md-gap-5) * var(--tw-space-y-reverse)) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="space-y-4"]) > :not([hidden]) ~ :not([hidden]) {
+  margin-top: calc(var(--md-gap-4) * calc(1 - var(--tw-space-y-reverse))) !important;
+  margin-bottom: calc(var(--md-gap-4) * var(--tw-space-y-reverse)) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="space-y-3"]) > :not([hidden]) ~ :not([hidden]) {
+  margin-top: calc(var(--md-gap-3) * calc(1 - var(--tw-space-y-reverse))) !important;
+  margin-bottom: calc(var(--md-gap-3) * var(--tw-space-y-reverse)) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="space-y-2"]) > :not([hidden]) ~ :not([hidden]) {
+  margin-top: calc(var(--md-gap-2) * calc(1 - var(--tw-space-y-reverse))) !important;
+  margin-bottom: calc(var(--md-gap-2) * var(--tw-space-y-reverse)) !important;
+}
+
+.monitoring-compact-ui :where([class~="h-16"]) {
+  height: var(--monitoring-density-navbar-height) !important;
+}
+
+.monitoring-compact-ui :where([class~="pt-16"]) {
+  padding-top: var(--monitoring-density-navbar-height) !important;
+}
+
+.monitoring-compact-ui :where([class~="min-h-[calc(100vh-4rem)]"]) {
+  min-height: calc(100vh - var(--monitoring-density-navbar-height)) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-14"]) {
+  height: var(--md-size-14) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-14"]) {
+  width: var(--md-size-14) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-12"]) {
+  height: var(--md-size-12) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-12"]) {
+  width: var(--md-size-12) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-11"]) {
+  height: var(--md-size-11) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-11"]) {
+  width: var(--md-size-11) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="min-h-11"]) {
+  min-height: var(--md-size-11) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-10"]) {
+  height: var(--md-size-10) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-10"]) {
+  width: var(--md-size-10) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-9"]) {
+  height: var(--md-size-9) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-9"]) {
+  width: var(--md-size-9) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-8"]) {
+  height: var(--md-size-8) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-8"]) {
+  width: var(--md-size-8) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-7"]) {
+  height: var(--md-size-7) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-7"]) {
+  width: var(--md-size-7) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-6"]) {
+  height: var(--md-size-6) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-6"]) {
+  width: var(--md-size-6) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-5"]) {
+  height: var(--md-size-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-5"]) {
+  width: var(--md-size-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-4"]) {
+  height: var(--md-size-4) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-4"]) {
+  width: var(--md-size-4) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="h-3.5"]) {
+  height: var(--md-size-3-5) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="w-3.5"]) {
+  width: var(--md-size-3-5) !important;
+}
+
+.monitoring-compact-ui :where([class~="w-64"]) {
+  width: var(--monitoring-density-sidebar-width) !important;
+}
+
+.monitoring-compact-ui :where([class~="w-20"]) {
+  width: var(--monitoring-density-sidebar-collapsed-width) !important;
+}
+
+@media (min-width: 640px) {
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="sm:p-6"]) {
+    padding: var(--md-p-6) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="sm:p-5"]) {
+    padding: var(--md-p-5) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="sm:px-6"]) {
+    padding-left: var(--md-px-6) !important;
+    padding-right: var(--md-px-6) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="sm:py-8"]) {
+    padding-top: var(--md-py-8) !important;
+    padding-bottom: var(--md-py-8) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="sm:py-6"]) {
+    padding-top: var(--md-py-6) !important;
+    padding-bottom: var(--md-py-6) !important;
+  }
+
+  body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve) :where([class~="sm:max-h-[calc(100vh-4rem)]"]) {
+    max-height: calc(100vh - var(--monitoring-density-navbar-height, 3.5rem)) !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .monitoring-compact-ui :where([class~="lg:pt-16"]) {
+    padding-top: var(--monitoring-density-navbar-height) !important;
+  }
+
+  .monitoring-compact-ui :where([class~="lg:w-64"]) {
+    width: var(--monitoring-density-sidebar-width) !important;
+  }
+
+  .monitoring-compact-ui :where([class~="lg:ml-64"]) {
+    margin-left: var(--monitoring-density-sidebar-width) !important;
+  }
+
+  .monitoring-compact-ui :where([class~="lg:w-20"]) {
+    width: var(--monitoring-density-sidebar-collapsed-width) !important;
+  }
+
+  .monitoring-compact-ui :where([class~="lg:ml-20"]) {
+    margin-left: var(--monitoring-density-sidebar-collapsed-width) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="lg:p-8"]) {
+    padding: var(--md-p-8) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="lg:p-6"]) {
+    padding: var(--md-p-6) !important;
+  }
+
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="lg:px-8"]) {
+    padding-left: var(--md-px-8) !important;
+    padding-right: var(--md-px-8) !important;
+  }
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="rounded-2xl"], [class~="rounded-[34px]"], [class~="rounded-[28px]"], [class~="rounded-[24px]"], [class~="rounded-[20px]"], [class~="rounded-[18px]"], [class~="rounded-[2rem]"], [class~="rounded-[1.75rem]"]) {
+  border-radius: var(--md-radius-2xl) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="rounded-xl"], [class~="rounded-[1.35rem]"], [class~="rounded-[1.3rem]"], [class~="rounded-[1.1rem]"], [class~="rounded-[1rem]"]) {
+  border-radius: var(--md-radius-xl) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="rounded-lg"]) {
+  border-radius: var(--md-radius-lg) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="shadow-xl"], [class~="shadow-2xl"]) {
+  box-shadow: 0 14px 34px -24px rgba(15, 23, 42, 0.35) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where([class~="shadow-lg"], [class~="shadow-md"]) {
+  box-shadow: 0 8px 22px -18px rgba(15, 23, 42, 0.32) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(button, [role="button"]) {
+  min-height: var(--md-button-min-h);
+  font-size: var(--md-button-font);
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select) {
+  min-height: var(--md-input-min-h) !important;
+  padding-top: var(--md-input-py) !important;
+  padding-bottom: var(--md-input-py) !important;
+  font-size: var(--md-input-font) !important;
+  line-height: var(--md-input-leading) !important;
+  border-radius: var(--md-input-radius) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(textarea) {
+  padding: var(--md-textarea-p) !important;
+  font-size: var(--md-input-font) !important;
+  line-height: var(--md-input-leading) !important;
+  border-radius: var(--md-input-radius) !important;
+}
+
+/* Checkboxes and radios are the smallest hit targets on a form, so they grow
+   on touch devices where a fingertip has to land on them. */
+@media (pointer: coarse) {
+  :is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(input[type="checkbox"], input[type="radio"]) {
+    min-width: 1.15rem;
+    min-height: 1.15rem;
+  }
+}
+
+#certificate-editor-page .certificate-canvas-text {
+  padding: 0.5rem !important;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+#certificate-editor-page textarea.certificate-canvas-inline-editor {
+  border-radius: 0 !important;
+  font-size: var(--certificate-inline-font-size) !important;
+  line-height: var(--certificate-inline-line-height) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(label) {
+  font-size: var(--md-label-font);
+  line-height: var(--md-label-leading);
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(table) {
+  font-size: var(--md-table-font) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(th:not([class~="p-0"]), td:not([class~="p-0"])) {
+  padding: var(--md-cell-py) var(--md-cell-px) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(thead th) {
+  font-size: var(--md-thead-font) !important;
+  line-height: var(--md-thead-leading) !important;
+}
+
+:is(.monitoring-compact-ui, body.monitoring-dashboard-density .monitoring-density-panel:not(.monitoring-density-preserve)) :where(tbody td) {
+  font-size: var(--md-tbody-font) !important;
+  line-height: var(--md-tbody-leading) !important;
+}
+
+/* A table that cannot fit its columns scrolls inside its own wrapper rather
+   than widening the page, and the momentum scroll keeps it usable by thumb. */
+.monitoring-compact-ui :where(.overflow-x-auto) {
+  -webkit-overflow-scrolling: touch;
+}
+
+.monitoring-compact-ui :where(.fc) {
+  font-size: var(--md-calendar-font);
+}
+
+.monitoring-compact-ui :where(.fc .fc-toolbar-title) {
+  font-size: var(--md-calendar-title) !important;
+}
+
+.monitoring-compact-ui :where(.fc .fc-button) {
+  padding: var(--md-calendar-button-p) !important;
+  font-size: var(--md-calendar-button-font) !important;
+  line-height: 1rem !important;
+}
+
+.monitoring-compact-ui :where(.fc .fc-daygrid-day-frame) {
+  min-height: var(--md-calendar-day-min-h);
+}
+
+.monitoring-compact-ui :where(.fc th, .fc td) {
+  padding: 0 !important;
+}
+
+/* The calendar toolbar packs a title and two button groups onto one row, which
+   is wider than a phone. Stacking it keeps every control reachable. */
+@media (max-width: 639px) {
+  .monitoring-compact-ui :where(.fc .fc-toolbar.fc-header-toolbar) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .monitoring-compact-ui :where(.fc .fc-toolbar-chunk) {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+}
+
+body.monitoring-dashboard-density .swal2-popup {
+  width: min(27rem, calc(100vw - 2rem)) !important;
+  padding: 1rem !important;
+  border-radius: 0.65rem !important;
+  font-size: 0.82rem !important;
+}
+
+body.monitoring-dashboard-density .swal2-title {
+  padding: 0.15rem 0 0 !important;
+  font-size: 1rem !important;
+  line-height: 1.35rem !important;
+}
+
+body.monitoring-dashboard-density .swal2-html-container {
+  margin: 0.65rem 0 0 !important;
+  font-size: 0.8rem !important;
+  line-height: 1.3rem !important;
+}
+
+body.monitoring-dashboard-density .swal2-actions {
+  margin: 0.9rem 0 0 !important;
+  gap: 0.45rem !important;
+}
+
+body.monitoring-dashboard-density .swal2-confirm,
+body.monitoring-dashboard-density .swal2-cancel,
+body.monitoring-dashboard-density .swal2-deny {
+  padding: 0.42rem 0.8rem !important;
+  border-radius: 0.4rem !important;
+  font-size: 0.74rem !important;
+}
+
+/* On a phone the dialog buttons stack full width so a confirm and a cancel are
+   never two thin targets sitting side by side. */
+@media (max-width: 480px) {
+  body.monitoring-dashboard-density .swal2-actions {
+    flex-direction: column-reverse;
+    width: 100%;
+  }
+
+  body.monitoring-dashboard-density .swal2-confirm,
+  body.monitoring-dashboard-density .swal2-cancel,
+  body.monitoring-dashboard-density .swal2-deny {
+    width: 100%;
+    margin: 0 !important;
+    min-height: 2.5rem;
+    font-size: 0.85rem !important;
+  }
+}

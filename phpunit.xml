@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap.php"
+         colors="true"
+         failOnWarning="true"
+         failOnRisky="true"
+         cacheDirectory=".phpunit.cache">
+  <testsuites>
+    <!-- Pure functions only: no database, no network, no session. Runs anywhere. -->
+    <testsuite name="Unit">
+      <directory>tests/Unit</directory>
+    </testsuite>
+    <!-- Database-backed helpers against in-memory SQLite. Still no server,
+         credentials or fixture data required. -->
+    <testsuite name="Integration">
+      <directory>tests/Integration</directory>
+    </testsuite>
+    <!-- Static guards over the whole backend: no code is executed. -->
+    <testsuite name="Static">
+      <directory>tests/Static</directory>
+    </testsuite>
+  </testsuites>
+
+  <source>
+    <include>
+      <directory suffix=".php">backend/api</directory>
+    </include>
+    <exclude>
+      <!-- Executes on require (rate limit + PDO connect), so it cannot be loaded
+           into a test process. See system_analysis.md finding 8. -->
+      <file>backend/api/module_permission_store.php</file>
+    </exclude>
+  </source>
+</phpunit>

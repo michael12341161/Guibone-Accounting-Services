@@ -1,0 +1,64 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# composer packages — restored by `composer install`, pinned by composer.lock.
+# Previously only vendor/composer/* was committed, so a clone had the autoloader
+# but none of the packages behind it: mailchecker and predis both silently fell
+# back to their degraded paths. Ignore the whole directory instead of half of it.
+/vendor
+
+# testing
+/coverage
+/.phpunit.cache
+
+# production
+/build
+
+# misc
+.DS_Store
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# environment files
+.env
+
+# backend secrets — NEVER commit these
+backend/api/smtp_config.php
+backend/data/jwt_secret.php
+backend/data/backups/
+backend/data/rate_limit/
+
+# Client-uploaded files. Real client data — identity documents, payment
+# receipts, profile images — not source, and this repository is public. The
+# upload directories are recreated on demand (client_upload_document.php and
+# the other upload endpoints mkdir them), so nothing breaks on a fresh clone.
+#
+# .htaccess is deliberately NOT ignored: it is the only thing preventing direct
+# web access to this directory, and the mkdir that recreates the folders would
+# not recreate it. Losing it would silently expose every uploaded file.
+backend/uploads/*
+!backend/uploads/.htaccess
+
+# backend runtime state — rewritten by the app on ordinary requests, so it shows
+# up as a change in every diff while carrying no reviewable information. Both
+# paths are recreated automatically (monitor_throttle.php and chat.php mkdir
+# them), so nothing breaks on a fresh clone.
+#
+# NOT ignored: backend/data/temp_mail_blocklist.json — that is admin-curated
+# content from the Tempmail Blocker page, not generated state.
+backend/data/chat_presence.json
+backend/data/monitor_throttle/
+# The cached schema map. Derived entirely from the live database, re-read
+# whenever it is missing or past its TTL, and keyed by database name - so a
+# committed copy would only ever be another machine's schema, going stale.
+backend/data/schema_cache/
