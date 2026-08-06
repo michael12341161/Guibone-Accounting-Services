@@ -234,13 +234,24 @@ export default function TasksUpdateHistory() {
   const [viewTaskId, setViewTaskId] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
+  const applyTaskList = (payload) => {
+    const list = payload?.tasks || payload || [];
+    setTasks(Array.isArray(list) ? list : []);
+  };
+
   const refresh = async ({ silent } = { silent: false }) => {
     try {
       if (!silent) setLoading(true);
       setError("");
-      const response = await api.get("task_list.php");
-      const list = response?.data?.tasks || response?.data || [];
-      setTasks(Array.isArray(list) ? list : []);
+      const response = await api.get("task_list.php", {
+        // Paints the history this tab already loaded while the request runs;
+        // the awaited response below still replaces it with fresh rows.
+        monitoringStale: (cachedData) => {
+          applyTaskList(cachedData);
+          if (!silent) setLoading(false);
+        },
+      });
+      applyTaskList(response?.data);
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Unable to load task update history.");
       setTasks([]);

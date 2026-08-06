@@ -7,12 +7,6 @@ require_once __DIR__ . '/client_service_steps_schema.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function taskStepActivityBuildPersonName(array $user): string {
     $parts = [];
     foreach ([$user['first_name'] ?? '', $user['middle_name'] ?? '', $user['last_name'] ?? ''] as $part) {
@@ -207,22 +201,22 @@ try {
     $isMultipart = strpos($contentType, 'multipart/form-data') !== false;
     $data = $isMultipart ? $_POST : json_decode(file_get_contents('php://input'), true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid payload']);
     }
 
     $taskId = (int)($data['task_id'] ?? 0);
     $stepNumber = (int)($data['step_number'] ?? 0);
     $action = strtolower(trim((string)($data['action'] ?? '')));
     if ($taskId <= 0 || $stepNumber <= 0) {
-        respond(422, ['success' => false, 'message' => 'task_id and step_number are required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'task_id and step_number are required']);
     }
     if (!in_array($action, ['mark_read', 'response', 'upload'], true)) {
-        respond(422, ['success' => false, 'message' => 'Invalid action']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Invalid action']);
     }
 
     $task = taskStepActivityFetchTask($conn, $taskId);
     if (!$task) {
-        respond(404, ['success' => false, 'message' => 'Task not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Task not found']);
     }
 
     $isStaff = taskStepActivityCanStaffAccess($sessionUser, $task);
@@ -263,11 +257,11 @@ try {
     } elseif ($action === 'response') {
         $responseText = trim((string)($data['response'] ?? ''));
         if ($responseText === '') {
-            respond(422, ['success' => false, 'message' => 'Response is required']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Response is required']);
         }
         $responseLength = function_exists('mb_strlen') ? mb_strlen($responseText) : strlen($responseText);
         if ($responseLength > 1000) {
-            respond(422, ['success' => false, 'message' => 'Response must be 1000 characters or fewer']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Response must be 1000 characters or fewer']);
         }
         $description = taskStepActivityAppend($description, $stepNumber, [
             'type' => 'response',
@@ -277,7 +271,7 @@ try {
         ]);
     } else {
         if (!isset($_FILES['file'])) {
-            respond(400, ['success' => false, 'message' => 'No file uploaded']);
+            monitoring_respond(400, ['success' => false, 'message' => 'No file uploaded']);
         }
         $fileInfo = taskStepActivityStoreFile($_FILES['file'], $taskId, $stepNumber);
         $description = taskStepActivityAppend($description, $stepNumber, [
@@ -299,7 +293,7 @@ try {
     ]);
 
     $updated = taskStepActivityFetchTask($conn, $taskId);
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => 'Step update saved.',
         'task' => [
@@ -313,8 +307,8 @@ try {
         ],
     ]);
 } catch (InvalidArgumentException $e) {
-    respond(422, ['success' => false, 'message' => $e->getMessage()]);
+    monitoring_respond(422, ['success' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
     error_log('task_step_activity error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

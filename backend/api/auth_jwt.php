@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../rate_limit.php';
 monitoring_enforce_rate_limit();
+require_once __DIR__ . '/auth_revocation.php';
 
 function monitoring_read_local_jwt_config(): array
 {
@@ -177,13 +178,82 @@ function monitoring_get_bearer_token(): string
     return trim((string)($matches[1] ?? ''));
 }
 
-function monitoring_build_jwt_payload(array $user, ?int $issuedAtOverride = null): array
+/**
+ * The revocable identity of the current login.
+ *
+ * `jti` is unique per token and so cannot be revoked usefully - every request
+ * mints a fresh one. This id is generated once per login and carried through
+ * every re-issue, which is what gives logout something to kill. It lives in its
+ * own session key because monitoring_persist_session_user() overwrites
+ * MONITORING_SESSION_KEY wholesale on every JWT-backed request.
+ */
+function monitoring_current_auth_session_id(bool $createIfMissing = false): string
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return '';
+    }
+
+    $sessionId = trim((string)($_SESSION[MONITORING_AUTH_SESSION_ID_KEY] ?? ''));
+    if ($sessionId !== '' || !$createIfMissing) {
+        return $sessionId;
+    }
+
+    return monitoring_start_auth_session_id();
+}
+
+function monitoring_set_auth_session_id(string $sessionId): void
+{
+    $sessionId = trim($sessionId);
+    if ($sessionId === '' || session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    $_SESSION[MONITORING_AUTH_SESSION_ID_KEY] = $sessionId;
+}
+
+function monitoring_start_auth_session_id(): string
+{
+    $sessionId = monitoring_generate_auth_session_id();
+    monitoring_set_auth_session_id($sessionId);
+
+    return $sessionId;
+}
+
+/**
+ * The id a session being established should mint tokens under.
+ *
+ * Reuses the id already on the session so tokens still in flight from the same
+ * browser keep working, but never reuses one that logout has already revoked -
+ * that would issue a token which is dead the moment it leaves the server.
+ */
+function monitoring_ensure_live_auth_session_id(): string
+{
+    $sessionId = monitoring_current_auth_session_id();
+    if ($sessionId !== '' && !monitoring_is_auth_session_revoked($sessionId)) {
+        return $sessionId;
+    }
+
+    return monitoring_start_auth_session_id();
+}
+
+function monitoring_build_jwt_payload(array $user, ?int $issuedAtOverride = null, string $sessionId = ''): array
 {
     $preparedUser = monitoring_prepare_session_user($user);
     $issuedAt = ($issuedAtOverride !== null && $issuedAtOverride > 0) ? $issuedAtOverride : time();
     $timeoutMinutes = monitoring_normalize_session_timeout_minutes(
         $preparedUser['security_settings']['sessionTimeoutMinutes'] ?? null
     );
+
+    // Never mint a token without one: monitoring_decode_jwt() refuses tokens it
+    // cannot revoke, so a blank id here would be an instant lockout rather than a
+    // quiet loss of revocability.
+    $sessionId = trim($sessionId);
+    if ($sessionId === '') {
+        $sessionId = monitoring_current_auth_session_id(true);
+    }
+    if ($sessionId === '') {
+        $sessionId = monitoring_generate_auth_session_id();
+    }
 
     $payload = [
         'iss' => monitoring_get_jwt_issuer(),
@@ -192,6 +262,7 @@ function monitoring_build_jwt_payload(array $user, ?int $issuedAtOverride = null
         'nbf' => max(0, $issuedAt - MONITORING_JWT_LEEWAY_SECONDS),
         'exp' => $issuedAt + ($timeoutMinutes * 60),
         'jti' => bin2hex(random_bytes(16)),
+        'sid' => $sessionId,
         'user' => $preparedUser,
     ];
     return $payload;
@@ -208,9 +279,30 @@ function monitoring_encode_jwt(array $payload): string
     return $signatureInput . '.' . monitoring_base64url_encode($signature);
 }
 
-function monitoring_issue_jwt_for_user(array $user, ?int $issuedAtOverride = null): string
+function monitoring_issue_jwt_for_user(array $user, ?int $issuedAtOverride = null, string $sessionId = ''): string
 {
-    return monitoring_encode_jwt(monitoring_build_jwt_payload($user, $issuedAtOverride));
+    return monitoring_encode_jwt(monitoring_build_jwt_payload($user, $issuedAtOverride, $sessionId));
+}
+
+/**
+ * Suppresses the auth-cookie refresh for the rest of this request.
+ *
+ * A long-held request writes its Set-Cookie header at the start and answers up to
+ * 25 seconds later. Logging out inside that window and then receiving the response
+ * re-plants the cookie the logout just cleared. Requests that hold set this so they
+ * refresh nothing; the 15s heartbeat keeps the cookie current on its own.
+ *
+ * Call with no argument to read the flag.
+ */
+function monitoring_suppress_jwt_refresh(?bool $suppress = null): bool
+{
+    static $suppressed = false;
+
+    if ($suppress !== null) {
+        $suppressed = $suppress;
+    }
+
+    return $suppressed;
 }
 
 function monitoring_clear_auth_cookie(): void
@@ -230,11 +322,15 @@ function monitoring_clear_auth_cookie(): void
     unset($_COOKIE['monitoring_auth_jwt']);
 }
 
-function monitoring_queue_jwt_response_header(array $user, ?int $issuedAtOverride = null): void
+function monitoring_queue_jwt_response_header(array $user, ?int $issuedAtOverride = null, string $sessionId = ''): void
 {
-    $token = monitoring_issue_jwt_for_user($user, $issuedAtOverride);
+    if (monitoring_suppress_jwt_refresh()) {
+        return;
+    }
+
+    $token = monitoring_issue_jwt_for_user($user, $issuedAtOverride, $sessionId);
     header(MONITORING_JWT_RESPONSE_HEADER . ': ' . $token);
-    
+
     setcookie(
         'monitoring_auth_jwt',
         $token,
@@ -248,9 +344,17 @@ function monitoring_queue_jwt_response_header(array $user, ?int $issuedAtOverrid
     );
 }
 
-function monitoring_decode_jwt(string $token): ?array
+/**
+ * Verifies a token's signature and issuer and hands back its raw claims.
+ *
+ * Split out so logout can read the `sid` of the token in hand without also
+ * enforcing expiry or revocation - it has to revoke ids it is about to kill, and
+ * an already-revoked or just-expired token must still yield its id. The signature
+ * check stays mandatory: an unsigned `sid` would let anyone revoke anyone's login.
+ */
+function monitoring_verify_jwt_claims(string $token): ?array
 {
-    $parts = explode('.', $token);
+    $parts = explode('.', trim($token));
     if (count($parts) !== 3) {
         return null;
     }
@@ -279,12 +383,22 @@ function monitoring_decode_jwt(string $token): ?array
         return null;
     }
 
-    $now = time();
     $issuer = trim((string)($payload['iss'] ?? ''));
     if ($issuer !== '' && $issuer !== monitoring_get_jwt_issuer()) {
         return null;
     }
 
+    return $payload;
+}
+
+function monitoring_decode_jwt(string $token): ?array
+{
+    $payload = monitoring_verify_jwt_claims($token);
+    if ($payload === null) {
+        return null;
+    }
+
+    $now = time();
     $notBefore = isset($payload['nbf']) ? (int)$payload['nbf'] : 0;
     if ($notBefore > 0 && ($notBefore - MONITORING_JWT_LEEWAY_SECONDS) > $now) {
         return null;
@@ -292,6 +406,14 @@ function monitoring_decode_jwt(string $token): ?array
 
     $expiresAt = isset($payload['exp']) ? (int)$payload['exp'] : 0;
     if ($expiresAt <= 0 || $now >= $expiresAt) {
+        return null;
+    }
+
+    // A token with no session id predates server-side revocation and so could not
+    // be ended by a logout. Refusing it costs at most one fall-through to the PHP
+    // session in monitoring_read_session_user(), which re-issues a token that can.
+    $sessionId = trim((string)($payload['sid'] ?? ''));
+    if ($sessionId === '' || monitoring_is_auth_session_revoked($sessionId)) {
         return null;
     }
 
@@ -312,7 +434,58 @@ function monitoring_decode_jwt(string $token): ?array
     return [
         'user' => $preparedUser,
         'issued_at' => isset($payload['iat']) ? (int)$payload['iat'] : 0,
+        'session_id' => $sessionId,
+        'expires_at' => $expiresAt,
     ];
+}
+
+/**
+ * Kills every token minted for the login this request is authenticated as.
+ *
+ * Both sources matter. The session holds the id even when an earlier response
+ * already dropped the cookie, and the presented token holds the id an in-flight
+ * response is about to re-plant - which can differ from the session's when the
+ * session was rebuilt from an older cookie.
+ */
+function monitoring_revoke_current_auth_session(): void
+{
+    $deadlines = [];
+
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $sessionId = trim((string)($_SESSION[MONITORING_AUTH_SESSION_ID_KEY] ?? ''));
+        if ($sessionId !== '') {
+            $timeoutMinutes = monitoring_normalize_session_timeout_minutes(
+                is_array($_SESSION[MONITORING_SESSION_KEY] ?? null)
+                    ? ($_SESSION[MONITORING_SESSION_KEY]['session_timeout_minutes'] ?? null)
+                    : null
+            );
+            $deadlines[$sessionId] = time() + ($timeoutMinutes * 60);
+        }
+    }
+
+    $presentedTokens = [
+        monitoring_get_bearer_token(),
+        (string)($_COOKIE['monitoring_auth_jwt'] ?? ''),
+    ];
+
+    foreach ($presentedTokens as $presentedToken) {
+        if (trim((string)$presentedToken) === '') {
+            continue;
+        }
+
+        $claims = monitoring_verify_jwt_claims((string)$presentedToken);
+        $sessionId = trim((string)($claims['sid'] ?? ''));
+        if ($sessionId === '') {
+            continue;
+        }
+
+        $expiresAt = isset($claims['exp']) ? (int)$claims['exp'] : 0;
+        $deadlines[$sessionId] = max($deadlines[$sessionId] ?? 0, $expiresAt);
+    }
+
+    foreach ($deadlines as $sessionId => $expiresAt) {
+        monitoring_revoke_auth_session((string)$sessionId, (int)$expiresAt);
+    }
 }
 
 function monitoring_persist_session_user(array $user, bool $regenerateId = true, ?int $lastActivityAt = null): array
@@ -349,6 +522,14 @@ function monitoring_read_session_user_from_session(bool $enforceTimeout = true, 
         return null;
     }
 
+    // A revoked id means this session was logged out; an in-flight request that
+    // rewrote the session file afterwards must not bring it back.
+    $sessionId = monitoring_current_auth_session_id(true);
+    if (monitoring_is_auth_session_revoked($sessionId)) {
+        monitoring_destroy_session();
+        return null;
+    }
+
     $raw = monitoring_refresh_auth_user_security_settings($raw);
     $refreshActivity = monitoring_request_refreshes_session_activity();
     $timeoutMinutes = monitoring_normalize_session_timeout_minutes($raw['session_timeout_minutes'] ?? null);
@@ -369,7 +550,7 @@ function monitoring_read_session_user_from_session(bool $enforceTimeout = true, 
     $user['last_activity_at'] = $activityTimestamp;
 
     if ($issueJwt) {
-        monitoring_queue_jwt_response_header($user, $activityTimestamp);
+        monitoring_queue_jwt_response_header($user, $activityTimestamp, $sessionId);
     }
 
     return $user;
@@ -410,6 +591,12 @@ function monitoring_read_session_user_from_jwt(): ?array
     $preparedUser = monitoring_persist_session_user($decoded['user'], false, $activityTimestamp);
     $preparedUser['last_activity_at'] = $activityTimestamp;
 
-    monitoring_queue_jwt_response_header($preparedUser, $activityTimestamp);
+    // Same login, same id: the session rebuilt from this token has to stay
+    // revocable under the id the token was minted with, or a later logout would
+    // kill only the copy it happened to be holding.
+    $sessionId = (string)($decoded['session_id'] ?? '');
+    monitoring_set_auth_session_id($sessionId);
+
+    monitoring_queue_jwt_response_header($preparedUser, $activityTimestamp, $sessionId);
     return $preparedUser;
 }

@@ -10,12 +10,6 @@ require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -28,7 +22,7 @@ function tableExists(PDO $conn, string $table): bool {
     }
 
     try {
-        $stmt = $conn->prepare('SHOW TABLES LIKE :table');
+        $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table LIMIT 1');
         $stmt->execute([':table' => $table]);
         $cache[$key] = (bool)$stmt->fetchColumn();
         return $cache[$key];
@@ -48,9 +42,9 @@ function columnExists(PDO $conn, string $table, string $column): bool {
     }
 
     try {
-        $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($table) . ' LIKE :column';
+        $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column LIMIT 1';
         $stmt = $conn->prepare($sql);
-        $stmt->execute([':column' => $column]);
+        $stmt->execute([':table_name' => $table, ':column' => $column]);
         $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
         return $cache[$key];
     } catch (Throwable $__) {
@@ -180,10 +174,10 @@ try {
     } elseif (isset($_GET['client_id']) && trim((string)$_GET['client_id']) !== '') {
         $clientIdRaw = trim((string)$_GET['client_id']);
         if (!ctype_digit($clientIdRaw)) {
-            respond(422, ['success' => false, 'message' => 'client_id must be a positive integer']);
+            monitoring_respond(422, ['success' => false, 'message' => 'client_id must be a positive integer']);
         }
         if ((int)$clientIdRaw <= 0) {
-            respond(422, ['success' => false, 'message' => 'client_id must be a positive integer']);
+            monitoring_respond(422, ['success' => false, 'message' => 'client_id must be a positive integer']);
         }
 
         $filters[] = 'c.Client_ID = :client_id';
@@ -295,7 +289,7 @@ try {
         }
         unset($row);
 
-        respond(200, ['success' => true, 'clients' => $rows]);
+        monitoring_respond(200, ['success' => true, 'clients' => $rows]);
     }
 
     $documentMetaByClientId = [];
@@ -402,8 +396,8 @@ try {
     }
     unset($row);
 
-    respond(200, ['success' => true, 'clients' => $rows]);
+    monitoring_respond(200, ['success' => true, 'clients' => $rows]);
 } catch (Throwable $e) {
     error_log('client_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

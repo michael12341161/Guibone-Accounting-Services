@@ -7,13 +7,6 @@ require_once __DIR__ . '/connection-pdo.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond(int $code, array $payload): void
-{
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function ensureNotificationsTable(PDO $conn): void
 {
     monitoring_require_schema_columns(
@@ -74,7 +67,7 @@ try {
     $sessionUser = monitoring_require_auth();
 
     if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'POST')) !== 'POST') {
-        respond(405, [
+        monitoring_respond(405, [
             'success' => false,
             'message' => 'Method not allowed',
         ]);
@@ -83,7 +76,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, [
+        monitoring_respond(400, [
             'success' => false,
             'message' => 'Invalid JSON payload',
         ]);
@@ -92,7 +85,7 @@ try {
     $moduleKey = trim((string)($data['module_key'] ?? ''));
     $moduleLabel = trim((string)($data['module_label'] ?? ''));
     if ($moduleKey === '') {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'module_key is required',
         ]);
@@ -100,7 +93,7 @@ try {
 
     $senderId = isset($sessionUser['id']) ? (int)$sessionUser['id'] : 0;
     if ($senderId <= 0) {
-        respond(401, [
+        monitoring_respond(401, [
             'success' => false,
             'message' => 'Authentication is required.',
         ]);
@@ -133,7 +126,7 @@ try {
     }, $adminStmt->fetchAll(PDO::FETCH_COLUMN) ?: [])));
 
     if (empty($adminIds)) {
-        respond(404, [
+        monitoring_respond(404, [
             'success' => false,
             'message' => 'No admin users are available to receive the request.',
         ]);
@@ -153,13 +146,13 @@ try {
         ]);
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => 'Access request sent to Admin.',
         'notified_admins' => count($adminIds),
     ]);
 } catch (Throwable $e) {
-    respond(500, [
+    monitoring_respond(500, [
         'success' => false,
         'message' => 'Server error',
     ]);

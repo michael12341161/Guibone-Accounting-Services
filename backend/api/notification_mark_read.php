@@ -7,14 +7,8 @@ require_once __DIR__ . '/notification_query.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -24,7 +18,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $rawNotificationIds = [];
@@ -48,12 +42,12 @@ try {
     $notificationIds = array_values(array_map('intval', array_keys($notificationIds)));
 
     if (empty($notificationIds)) {
-        respond(422, ['success' => false, 'message' => 'notification_id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'notification_id is required']);
     }
 
     $userId = isset($sessionUser['id']) ? (int)$sessionUser['id'] : 0;
     if ($userId <= 0) {
-        respond(401, ['success' => false, 'message' => 'Authentication is required.']);
+        monitoring_respond(401, ['success' => false, 'message' => 'Authentication is required.']);
     }
 
     $placeholders = [];
@@ -78,7 +72,7 @@ try {
         monitoring_fetch_current_notifications($conn, $userId)
     );
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'updated' => $stmt->rowCount() > 0,
         'updated_ids' => $notificationIds,
@@ -86,5 +80,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('notification_mark_read error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

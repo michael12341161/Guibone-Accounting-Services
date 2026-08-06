@@ -8,12 +8,6 @@ require_once __DIR__ . '/payment_status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function normalizePaymentReviewNote($value): string
 {
     $note = str_replace("\0", '', (string)$value);
@@ -79,7 +73,7 @@ function formatPaymentRecord(array $row): array
 try {
     $requestMethod = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
     if ($requestMethod !== 'POST') {
-        respond(405, ['success' => false, 'message' => 'Method not allowed.']);
+        monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed.']);
     }
 
     $sessionUser = monitoring_require_auth();
@@ -97,17 +91,17 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload.']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload.']);
     }
 
     $paymentIdRaw = trim((string)($data['payment_id'] ?? ''));
     if ($paymentIdRaw === '' || !ctype_digit($paymentIdRaw)) {
-        respond(422, ['success' => false, 'message' => 'payment_id is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'payment_id is required.']);
     }
 
     $statusInput = trim((string)($data['status'] ?? $data['payment_status'] ?? ''));
     if ($statusInput === '') {
-        respond(422, ['success' => false, 'message' => 'status is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'status is required.']);
     }
 
     monitoring_require_schema_columns(
@@ -126,12 +120,12 @@ try {
     $paymentId = (int)$paymentIdRaw;
     $paymentRow = fetchPaymentRecord($conn, $paymentId);
     if ($paymentRow === null) {
-        respond(404, ['success' => false, 'message' => 'Payment record not found.']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Payment record not found.']);
     }
 
     $nextStatus = resolvePaymentStatusRecord($conn, $statusInput);
     if ($nextStatus === null) {
-        respond(422, ['success' => false, 'message' => 'Unsupported payment status.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Unsupported payment status.']);
     }
 
     $previousStatusName = trim((string)($paymentRow['status_name'] ?? ''));
@@ -139,7 +133,7 @@ try {
     $nextStatusKey = normalizePaymentStatusInput((string)($nextStatus['name'] ?? ''));
     if (in_array($previousStatusKey, ['paid', 'reject'], true) && $previousStatusKey !== $nextStatusKey) {
         $currentStatusLabel = $previousStatusKey === 'paid' ? 'paid' : 'rejected';
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => 'Payment is already ' . $currentStatusLabel . '. Review actions are disabled for completed payments.',
             'payment' => formatPaymentRecord($paymentRow),
@@ -152,7 +146,7 @@ try {
             $data['rejection_reason'] ?? $data['reject_reason'] ?? $data['reason'] ?? $data['note'] ?? ''
         );
         if ($reviewNote === '') {
-            respond(422, ['success' => false, 'message' => 'Rejection reason is required.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Rejection reason is required.']);
         }
     }
 
@@ -171,7 +165,7 @@ try {
 
     $updatedRow = fetchPaymentRecord($conn, $paymentId);
     if ($updatedRow === null) {
-        respond(404, ['success' => false, 'message' => 'Payment record not found after update.']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Payment record not found after update.']);
     }
 
     $updatedStatusName = trim((string)($updatedRow['status_name'] ?? $nextStatus['name'] ?? ''));
@@ -229,7 +223,7 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $message,
         'payment' => formatPaymentRecord($updatedRow),
@@ -238,5 +232,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('payment_update_status error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

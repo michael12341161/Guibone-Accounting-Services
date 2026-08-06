@@ -8,12 +8,6 @@ require_once __DIR__ . '/appointment_status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -57,7 +51,7 @@ function resolveAppointmentActionColumn(PDO $conn): ?string {
 
     foreach (['action_by', 'User_ID'] as $column) {
         try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `appointment` LIKE :column');
+            $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointment\' AND COLUMN_NAME LIKE :column LIMIT 1');
             $stmt->execute([':column' => $column]);
             if ($stmt->fetch(PDO::FETCH_ASSOC)) {
                 $cached = $column;
@@ -148,7 +142,7 @@ function resolveAppointmentStatusId(PDO $conn, string $statusInput): int {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -158,7 +152,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $appointmentId = isset($data['appointment_id']) ? (int)$data['appointment_id'] : 0;
@@ -166,14 +160,14 @@ try {
     $reason = isset($data['reason']) ? trim((string)$data['reason']) : '';
     $reason = trim((string)preg_replace('/[\r\n]+/', ' ', $reason));
     if (strlen($reason) > 500) {
-        respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
+        monitoring_respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
     }
 
     if ($appointmentId <= 0) {
-        respond(422, ['success' => false, 'message' => 'appointment_id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'appointment_id is required']);
     }
     if ($status === '') {
-        respond(422, ['success' => false, 'message' => 'status is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'status is required']);
     }
 
     $hasDescription = appointmentStatusHasDescriptionColumn($conn);
@@ -201,7 +195,7 @@ try {
     $check->execute([':id' => $appointmentId]);
     $appointmentRow = $check->fetch(PDO::FETCH_ASSOC);
     if (!$appointmentRow) {
-        respond(404, ['success' => false, 'message' => 'Appointment not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Appointment not found']);
     }
     monitoring_require_client_access((int)($appointmentRow['Client_ID'] ?? 0), [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY]);
 
@@ -217,12 +211,12 @@ try {
     $isDecidableAppointment = $isPendingAppointment || $isRescheduledAppointment;
 
     if (($normalizedStatus === 'approved' || $normalizedStatus === 'rejected') && !$isDecidableAppointment) {
-        respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be approved or rejected.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be approved or rejected.']);
     }
 
     $statusId = resolveAppointmentStatusId($conn, $status);
     if ($statusId <= 0) {
-        respond(422, ['success' => false, 'message' => 'Unable to map status']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Unable to map status']);
     }
 
     $actionColumn = resolveAppointmentActionColumn($conn);
@@ -275,12 +269,12 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $statusMessage,
         'email_notification' => $emailNotification,
     ]);
 } catch (Throwable $e) {
     error_log('appointment_update_status error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

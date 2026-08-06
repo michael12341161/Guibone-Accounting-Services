@@ -9,12 +9,6 @@ require_once __DIR__ . '/service_bundle_settings_helper.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 try {
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $sessionUser = monitoring_read_session_user(true);
@@ -114,12 +108,12 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'services' => $services,
         'service_access' => $serviceAccess,
     ]);
 } catch (Throwable $e) {
     error_log('services_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

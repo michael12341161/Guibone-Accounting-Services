@@ -1172,6 +1172,29 @@ export default function UserManagement({
     };
   }, []);
 
+  const applyUserList = useCallback(
+    (payload) => {
+      const nextUsers = Array.isArray(payload?.users) ? payload.users : [];
+      const responseMeta = payload?.meta || {};
+      const nextPage = Math.max(1, Number(responseMeta.page || currentPage || 1));
+      const nextPageSize = Math.max(1, Number(responseMeta.page_size || PAGE_SIZE));
+      const nextTotal = Math.max(0, Number(responseMeta.total || 0));
+      const nextTotalPages = Math.max(1, Number(responseMeta.total_pages || 1));
+
+      setUsers(nextUsers);
+      setTableMeta({
+        total: nextTotal,
+        page: nextPage,
+        pageSize: nextPageSize,
+        totalPages: nextTotalPages,
+      });
+      if (nextPage !== currentPage) {
+        setCurrentPage(nextPage);
+      }
+    },
+    [currentPage]
+  );
+
   const loadUsers = useCallback(
     async ({ signal, silent = false } = {}) => {
       if (!silent) {
@@ -1188,29 +1211,23 @@ export default function UserManagement({
             status: userStatusFilter,
             staff_only: 1,
           },
+          // Shows the page/filter combination this tab already loaded while the
+          // request runs, so paging back to a visited page is instant. Dropping
+          // the spinner here too keeps it from flashing over rows already shown.
+          monitoringStale: (cachedData) => {
+            if (signal?.aborted) {
+              return;
+            }
+            applyUserList(cachedData);
+            setTableLoading(false);
+          },
         });
 
         if (signal?.aborted) {
           return;
         }
 
-        const nextUsers = Array.isArray(response?.data?.users) ? response.data.users : [];
-        const responseMeta = response?.data?.meta || {};
-        const nextPage = Math.max(1, Number(responseMeta.page || currentPage || 1));
-        const nextPageSize = Math.max(1, Number(responseMeta.page_size || PAGE_SIZE));
-        const nextTotal = Math.max(0, Number(responseMeta.total || 0));
-        const nextTotalPages = Math.max(1, Number(responseMeta.total_pages || 1));
-
-        setUsers(nextUsers);
-        setTableMeta({
-          total: nextTotal,
-          page: nextPage,
-          pageSize: nextPageSize,
-          totalPages: nextTotalPages,
-        });
-        if (nextPage !== currentPage) {
-          setCurrentPage(nextPage);
-        }
+        applyUserList(response?.data);
       } catch (requestError) {
         if (requestError?.code === "ERR_CANCELED" || signal?.aborted) {
           return;
@@ -1236,7 +1253,7 @@ export default function UserManagement({
         }
       }
     },
-    [currentPage, reportError, roleFilter, searchQuery, userStatusFilter]
+    [applyUserList, currentPage, reportError, roleFilter, searchQuery, userStatusFilter]
   );
 
   useEffect(() => {

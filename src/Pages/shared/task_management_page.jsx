@@ -1,3 +1,19 @@
+// One task-management board, rendered for whichever role asks for it.
+//
+// This was two files - admin "Accountant Task" and secretary "Task Management"
+// - of ~3,030 lines each. They differed on 321 lines, of which roughly 180 were
+// two implementations of "who may be assigned a task" that returned different
+// answers on 11 of 30 measured inputs. That was resolved first (see
+// task_assignee_helpers.js); what remained was 193 lines across 14 axes, all of
+// which are now keys in TASK_MANAGEMENT_SCOPES.
+//
+// The trap here: both pages answered "is this task archived?" with a single
+// function, used both to hide tasks from the active board and to fill the
+// archive modal. Those are the same question for the first use and a DIFFERENT
+// question for the second - the admin archive lists tasks archived by either
+// role, the secretary archive only its own. Hence two helpers,
+// isTaskHiddenFromActiveList and isTaskArchivedForScope, and a test asserting
+// they differ on exactly one input.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -13,9 +29,11 @@ import {
 import { Button } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import { Modal } from "../../components/UI/modal";
+import { Pagination } from "../../components/UI/pagination";
+import { usePagination } from "../../hooks/usePagination";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
-import ArchiveTasksCompleted from "../shared/ArchiveTasksCompleted";
+import ArchiveTasksCompleted from "./ArchiveTasksCompleted";
 import PartnerAccountantPicker from "../../components/tasks/PartnerAccountantPicker";
 import { getAutoDueDateForService, getEstimatedServiceDuration } from "../../utils/serviceDurations";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
@@ -26,8 +44,13 @@ import {
   buildServiceBundleCollection,
   cloneBundleSteps as cloneServiceBundleSteps,
   getServiceBundleKey,
-  normalizeServiceNameKey,
 } from "../../utils/service_bundles";
+import {
+  buildActiveSpecializationMaps,
+  canUserBeAssignedService,
+  isProcessingService,
+  normalizeServiceMatchKey,
+} from "./task_assignee_helpers";
 import { showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import { filterTaskServiceOptions } from "../../utils/task_service_options";
 import {
@@ -48,11 +71,18 @@ import {
   getReadableUserRole,
   isSecretaryUser,
   isAccountantUser,
-} from "../shared/task_helpers";
-import { hasMissingBusinessPermit } from "../shared/business_permit_helpers";
+} from "./task_helpers";
+import { hasMissingBusinessPermit } from "./business_permit_helpers";
+import { useNotification } from "../../hooks/useNotification";
 import {
-  ARCHIVED_TAG_RE,
-  SECRETARY_ARCHIVED_TAG_RE,
+  canManageTaskWorkloadLimit as resolveCanManageTaskWorkloadLimit,
+  getPartnerAccountantEmptyStateMessage,
+  getPartnerAccountantErrorMessage,
+  isTaskArchivedForScope,
+  isTaskHiddenFromActiveList,
+  resolveTaskManagementScope,
+} from "./task_management_helpers";
+import {
   fetchTaskManagementTasks,
   formatDueDate,
   formatTaskStepLine,
@@ -75,10 +105,10 @@ import {
   stepAssigneeLabel,
   stepAssigneeTone,
   upsertTaskMetaLine,
-} from "../shared/task_step_helpers";
+} from "./task_step_helpers";
 import {
   cleanDescription,
-} from "../shared/task_helpers";
+} from "./task_helpers";
 
 function TaskWorkloadLimitEditor({
   currentLimit,
@@ -159,12 +189,6 @@ function StepAssigneeIdentity({ assignee }) {
 }
 
 // Status style helpers
-const isTaskArchived = (task) => {
-  const lines = String(task?.description || "").split(/\r?\n/);
-  return lines.some((line) =>
-    ARCHIVED_TAG_RE.test(String(line || "")) || SECRETARY_ARCHIVED_TAG_RE.test(String(line || ""))
-  );
-};
 
 function PriorityPill({ description }) {
   const p = parsePriority(description);
@@ -173,70 +197,6 @@ function PriorityPill({ description }) {
       {p}
     </span>
   );
-}
-
-function normalizeServiceMatchKey(value) {
-  return normalizeServiceNameKey(value);
-}
-
-function isProcessingService(value) {
-  return normalizeServiceMatchKey(value) === "processing";
-}
-
-function getUserSpecializationIds(user) {
-  const values = Array.isArray(user?.employee_specialization_type_ids)
-    ? user.employee_specialization_type_ids
-    : [user?.employee_specialization_type_id];
-
-  return values
-    .map((value) => Number(value))
-    .filter((value) => Number.isFinite(value) && value > 0);
-}
-
-function getUserSpecializationNames(user) {
-  const values = Array.isArray(user?.employee_specialization_type_names)
-    ? user.employee_specialization_type_names
-    : [user?.employee_specialization_type_name];
-
-  return values
-    .map((value) => normalizeServiceMatchKey(value))
-    .filter(Boolean);
-}
-
-function userMatchesEnabledService(user, serviceName, activeSpecializationById, activeSpecializationByName) {
-  const serviceKey = normalizeServiceMatchKey(serviceName);
-  const enabledSpecializations = [];
-
-  getUserSpecializationIds(user).forEach((specializationId) => {
-    const match = activeSpecializationById.get(specializationId);
-    if (match) {
-      enabledSpecializations.push(match);
-    }
-  });
-
-  getUserSpecializationNames(user).forEach((specializationName) => {
-    const match = activeSpecializationByName.get(specializationName);
-    if (match) {
-      enabledSpecializations.push(match);
-    }
-  });
-
-  if (enabledSpecializations.length === 0) {
-    return false;
-  }
-
-  if (!serviceKey) {
-    return true;
-  }
-
-  return enabledSpecializations.some((specialization) => {
-    const serviceKeys = Array.isArray(specialization?.serviceKeys) ? specialization.serviceKeys : [];
-    if (serviceKeys.length > 0) {
-      return serviceKeys.includes(serviceKey);
-    }
-
-    return normalizeServiceMatchKey(specialization?.name) === serviceKey;
-  });
 }
 
 function ClientPicker({ clients, value, onChange }) {
@@ -581,11 +541,13 @@ function AccountantPicker({ accountants, value, onChange, serviceName }) {
   );
 }
 
-export default function AdminAccountantTaskManagement() {
+export default function TaskManagementPage({ scope: scopeName = "admin" }) {
+  const scope = resolveTaskManagementScope(scopeName);
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { permissions } = useModulePermissions();
+  const { notifyTaskCreated } = useNotification();
   const [tasks, setTasks] = useState([]);
   // Per (accountant_id + client_id + service_name) step counter for inline "Next Step" tasks
   const [clients, setClients] = useState([]);
@@ -652,61 +614,24 @@ export default function AdminAccountantTaskManagement() {
   const activeClients = useMemo(() => {
     return (Array.isArray(clients) ? clients : []).filter(isActiveClient);
   }, [clients]);
-  const activeSpecializationById = useMemo(() => {
-    const map = new Map();
-    (Array.isArray(specializations) ? specializations : []).forEach((specialization) => {
-      if (specialization?.disabled) return;
-      const specializationId = Number(specialization?.id);
-      if (!Number.isFinite(specializationId) || specializationId <= 0) return;
-      map.set(specializationId, {
-        name: String(specialization?.name || "").trim(),
-        serviceKeys: (Array.isArray(specialization?.service_names) ? specialization.service_names : [])
-          .map((value) => normalizeServiceMatchKey(value))
-          .filter(Boolean),
-      });
-    });
-    return map;
-  }, [specializations]);
-  const activeSpecializationByName = useMemo(() => {
-    const map = new Map();
-    activeSpecializationById.forEach((value) => {
-      const nameKey = normalizeServiceMatchKey(value?.name);
-      if (nameKey) {
-        map.set(nameKey, value);
-      }
-    });
-    return map;
-  }, [activeSpecializationById]);
+  const specializationMaps = useMemo(
+    () => buildActiveSpecializationMaps(specializations),
+    [specializations]
+  );
   const matchingAccountants = useMemo(() => {
     return (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
-      userMatchesEnabledService(
-        accountant,
-        form.service_name || form.title,
-        activeSpecializationById,
-        activeSpecializationByName
-      )
+      canUserBeAssignedService(accountant, form.service_name || form.title, specializationMaps, scope.assignee)
     );
-  }, [accountants, activeSpecializationById, activeSpecializationByName, form.service_name, form.title]);
+  }, [accountants, specializationMaps, form.service_name, form.title, scope]);
   const selectedCreateTaskServiceName = String(form.service_name || form.title || "").trim();
   const partnerUsesAllSpecializations = isProcessingService(selectedCreateTaskServiceName);
   const partnerAccountants = useMemo(() => {
     return (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
       isAccountantUser(accountant) &&
       (partnerUsesAllSpecializations ||
-        userMatchesEnabledService(
-          accountant,
-          selectedCreateTaskServiceName,
-          activeSpecializationById,
-          activeSpecializationByName
-        ))
+        canUserBeAssignedService(accountant, selectedCreateTaskServiceName, specializationMaps, scope.assignee))
     );
-  }, [
-    accountants,
-    activeSpecializationById,
-    activeSpecializationByName,
-    partnerUsesAllSpecializations,
-    selectedCreateTaskServiceName,
-  ]);
+  }, [accountants, specializationMaps, partnerUsesAllSpecializations, selectedCreateTaskServiceName, scope]);
   const selectedAssignee = useMemo(
     () => (Array.isArray(accountants) ? accountants : []).find((accountant) => String(accountant.id) === String(form.accountant_id || "")) || null,
     [accountants, form.accountant_id]
@@ -716,6 +641,10 @@ export default function AdminAccountantTaskManagement() {
     () => partnerAccountants.find((accountant) => String(accountant.id) === String(form.partner_id || "")) || null,
     [form.partner_id, partnerAccountants]
   );
+  const selectedClientForTask = useMemo(() => {
+    if (!form.client_id) return null;
+    return findClientById(activeClients, form.client_id) || findClientById(clients, form.client_id) || null;
+  }, [activeClients, clients, form.client_id]);
   const canCreateTask = hasFeatureActionAccess(user, "tasks", "create-task", permissions);
   const canOpenClientAppointments = hasFeatureActionAccess(user, "tasks", "client-appointments", permissions);
   const canViewTaskLimit = hasFeatureActionAccess(user, "tasks", "task-limit", permissions);
@@ -725,10 +654,7 @@ export default function AdminAccountantTaskManagement() {
   const createTaskDescription = canOpenClientAppointments
     ? "Use Select Client (F2F) for walk-in tasks, or open Client Appointments to load an approved appointment here before assigning an accountant or secretary."
     : "Use Select Client (F2F) for walk-in tasks, then assign an accountant or secretary here.";
-  const canManageTaskWorkloadLimit =
-    canViewTaskLimit &&
-    (Number(user?.role_id || user?.roleId || 0) === 1 ||
-      String(user?.role || user?.role_name || "").trim().toLowerCase() === "admin");
+  const canManageTaskWorkloadLimit = resolveCanManageTaskWorkloadLimit(user, canViewTaskLimit, scope);
   const resolveBundleKeyForService = (serviceName, serviceId = "") => {
     const normalizedServiceId = String(serviceId || "").trim();
     if (normalizedServiceId) {
@@ -782,7 +708,7 @@ export default function AdminAccountantTaskManagement() {
     () =>
       new Set(
         (Array.isArray(tasks) ? tasks : [])
-          .filter((task) => isTaskArchived(task))
+          .filter((task) => isTaskHiddenFromActiveList(task))
           .map((task) => getTaskKey(task))
           .filter(Boolean)
       ),
@@ -871,12 +797,17 @@ export default function AdminAccountantTaskManagement() {
           refreshInFlight = false;
         }
       })();
-    }, AUTO_REFRESH_INTERVAL_MS);
+    }, AUTO_REFRESH_INTERVAL_MS, scope.autoRefreshScopes);
 
     return () => {
       taskPageMountedRef.current = false;
       window.clearInterval(intv);
     };
+    // Mount-only on purpose: this starts the polling interval, and re-running it
+    // would tear down and restart the timer. `scope` is resolved from a frozen
+    // table keyed by a literal route prop, so scope.autoRefreshScopes cannot
+    // change for the life of this component.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -1245,7 +1176,7 @@ export default function AdminAccountantTaskManagement() {
       return;
     }
     if (!String(form.title || "").trim()) {
-      announceCreateTaskError("Please select a task title (service).");
+      announceCreateTaskError(scope.serviceRequiredMessage);
       return;
     }
     if (matchingAccountants.length === 0) {
@@ -1262,7 +1193,7 @@ export default function AdminAccountantTaskManagement() {
     }
     if (selectedAssigneeIsSecretary) {
       if (partnerAccountants.length === 0) {
-        announceCreateTaskError("No accountant partners are available right now.");
+        announceCreateTaskError(getPartnerAccountantErrorMessage(partnerUsesAllSpecializations, scope));
         return;
       }
       if (!String(form.partner_id || "").trim()) {
@@ -1349,6 +1280,13 @@ export default function AdminAccountantTaskManagement() {
         try {
           await refreshTasks({ force: true });
         } catch (_) { }
+
+        // task_create.php writes the notification rows either way; this only
+        // decides whether the bell updates now or on the next poll. The admin
+        // board has never done it - see scope.notifyOnTaskCreated.
+        if (scope.notifyOnTaskCreated) {
+          notifyTaskCreated();
+        }
 
         showSuccessToast("Task created successfully.");
         // After creating, reset the whole create-task form (client/assignee/priority/due date/etc.)
@@ -1483,7 +1421,7 @@ export default function AdminAccountantTaskManagement() {
 
     const serviceName = String(taskAssigneeEditCtx.serviceName || "").trim();
     const available = (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
-      userMatchesEnabledService(accountant, serviceName, activeSpecializationById, activeSpecializationByName)
+      canUserBeAssignedService(accountant, serviceName, specializationMaps, scope.assignee)
     );
     const currentId = String(taskAssigneeEditCtx.currentAssigneeId || "").trim();
     if (!currentId) return available;
@@ -1495,16 +1433,16 @@ export default function AdminAccountantTaskManagement() {
       (accountant) => String(accountant.id) === currentId
     );
     return currentAssignee ? [currentAssignee, ...available] : available;
-  }, [accountants, activeSpecializationById, activeSpecializationByName, taskAssigneeEditCtx]);
+  }, [accountants, specializationMaps, taskAssigneeEditCtx, scope]);
+  const taskPartnerServiceName = String(taskAssigneeEditCtx?.serviceName || "").trim();
+  const taskPartnerUsesAllSpecializations = isProcessingService(taskPartnerServiceName);
   const taskPartnerOptions = useMemo(() => {
-    const serviceName = String(taskAssigneeEditCtx?.serviceName || "").trim();
-    const allowAllSpecializations = isProcessingService(serviceName);
     return (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
       isAccountantUser(accountant) &&
-      (allowAllSpecializations ||
-        userMatchesEnabledService(accountant, serviceName, activeSpecializationById, activeSpecializationByName))
+      (taskPartnerUsesAllSpecializations ||
+        canUserBeAssignedService(accountant, taskPartnerServiceName, specializationMaps, scope.assignee))
     );
-  }, [accountants, activeSpecializationById, activeSpecializationByName, taskAssigneeEditCtx]);
+  }, [accountants, specializationMaps, taskPartnerServiceName, taskPartnerUsesAllSpecializations, scope]);
   const selectedTaskAssignee = useMemo(() => {
     if (!taskAssigneeEditValue) return null;
     return taskAssigneeOptions.find((accountant) => String(accountant.id) === String(taskAssigneeEditValue)) || null;
@@ -1528,13 +1466,8 @@ export default function AdminAccountantTaskManagement() {
     );
     if (!currentAssignee) return true;
 
-    return userMatchesEnabledService(
-      currentAssignee,
-      taskAssigneeEditCtx?.serviceName,
-      activeSpecializationById,
-      activeSpecializationByName
-    );
-  }, [accountants, activeSpecializationById, activeSpecializationByName, taskAssigneeEditCtx]);
+    return canUserBeAssignedService(currentAssignee, taskAssigneeEditCtx?.serviceName, specializationMaps, scope.assignee);
+  }, [accountants, specializationMaps, taskAssigneeEditCtx, scope]);
 
   useEffect(() => {
     if (selectedTaskAssigneeIsSecretary) return;
@@ -1559,9 +1492,11 @@ export default function AdminAccountantTaskManagement() {
   }, []);
 
 
+  // Scope-dependent, unlike the active filter above: the admin archive lists
+  // tasks archived by either role, the secretary archive only its own.
   const archivedTodoTasks = useMemo(
-    () => sortedTodoTasks.filter((task) => isTaskArchived(task)),
-    [sortedTodoTasks]
+    () => sortedTodoTasks.filter((task) => isTaskArchivedForScope(task, scope)),
+    [sortedTodoTasks, scope]
   );
 
   const filteredTodoTasks = useMemo(() => {
@@ -1576,6 +1511,11 @@ export default function AdminAccountantTaskManagement() {
       return true;
     });
   }, [activeTodoTasks, todoSearch, todoPriority]);
+
+  // Paginated after filtering, so the pager counts what the filters left behind.
+  const todoPagination = usePagination(filteredTodoTasks, {
+    resetKey: `${todoSearch}|${todoPriority}`,
+  });
 
   const archivedTaskRows = useMemo(() => {
     return archivedTodoTasks.map((task) => {
@@ -1679,7 +1619,7 @@ export default function AdminAccountantTaskManagement() {
       (accountant) => String(accountant.id) === normalizedCurrentId
     );
     const matchingAssignees = (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
-      userMatchesEnabledService(accountant, serviceName, activeSpecializationById, activeSpecializationByName)
+      canUserBeAssignedService(accountant, serviceName, specializationMaps, scope.assignee)
     );
     const hasCurrent = matchingAssignees.some((accountant) => String(accountant.id) === normalizedCurrentId);
     const nextDefaultValue = currentAssignee ? normalizedCurrentId : String(matchingAssignees[0]?.id || "");
@@ -1693,6 +1633,7 @@ export default function AdminAccountantTaskManagement() {
       taskStatus: String(taskStatus || ""),
       isCompleted: Boolean(isCompleted),
       serviceName: String(serviceName || "").trim(),
+      clientName: String(taskRow?.client_name || "").trim(),
       taskLabel: String(taskLabel || "").trim() || "Task",
       currentAssigneeId: normalizedCurrentId,
       currentAssigneeName: String(currentAssigneeName || "").trim() || "Unassigned",
@@ -1750,12 +1691,7 @@ export default function AdminAccountantTaskManagement() {
       }
       if (
         !nextAssignee ||
-        !userMatchesEnabledService(
-          nextAssignee,
-          taskAssigneeEditCtx.serviceName,
-          activeSpecializationById,
-          activeSpecializationByName
-        )
+        !canUserBeAssignedService(nextAssignee, taskAssigneeEditCtx.serviceName, specializationMaps, scope.assignee)
       ) {
         setTaskEditError("Please assign a matching accountant or secretary for the selected service.");
         return;
@@ -1770,7 +1706,7 @@ export default function AdminAccountantTaskManagement() {
     }
     if (shouldRequirePartner) {
       if (!taskPartnerOptions.length) {
-        setTaskEditError("No accountant partners are available right now.");
+        setTaskEditError(getPartnerAccountantErrorMessage(taskPartnerUsesAllSpecializations, scope));
         return;
       }
       if (!nextPartnerId) {
@@ -2006,9 +1942,7 @@ export default function AdminAccountantTaskManagement() {
                     </p>
                     {partnerAccountants.length === 0 ? (
                       <p className="mt-1 text-[11px] text-rose-600">
-                        {partnerUsesAllSpecializations
-                          ? "No partner accountant is available yet."
-                          : "No partner accountant matches this task specialization yet."}
+                        {getPartnerAccountantEmptyStateMessage(partnerUsesAllSpecializations)}
                       </p>
                     ) : null}
                     {selectedPartnerAccountant ? (
@@ -2017,6 +1951,11 @@ export default function AdminAccountantTaskManagement() {
                         {getAccountantSpecialization(selectedPartnerAccountant)
                           ? ` - ${getAccountantSpecialization(selectedPartnerAccountant)}`
                           : ""}
+                      </p>
+                    ) : null}
+                    {scope.showAssignedClientLine && selectedPartnerAccountant && form.client_id ? (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Assigned client and service: {selectedClientForTask ? getClientDisplayName(selectedClientForTask) : "Selected client"} • {form.service_name || form.title || "Selected service"}
                       </p>
                     ) : null}
                   </div>
@@ -2184,7 +2123,7 @@ export default function AdminAccountantTaskManagement() {
                   type="text"
                   value={todoSearch}
                   onChange={(e) => setTodoSearch(e.target.value)}
-                  placeholder="Search active tasks by client name..."
+                  placeholder={scope.searchPlaceholder}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
@@ -2215,14 +2154,14 @@ export default function AdminAccountantTaskManagement() {
                   </svg>
                 </span>
                 <div className="mt-3 text-sm font-semibold text-slate-800">
-                  No matching active tasks found.
+                  {scope.emptySearchMessage}
                 </div>
                 <p className="mt-1 text-xs text-slate-500">Try a different client name or change the priority filter.</p>
               </div>
             );
           }
 
-          return filteredTodoTasks.map((t) => {
+          return todoPagination.pageItems.map((t) => {
             const taskId = t.id || t.task_id;
             const taskKey = getTaskKey(t) || String(taskId || "");
             const accId = String(t.accountant_id || "");
@@ -2358,7 +2297,7 @@ export default function AdminAccountantTaskManagement() {
                           >
                             {serviceName}
                           </span>
-                          {serviceDuration ? (
+                          {scope.showServiceDuration && serviceDuration ? (
                             <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
                               {serviceDuration}
                             </span>
@@ -2651,13 +2590,26 @@ export default function AdminAccountantTaskManagement() {
             );
           });
         })()}
+
+        <Pagination
+          page={todoPagination.page}
+          totalPages={todoPagination.totalPages}
+          total={todoPagination.total}
+          rangeStart={todoPagination.rangeStart}
+          rangeEnd={todoPagination.rangeEnd}
+          canPrev={todoPagination.canPrev}
+          canNext={todoPagination.canNext}
+          onPrev={todoPagination.goToPrev}
+          onNext={todoPagination.goToNext}
+          itemLabel="tasks"
+        />
       </div>
 
       <Modal
         open={archiveOpen}
         onClose={() => setArchiveOpen(false)}
         title="Archived Tasks"
-        description="Only tasks archived from this page are shown here."
+        description={scope.archiveDescription}
         size="lg"
         footer={
           <Button type="button" variant="secondary" onClick={() => setArchiveOpen(false)}>
@@ -2665,7 +2617,7 @@ export default function AdminAccountantTaskManagement() {
           </Button>
         }
       >
-        <ArchiveTasksCompleted tasks={archivedTaskRows} />
+        <ArchiveTasksCompleted scope={scope.archiveListScope} tasks={archivedTaskRows} />
       </Modal>
 
       <Modal
@@ -2914,7 +2866,7 @@ export default function AdminAccountantTaskManagement() {
                     onSave={handleSaveTaskWorkloadLimit}
                   />
                 ) : (
-                  <div className="text-xs text-slate-500">Only admins can change this limit.</div>
+                  <div className="text-xs text-slate-500">{scope.workloadLimitDeniedMessage}</div>
                 )}
               </div>
             </div>
@@ -3090,7 +3042,7 @@ export default function AdminAccountantTaskManagement() {
                   setTaskEditError("");
                 }}
                 serviceName={taskAssigneeEditCtx?.serviceName || ""}
-                filterByService={!isProcessingService(taskAssigneeEditCtx?.serviceName || "")}
+                filterByService={!taskPartnerUsesAllSpecializations}
                 disabled={taskAssigneeSaving || taskPartnerOptions.length === 0}
               />
               <div className="mt-2 text-[11px] text-slate-500">
@@ -3098,9 +3050,7 @@ export default function AdminAccountantTaskManagement() {
               </div>
               {taskPartnerOptions.length === 0 ? (
                 <div className="mt-2 text-[11px] text-rose-600">
-                  {isProcessingService(taskAssigneeEditCtx?.serviceName || "")
-                    ? "No partner accountant is available yet."
-                    : "No partner accountant matches this task specialization yet."}
+                  {getPartnerAccountantEmptyStateMessage(taskPartnerUsesAllSpecializations)}
                 </div>
               ) : null}
               {selectedTaskPartnerAccountant ? (
@@ -3111,6 +3061,11 @@ export default function AdminAccountantTaskManagement() {
                   <div className="mt-1 text-[11px] text-slate-600">
                     {getAccountantSpecialization(selectedTaskPartnerAccountant) || "Accountant"}
                   </div>
+                  {scope.showAssignedClientLine ? (
+                    <div className="mt-1 text-[11px] text-slate-500">
+                      Assigned client and service: {taskAssigneeEditCtx?.clientName || "Selected client"} • {taskAssigneeEditCtx?.serviceName || "Selected service"}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>

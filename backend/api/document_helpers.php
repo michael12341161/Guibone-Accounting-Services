@@ -264,7 +264,7 @@ function monitoring_document_find_type(PDO $conn, int $documentTypeId): ?array
 function monitoring_document_table_exists(PDO $conn, string $table): bool
 {
     try {
-        $stmt = $conn->prepare('SHOW TABLES LIKE :table');
+        $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table LIMIT 1');
         $stmt->execute([':table' => $table]);
         return (bool)$stmt->fetchColumn();
     } catch (Throwable $__) {
@@ -275,8 +275,10 @@ function monitoring_document_table_exists(PDO $conn, string $table): bool
 function monitoring_document_column_exists(PDO $conn, string $table, string $column): bool
 {
     try {
-        $stmt = $conn->prepare('SHOW COLUMNS FROM `' . str_replace('`', '``', $table) . '` LIKE :column');
-        $stmt->execute([':column' => $column]);
+        $stmt = $conn->prepare(
+            'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column LIMIT 1'
+        );
+        $stmt->execute([':table_name' => $table, ':column' => $column]);
         return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $__) {
         return false;

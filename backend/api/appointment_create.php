@@ -9,12 +9,6 @@ require_once __DIR__ . '/appointment_status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -27,7 +21,7 @@ function resolveAppointmentActionColumn(PDO $conn): ?string {
 
     foreach (['action_by', 'User_ID'] as $column) {
         try {
-            $sql = 'SHOW COLUMNS FROM `appointment` LIKE :column';
+            $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointment\' AND COLUMN_NAME LIKE :column LIMIT 1';
             $stmt = $conn->prepare($sql);
             $stmt->execute([':column' => $column]);
             if ($stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -157,7 +151,7 @@ function resolveProcessingDocuments($value): array {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -167,7 +161,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
@@ -189,7 +183,7 @@ try {
         }
         if (!monitoring_client_appointments_enabled($conn)) {
             $supportEmail = monitoring_get_system_support_email($conn);
-            respond(403, [
+            monitoring_respond(403, [
                 'success' => false,
                 'message' => monitoring_append_support_contact_message(
                     'Appointment requests are temporarily unavailable.',
@@ -202,13 +196,13 @@ try {
     }
 
     if ($clientId <= 0 && $clientUsername === '') {
-        respond(422, ['success' => false, 'message' => 'client_id or client_username is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'client_id or client_username is required']);
     }
     if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-        respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
+        monitoring_respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
     }
     if ($time !== '' && !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $time)) {
-        respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
+        monitoring_respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
     }
     if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
         $time = substr($time, 0, 5);
@@ -216,17 +210,17 @@ try {
 
     $resolvedClientId = resolveClientId($conn, $clientId, $clientUsername);
     if ($resolvedClientId <= 0) {
-        respond(404, ['success' => false, 'message' => 'Client not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
     }
 
     $serviceAccessState = monitoring_client_service_access_state($conn, $resolvedClientId);
     $businessRegistered = !empty($serviceAccessState['business_registered']);
     [$serviceId, $serviceName, $serviceDescription, $serviceLabel] = resolveService($conn, $serviceInput, $serviceIdInput);
     if ($serviceId <= 0) {
-        respond(500, ['success' => false, 'message' => 'No services configured']);
+        monitoring_respond(500, ['success' => false, 'message' => 'No services configured']);
     }
     if (!$businessRegistered && !monitoring_service_name_is_processing($serviceName)) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => monitoring_client_service_restriction_message(
                 $roleId === MONITORING_ROLE_CLIENT,
@@ -236,7 +230,7 @@ try {
         ]);
     }
     if (monitoring_service_name_is_processing($serviceName) && empty($processingDocuments)) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'Please select at least one document to process.',
         ]);
@@ -282,7 +276,7 @@ try {
         ':rejected' => $rejectedId,
     ]);
     if ($dup->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'An appointment for this service and date already exists.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'An appointment for this service and date already exists.']);
     }
 
     $actionColumn = resolveAppointmentActionColumn($conn);
@@ -315,7 +309,7 @@ try {
 
     $newId = (int)$conn->lastInsertId();
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'appointment' => [
             'id' => $newId,
@@ -348,5 +342,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('appointment_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -1,0 +1,305 @@
+[
+ {
+  "file": "appointment_list.php",
+  "line": 389,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "payment",
+   "appointments",
+   "reports",
+   "module",
+   "tasks",
+   "action",
+   "client-appointments"
+  ]
+ },
+ {
+  "file": "certificate_templates.php",
+  "line": 25,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "certificate",
+   "edit-certificate"
+  ]
+ },
+ {
+  "file": "certificate_templates.php",
+  "line": 50,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "edit-certificate",
+   "module",
+   "certificate",
+   "action",
+   "edit"
+  ]
+ },
+ {
+  "file": "certificate_templates.php",
+  "line": 68,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "module",
+   "certificate",
+   "action",
+   "remove-auto-send"
+  ]
+ },
+ {
+  "file": "certificate_templates.php",
+  "line": 89,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "module",
+   "certificate",
+   "action",
+   "remove"
+  ]
+ },
+ {
+  "file": "client_list.php",
+  "line": 157,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "client-management",
+   "new-client-management",
+   "documents",
+   "business-status",
+   "appointments",
+   "scheduling",
+   "tasks",
+   "reports",
+   "module",
+   "tasks",
+   "action",
+   "client-appointments"
+  ]
+ },
+ {
+  "file": "payment_methods.php",
+  "line": 34,
+  "roles": [
+   "admin"
+  ],
+  "modules": [
+   "payment-methods"
+  ]
+ },
+ {
+  "file": "payment_update_status.php",
+  "line": 82,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "payment",
+   "appointments",
+   "reports",
+   "module",
+   "tasks",
+   "action",
+   "client-appointments"
+  ]
+ },
+ {
+  "file": "role_list.php",
+  "line": 12,
+  "roles": [
+   "admin"
+  ],
+  "modules": [
+   "user-management",
+   "permissions"
+  ]
+ },
+ {
+  "file": "scheduling_list.php",
+  "line": 71,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "scheduling",
+   "calendar",
+   "reports"
+  ]
+ },
+ {
+  "file": "specialization_type_list.php",
+  "line": 26,
+  "roles": [
+   "admin"
+  ],
+  "modules": [
+   "module",
+   "user-management",
+   "action",
+   "module",
+   "tasks",
+   "action"
+  ]
+ },
+ {
+  "file": "system_changes.php",
+  "line": 322,
+  "roles": [
+   "admin",
+   "secretary",
+   "client"
+  ],
+  "modules": [
+   "client-management",
+   "new-client-management",
+   "documents",
+   "business-status",
+   "appointments",
+   "scheduling",
+   "tasks",
+   "reports",
+   "module",
+   "tasks",
+   "action",
+   "client-appointments"
+  ]
+ },
+ {
+  "file": "system_changes.php",
+  "line": 349,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "user-management"
+  ]
+ },
+ {
+  "file": "system_changes.php",
+  "line": 427,
+  "roles": [
+   "admin",
+   "secretary",
+   "client",
+   "accountant"
+  ],
+  "modules": [
+   "tasks",
+   "work-update",
+   "calendar",
+   "reports"
+  ]
+ },
+ {
+  "file": "system_changes.php",
+  "line": 481,
+  "roles": [
+   "admin",
+   "secretary",
+   "client"
+  ],
+  "modules": [
+   "payment",
+   "appointments",
+   "reports",
+   "module",
+   "tasks",
+   "action",
+   "client-appointments"
+  ]
+ },
+ {
+  "file": "system_changes.php",
+  "line": 545,
+  "roles": [
+   "admin",
+   "secretary",
+   "client"
+  ],
+  "modules": [
+   "scheduling",
+   "calendar",
+   "reports"
+  ]
+ },
+ {
+  "file": "system_changes.php",
+  "line": 583,
+  "roles": [
+   "admin",
+   "secretary",
+   "client"
+  ],
+  "modules": [
+   "payment",
+   "appointments",
+   "reports"
+  ]
+ },
+ {
+  "file": "task_list.php",
+  "line": 301,
+  "roles": [
+   "admin",
+   "secretary",
+   "client",
+   "accountant"
+  ],
+  "modules": [
+   "tasks",
+   "work-update",
+   "calendar",
+   "reports"
+  ]
+ },
+ {
+  "file": "user_list.php",
+  "line": 568,
+  "roles": [
+   "admin"
+  ],
+  "modules": [
+   "settings"
+  ]
+ },
+ {
+  "file": "user_list.php",
+  "line": 579,
+  "roles": [
+   "admin"
+  ],
+  "modules": [
+   "settings"
+  ]
+ },
+ {
+  "file": "user_list.php",
+  "line": 590,
+  "roles": [
+   "admin",
+   "secretary"
+  ],
+  "modules": [
+   "user-management"
+  ]
+ }
+]

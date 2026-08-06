@@ -35,21 +35,17 @@ const PaymentPage = lazy(() => import("../Pages/client_page/payment"));
 const PaymentHistoryPage = lazy(() => import("../Pages/client_page/payment_history"));
 const AdminClientPaymentPage = lazy(() => import("../Pages/admin_page/client_payment"));
 const ClientCertificatePage = lazy(() => import("../Pages/client_page/client_certificate"));
-const ClientManagementSecretary = lazy(() => import("../Pages/secretary_page/client_management_secretary"));
-const SecretaryTaskManagement = lazy(() => import("../Pages/secretary_page/task_management_secretary"));
 // One implementation for both roles; the differences are a `scope` prop.
 const AppointmentManagementPage = lazy(() => import("../Pages/shared/appointment_management_page"));
 const SchedulingManagementSecretary = lazy(() => import("../Pages/secretary_page/scheduling_management_secretary"));
-const WorkUpdate = lazy(() => import("../Pages/secretary_page/work_update"));
-const AdminWorkUpdate = lazy(() => import("../Pages/admin_page/accountant_work_update"));
-const AdminAccountantTaskManagement = lazy(() => import("../Pages/admin_page/accountant_task"));
+const WorkUpdatePage = lazy(() => import("../Pages/shared/work_update_page"));
+const TaskManagementPage = lazy(() => import("../Pages/shared/task_management_page"));
 const NewServices = lazy(() => import("../Pages/admin_page/new_services"));
 const NewPaymentMethod = lazy(() => import("../Pages/admin_page/new_payment_method"));
 const NewRole = lazy(() => import("../Pages/admin_page/new_role"));
 const NewSpecialization = lazy(() => import("../Pages/admin_page/new_specialization"));
 const ClientHistory = lazy(() => import("../Pages/history/client_history"));
 const TasksUpdateHistory = lazy(() => import("../Pages/history/tasks_update_history"));
-const MyTasks = lazy(() => import("../Pages/accountant_page/my_tasks"));
 const MessagingPage = lazy(() => import("../Pages/messaging_page/messaging_page"));
 const Calendar = lazy(() => import("../calendar/calendary"));
 const AdminSettings = lazy(() => import("../settings/System_Configuration"));
@@ -174,7 +170,7 @@ function createCustomWorkspaceChildren() {
   return [
     { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="admin" />) },
     { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
-    { path: "work-update", element: withModuleAccess("work-update", <AdminWorkUpdate />) },
+    { path: "work-update", element: withModuleAccess("work-update", <WorkUpdatePage scope="admin" />) },
     { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
     { path: "settings", element: withModuleAccess("settings", <AdminSettings />) },
     { path: "users", element: withModuleAccess("user-management", <UserManagement />) },
@@ -192,7 +188,7 @@ function createCustomWorkspaceChildren() {
     { path: "scheduling", element: withModuleAccess("scheduling", <SchedulingManagementAdmin />) },
     { path: "payment", element: withModuleAccess("payment", <AdminClientPaymentPage />) },
     { path: "payment/methods", element: withModuleAccess("payment-methods", <NewPaymentMethod />) },
-    { path: "tasks", element: withModuleAccess("tasks", <AdminAccountantTaskManagement />) },
+    { path: "tasks", element: withModuleAccess("tasks", <TaskManagementPage scope="admin" />) },
     { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
     { path: "new-services", element: withModuleAccess("tasks", <NewServices />) },
     createReportsRoute("admin"),
@@ -214,7 +210,7 @@ const privateRouteGroups = [
     children: [
       { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="admin" />) },
       { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
-      { path: "work-update", element: withModuleAccess("work-update", <AdminWorkUpdate />) },
+      { path: "work-update", element: withModuleAccess("work-update", <WorkUpdatePage scope="admin" />) },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
       { path: "settings", element: withModuleAccess("settings", <AdminSettings />) },
       { path: "users", element: withModuleAccess("user-management", <UserManagement />) },
@@ -232,7 +228,7 @@ const privateRouteGroups = [
       { path: "scheduling", element: withModuleAccess("scheduling", <SchedulingManagementAdmin />) },
       { path: "payment", element: withModuleAccess("payment", <AdminClientPaymentPage />) },
       { path: "payment/methods", element: withModuleAccess("payment-methods", <NewPaymentMethod />) },
-      { path: "tasks", element: withModuleAccess("tasks", <AdminAccountantTaskManagement />) },
+      { path: "tasks", element: withModuleAccess("tasks", <TaskManagementPage scope="admin" />) },
       { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
       { path: "new-services", element: withModuleAccess("tasks", <NewServices />) },
       createReportsRoute("admin"),
@@ -248,7 +244,22 @@ const privateRouteGroups = [
       { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
       { path: "scheduling", element: withModuleAccess("scheduling", <SchedulingManagementSecretary />) },
       { path: "clients", element: <Navigate to="/secretary" replace /> },
-      { path: "client-management", element: withModuleAccess("client-management", <ClientManagementSecretary />) },
+      {
+        path: "client-management",
+        element: withModuleAccess(
+          "client-management",
+          // Same component as the admin board. An empty status filter is what
+          // the secretary page did by never filtering at all, so its contents
+          // are unchanged; it owns no Inactive Users route, so that link is off.
+          <ClientManagement
+            clientStatusFilter=""
+            pageTitle="Client Management"
+            pageDescription="Manage client records from the secretary dashboard."
+            emptyMessage="No clients found."
+            showClientStatusNav={false}
+          />
+        ),
+      },
       { path: "new-client-management", element: withModuleAccess("new-client-management", <NewClientManagement />) },
       { path: "documents", element: withModuleAccess("documents", <DocumentAdminPage />) },
       { path: "certificate", element: withModuleAccess("certificate", <CertificatePage />) },
@@ -257,11 +268,11 @@ const privateRouteGroups = [
       { path: "users", element: withModuleAccess("user-management", <UserManagement />) },
       { path: "payment", element: withModuleAccess("payment", <AdminClientPaymentPage />) },
       { path: "payment/methods", element: withModuleAccess("payment-methods", <NewPaymentMethod />) },
-      { path: "tasks", element: withModuleAccess("tasks", <SecretaryTaskManagement />) },
+      { path: "tasks", element: withModuleAccess("tasks", <TaskManagementPage scope="secretary" />) },
       { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
       createReportsRoute("secretary"),
-      { path: "work-update", element: withModuleAccess("work-update", <WorkUpdate />) },
+      { path: "work-update", element: withModuleAccess("work-update", <WorkUpdatePage scope="secretary" />) },
       { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },
     ],
   },
@@ -272,7 +283,22 @@ const privateRouteGroups = [
     children: [
       { path: "appointments", element: withModuleAccess("appointments", <AppointmentManagementPage scope="secretary" />) },
       { path: "scheduling", element: withModuleAccess("scheduling", <SchedulingManagementSecretary />) },
-      { path: "client-management", element: withModuleAccess("client-management", <ClientManagementSecretary />) },
+      {
+        path: "client-management",
+        element: withModuleAccess(
+          "client-management",
+          // Same component as the admin board. An empty status filter is what
+          // the secretary page did by never filtering at all, so its contents
+          // are unchanged; it owns no Inactive Users route, so that link is off.
+          <ClientManagement
+            clientStatusFilter=""
+            pageTitle="Client Management"
+            pageDescription="Manage client records from the secretary dashboard."
+            emptyMessage="No clients found."
+            showClientStatusNav={false}
+          />
+        ),
+      },
       { path: "new-client-management", element: withModuleAccess("new-client-management", <NewClientManagement />) },
       { path: "documents", element: withModuleAccess("documents", <DocumentAdminPage />) },
       { path: "certificate/edit", element: withModuleAccess("edit-certificate", <EditCertificate />) },
@@ -283,9 +309,9 @@ const privateRouteGroups = [
       { path: "payment", element: withModuleAccess("payment", <AdminClientPaymentPage />) },
       { path: "payment/methods", element: withModuleAccess("payment-methods", <NewPaymentMethod />) },
       { path: "tasks/client-appointments", element: withModuleAccess("tasks", <TaskClientAppointmentsPage />, "client-appointments") },
-      { path: "tasks", element: withModuleAccess("tasks", <SecretaryTaskManagement />) },
+      { path: "tasks", element: withModuleAccess("tasks", <TaskManagementPage scope="secretary" />) },
       { path: "work-update/history", element: withModuleAccess("work-update", <TasksUpdateHistory />, "history") },
-      { path: "work-update", element: withModuleAccess("work-update", <MyTasks />) },
+      { path: "work-update", element: withModuleAccess("work-update", <WorkUpdatePage scope="accountant" />) },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
       createReportsRoute("accountant"),
       { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },

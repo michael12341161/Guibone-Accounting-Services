@@ -11,12 +11,6 @@ require_once __DIR__ . '/task_record_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -256,7 +250,7 @@ function positiveIntQuery(string $key, int $fallback = 0, int $max = 0): int {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -516,8 +510,8 @@ try {
         ];
     }
 
-    respond(200, ['success' => true, 'tasks' => $tasks]);
+    monitoring_respond(200, ['success' => true, 'tasks' => $tasks]);
 } catch (Throwable $e) {
     error_log('task_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

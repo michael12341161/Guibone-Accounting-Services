@@ -8,13 +8,6 @@ require_once __DIR__ . '/module_permission_store.php';
 
 monitoring_bootstrap_api(['GET', 'POST', 'OPTIONS']);
 
-function respond(int $code, array $payload): void
-{
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string
 {
     return '`' . str_replace('`', '``', $name) . '`';
@@ -29,8 +22,10 @@ function columnExists(PDO $conn, string $tableName, string $columnName): bool
     }
 
     try {
-        $stmt = $conn->prepare('SHOW COLUMNS FROM ' . quoteIdentifier($tableName) . ' LIKE :column_name');
-        $stmt->execute([':column_name' => $columnName]);
+        $stmt = $conn->prepare(
+            'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column_name LIMIT 1'
+        );
+        $stmt->execute([':table_name' => $tableName, ':column_name' => $columnName]);
         $cache[$cacheKey] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
         return $cache[$cacheKey];
     } catch (Throwable $__) {
@@ -356,12 +351,12 @@ function chatAllowedPartnerRoleIds(PDO $conn, array $sessionUser): array
 function chatRequirePartnerAccess(PDO $conn, array $sessionUser, int $partnerId): array
 {
     if ($partnerId <= 0) {
-        respond(400, ['success' => false, 'message' => 'Valid partner_id is required']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Valid partner_id is required']);
     }
 
     $currentUserId = (int)$sessionUser['id'];
     if ($partnerId === $currentUserId) {
-        respond(400, ['success' => false, 'message' => 'You cannot start a conversation with yourself']);
+        monitoring_respond(400, ['success' => false, 'message' => 'You cannot start a conversation with yourself']);
     }
 
     $stmt = $conn->prepare(
@@ -374,13 +369,13 @@ function chatRequirePartnerAccess(PDO $conn, array $sessionUser, int $partnerId)
     $partner = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$partner) {
-        respond(404, ['success' => false, 'message' => 'Chat partner not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Chat partner not found']);
     }
 
     $allowedRoleIds = chatAllowedPartnerRoleIds($conn, $sessionUser);
     $partnerRoleId = (int)($partner['role_id'] ?? 0);
     if (!in_array($partnerRoleId, $allowedRoleIds, true)) {
-        respond(403, ['success' => false, 'message' => 'Access denied.']);
+        monitoring_respond(403, ['success' => false, 'message' => 'Access denied.']);
     }
 
     return [
@@ -721,11 +716,11 @@ try {
 
     if (!userExists($conn, $currentUserId)) {
         monitoring_destroy_session();
-        respond(401, ['success' => false, 'message' => 'Authentication is required.']);
+        monitoring_respond(401, ['success' => false, 'message' => 'Authentication is required.']);
     }
 
     if (!monitoring_user_has_module_access($conn, $sessionUser, 'messaging')) {
-        respond(403, ['success' => false, 'message' => 'Access denied.']);
+        monitoring_respond(403, ['success' => false, 'message' => 'Access denied.']);
     }
 
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -738,11 +733,11 @@ try {
         $action = strtolower(trim((string)($_GET['action'] ?? '')));
 
         if ($action === 'heartbeat') {
-            respond(200, ['success' => true]);
+            monitoring_respond(200, ['success' => true]);
         }
 
         if ($action === 'users') {
-            respond(200, ['success' => true, 'users' => fetchChatUsers($conn, $sessionUser, $presenceMap)]);
+            monitoring_respond(200, ['success' => true, 'users' => fetchChatUsers($conn, $sessionUser, $presenceMap)]);
         }
 
         if ($action === 'messages') {
@@ -762,7 +757,7 @@ try {
                 $afterMessageId
             );
 
-            respond(200, [
+            monitoring_respond(200, [
                 'success' => true,
                 'messages' => $conversation['messages'],
                 'has_more_before' => !empty($conversation['has_more_before']),
@@ -772,24 +767,24 @@ try {
         }
 
         if ($action === 'unread_count') {
-            respond(200, [
+            monitoring_respond(200, [
                 'success' => true,
                 'unread_count' => fetchUnreadCount($conn, $currentUserId),
             ]);
         }
 
-        respond(400, ['success' => false, 'message' => 'Invalid action']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid action']);
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $data = json_decode(file_get_contents('php://input'), true);
         if (!is_array($data)) {
-            respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
         }
 
         $action = strtolower(trim((string)($data['action'] ?? '')));
         if ($action !== 'send') {
-            respond(400, ['success' => false, 'message' => 'Invalid action']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Invalid action']);
         }
 
         $receiverId = (int)($data['receiver_id'] ?? 0);
@@ -797,7 +792,7 @@ try {
         $message = trim((string)($data['message'] ?? ''));
 
         if ($message === '') {
-            respond(400, ['success' => false, 'message' => 'Message is required']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Message is required']);
         }
 
         $senderType = inferSenderType($conn, $currentUserId);
@@ -827,7 +822,7 @@ try {
         $messageStmt->execute([':message_id' => $messageId]);
         $row = $messageStmt->fetch(PDO::FETCH_ASSOC);
 
-        respond(201, [
+        monitoring_respond(201, [
             'success' => true,
             'message_item' => [
                 'id' => (int)($row['id'] ?? $messageId),
@@ -842,8 +837,8 @@ try {
         ]);
     }
 
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 } catch (Throwable $e) {
     error_log('chat error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

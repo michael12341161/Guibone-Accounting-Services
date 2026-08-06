@@ -7,12 +7,6 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 try {
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     monitoring_require_role_or_any_module_access($conn, [MONITORING_ROLE_ADMIN], ['user-management', 'permissions']);
@@ -69,11 +63,11 @@ try {
         ];
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'roles' => $roles,
     ]);
 } catch (Throwable $e) {
     error_log('role_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

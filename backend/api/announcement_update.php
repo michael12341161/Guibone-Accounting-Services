@@ -7,14 +7,8 @@ require_once __DIR__ . '/announcement_audience_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -24,7 +18,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $id = isset($data['id']) ? (int)$data['id'] : 0;
@@ -34,7 +28,7 @@ try {
     $endDate = isset($data['end_date']) ? trim((string)$data['end_date']) : '';
 
     if ($id <= 0 || $title === '' || $description === '') {
-        respond(422, ['success' => false, 'message' => 'ID, title and description are required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'ID, title and description are required.']);
     }
 
     $startDate = $startDate !== '' ? $startDate : null;
@@ -64,12 +58,12 @@ try {
     $stmt = $conn->prepare($sql);
     $stmt->execute($params);
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'audience' => $audience,
         'audience_label' => monitoring_announcement_audience_label($audience),
     ]);
 } catch (Throwable $e) {
     error_log('announcement_update error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

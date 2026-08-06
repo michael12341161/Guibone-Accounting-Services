@@ -187,7 +187,7 @@ function monitoring_payment_deadline_services_has_duration_days_column(PDO $conn
     }
 
     try {
-        $stmt = $conn->prepare('SHOW COLUMNS FROM `services_type` LIKE :column');
+        $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'services_type\' AND COLUMN_NAME LIKE :column LIMIT 1');
         $stmt->execute([':column' => 'duration_days']);
         $cached = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $__) {

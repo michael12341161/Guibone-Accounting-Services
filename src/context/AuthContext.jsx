@@ -6,6 +6,7 @@ import {
   DEFAULT_SECURITY_SETTINGS,
   MONITORING_AUTH_USER_SYNC_EVENT,
   getStoredAuthToken,
+  clearChangeAwareCache,
   MONITORING_AUTH_INVALID_EVENT,
   MONITORING_SCHEDULED_BACKUP_EVENT,
   MONITORING_SESSION_EXPIRED_MESSAGE,
@@ -29,6 +30,10 @@ export const AUTH_NOTICE_SESSION_STORAGE_KEY = "monitoring:auth-notice";
 const AUTH_SYNC_STORAGE_KEY = "monitoring:auth-sync";
 const AUTH_SYNC_LOGOUT_TYPE = "logout";
 const ONE_MINUTE_MS = 60 * 1000;
+const LOGOUT_REQUEST_ATTEMPTS = 3;
+const LOGOUT_RETRY_BASE_DELAY_MS = 400;
+const LOGOUT_INCOMPLETE_MESSAGE =
+  "Signed out on this device, but the server could not be reached. Close the browser to be sure the session ends.";
 const MIN_SERVER_HEARTBEAT_MS = 15 * 1000;
 /** Background tabs throttle long timers; poll against a wall-clock deadline while hidden. */
 const HIDDEN_IDLE_CHECK_MS = 1000;
@@ -131,6 +136,39 @@ function buildComparableSessionUser(user) {
 
 function areSessionUsersEquivalent(leftUser, rightUser) {
   return JSON.stringify(buildComparableSessionUser(leftUser)) === JSON.stringify(buildComparableSessionUser(rightUser));
+}
+
+/**
+ * Posts the logout the server actually acts on, and reports whether it landed.
+ *
+ * Clearing this tab is not what ends the session: the auth cookie is what keeps a
+ * login alive, it outlives the tab, and only logout.php revokes it. Dropping a
+ * failed request would leave the browser looking signed out while the next tab
+ * walks straight back into the dashboard - so it is retried, and a call that never
+ * lands is reported rather than swallowed.
+ */
+async function requestServerLogout() {
+  for (let attempt = 1; attempt <= LOGOUT_REQUEST_ATTEMPTS; attempt += 1) {
+    try {
+      await api.post("logout.php");
+      return true;
+    } catch (error) {
+      // Already signed out server-side is the outcome we were asking for.
+      if (error?.response?.status === 401) {
+        return true;
+      }
+
+      if (attempt === LOGOUT_REQUEST_ATTEMPTS) {
+        return false;
+      }
+
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, LOGOUT_RETRY_BASE_DELAY_MS * attempt);
+      });
+    }
+  }
+
+  return false;
 }
 
 function shouldWarnOnLogout(roleId) {
@@ -367,6 +405,12 @@ function readAuthSyncPayload(rawValue) {
 }
 
 function clearStoredAuth() {
+  // Cached list rows go first: they are read back under the signed-in user's id,
+  // so they have to be gone before that id is removed below.
+  try {
+    clearChangeAwareCache();
+  } catch (_) {}
+
   sessionStorage.removeItem(SESSION_USER_KEY);
   sessionStorage.removeItem(LOGIN_STATE_KEY);
   sessionStorage.removeItem(USER_ROLE_KEY);
@@ -447,7 +491,7 @@ export function AuthProvider({ children }) {
     if (hadAuthenticatedUser || hadStoredSession) {
       blockJwtUserSyncRef.current = true;
       if (!skipRemoteLogout) {
-        void api.post("logout.php").catch(() => null);
+        void requestServerLogout();
       }
     }
 
@@ -512,8 +556,15 @@ export function AuthProvider({ children }) {
       return false;
     }
 
-    await api.post("logout.php").catch(() => null);
+    const serverLogoutLanded = await requestServerLogout();
     clearActiveClientAuth({ broadcastLogout: true, skipRemoteLogout: true });
+
+    if (!serverLogoutLanded) {
+      // Queued rather than toasted: this tab is about to navigate to /login, which
+      // is where the notice is read.
+      queueAuthNotice(LOGOUT_INCOMPLETE_MESSAGE, "error");
+    }
+
     return true;
   };
 

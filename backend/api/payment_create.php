@@ -6,12 +6,6 @@ require_once __DIR__ . '/connection-pdo.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function backendBaseDirectory(): string
 {
     $real = realpath(__DIR__ . '/..');
@@ -331,7 +325,7 @@ function findOwnedAppointment(PDO $conn, int $appointmentId, int $clientId): ?ar
 try {
     $requestMethod = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
     if ($requestMethod !== 'POST') {
-        respond(405, ['success' => false, 'message' => 'Method not allowed.']);
+        monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed.']);
     }
 
     $sessionUser = monitoring_require_roles([MONITORING_ROLE_CLIENT]);
@@ -339,16 +333,16 @@ try {
     $userId = (int)($sessionUser['id'] ?? 0);
 
     if ($clientId <= 0) {
-        respond(403, ['success' => false, 'message' => 'Client account could not be resolved.']);
+        monitoring_respond(403, ['success' => false, 'message' => 'Client account could not be resolved.']);
     }
 
     $paymentTypeRaw = trim((string)($_POST['payment_type_id'] ?? ''));
     if ($paymentTypeRaw === '' || !ctype_digit($paymentTypeRaw)) {
-        respond(400, ['success' => false, 'message' => 'payment_type_id is required.']);
+        monitoring_respond(400, ['success' => false, 'message' => 'payment_type_id is required.']);
     }
     $appointmentRaw = trim((string)($_POST['appointment_id'] ?? ''));
     if ($appointmentRaw !== '' && !ctype_digit($appointmentRaw)) {
-        respond(400, ['success' => false, 'message' => 'appointment_id must be a valid appointment id.']);
+        monitoring_respond(400, ['success' => false, 'message' => 'appointment_id must be a valid appointment id.']);
     }
 
     $paymentTypeId = (int)$paymentTypeRaw;
@@ -372,22 +366,22 @@ try {
 
     $paymentType = findPaymentType($conn, $paymentTypeId);
     if ($paymentType === null) {
-        respond(404, ['success' => false, 'message' => 'Selected payment method was not found.']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Selected payment method was not found.']);
     }
     $paymentMethodCategory = getPaymentMethodCategory($paymentType);
     $referenceValidationError = validatePaymentReferenceNumber($referenceNumber, $paymentMethodCategory);
     if ($referenceValidationError !== null) {
-        respond(422, ['success' => false, 'message' => $referenceValidationError]);
+        monitoring_respond(422, ['success' => false, 'message' => $referenceValidationError]);
     }
 
     $receiptFile = $_FILES['receipt'] ?? null;
     $hasReceipt = hasUploadedPaymentReceipt($receiptFile);
     if ($paymentMethodCategory !== 'cash' && !$hasReceipt) {
-        respond(400, ['success' => false, 'message' => 'Please upload a payment screenshot for the selected payment method.']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Please upload a payment screenshot for the selected payment method.']);
     }
 
     if ($appointmentId !== null && findOwnedAppointment($conn, $appointmentId, $clientId) === null) {
-        respond(404, ['success' => false, 'message' => 'Selected appointment was not found.']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Selected appointment was not found.']);
     }
 
     if ($appointmentId !== null) {
@@ -395,10 +389,10 @@ try {
         $latestStatusKey = normalizePaymentStatusKey($latestPayment['Status_name'] ?? '');
 
         if ($latestStatusKey === 'processing') {
-            respond(409, ['success' => false, 'message' => 'This payment is already under review.']);
+            monitoring_respond(409, ['success' => false, 'message' => 'This payment is already under review.']);
         }
         if ($latestStatusKey === 'paid') {
-            respond(409, ['success' => false, 'message' => 'This appointment has already been marked as paid.']);
+            monitoring_respond(409, ['success' => false, 'message' => 'This appointment has already been marked as paid.']);
         }
     }
 
@@ -438,7 +432,7 @@ try {
         throw $e;
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => 'Payment submitted successfully. Status updated to Processing.',
         'payment' => [
@@ -455,10 +449,10 @@ try {
         ],
     ]);
 } catch (InvalidArgumentException $e) {
-    respond(422, ['success' => false, 'message' => $e->getMessage()]);
+    monitoring_respond(422, ['success' => false, 'message' => $e->getMessage()]);
 } catch (RuntimeException $e) {
-    respond(500, ['success' => false, 'message' => $e->getMessage()]);
+    monitoring_respond(500, ['success' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
     error_log('payment_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

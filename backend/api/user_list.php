@@ -9,12 +9,6 @@ require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -86,9 +80,9 @@ function publicSystemConfiguration(array $settings): array {
 
 function columnExists(PDO $conn, string $tableName, string $columnName): bool {
     try {
-        $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($tableName) . ' LIKE :column_name';
+        $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column_name LIMIT 1';
         $stmt = $conn->prepare($sql);
-        $stmt->execute([':column_name' => $columnName]);
+        $stmt->execute([':table_name' => $tableName, ':column_name' => $columnName]);
         return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $__) {
         return false;
@@ -370,12 +364,12 @@ function readUserListRequestedIdQueryParam(array $keys): int {
         }
 
         if (!ctype_digit($raw)) {
-            respond(422, ['success' => false, 'message' => $key . ' must be a positive integer']);
+            monitoring_respond(422, ['success' => false, 'message' => $key . ' must be a positive integer']);
         }
 
         $value = (int)$raw;
         if ($value <= 0) {
-            respond(422, ['success' => false, 'message' => $key . ' must be a positive integer']);
+            monitoring_respond(422, ['success' => false, 'message' => $key . ' must be a positive integer']);
         }
 
         return $value;
@@ -556,7 +550,7 @@ function buildUserListSpecializationSearchUserIds(string $search, array $metadat
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 $scope = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
@@ -573,7 +567,7 @@ try {
         $canViewFullSettings = $sessionUser !== null
             && monitoring_user_has_role_or_any_module_access($conn, $sessionUser, [MONITORING_ROLE_ADMIN], ['settings']);
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'settings' => $canViewFullSettings ? $settings : publicSecuritySettings($settings),
         ]);
@@ -583,7 +577,7 @@ try {
         $settings = monitoring_get_system_configuration($conn);
         $canViewFullSettings = $sessionUser !== null
             && monitoring_user_has_role_or_any_module_access($conn, $sessionUser, [MONITORING_ROLE_ADMIN], ['settings']);
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'settings' => $canViewFullSettings ? $settings : publicSystemConfiguration($settings),
         ]);
@@ -608,11 +602,11 @@ try {
 
         $row = fetchUserListRowById($conn, $requestedUserId, $profileImageSelect);
         if (!$row) {
-            respond(404, ['success' => false, 'message' => 'User not found']);
+            monitoring_respond(404, ['success' => false, 'message' => 'User not found']);
         }
 
         $user = mapUserRow(attachUserListSpecializationDetails($conn, $row));
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'user' => $user,
             'users' => [$user],
@@ -798,7 +792,7 @@ try {
         return mapUserRow($row);
     }, $rows);
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'users' => $users,
         'meta' => [
@@ -810,5 +804,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('user_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

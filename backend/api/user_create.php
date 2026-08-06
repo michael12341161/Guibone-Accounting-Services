@@ -15,12 +15,6 @@ use PHPMailer\PHPMailer\PHPMailer;
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function buildGovernmentFinancialDetails(array $accountsByType): array {
     $definitions = [
         1 => 'SSS',
@@ -221,7 +215,7 @@ function sendUserAccountCreatedEmail(PDO $conn, string $recipientEmail, array $o
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -232,7 +226,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $username = isset($data['username']) ? trim((string)$data['username']) : '';
@@ -242,7 +236,7 @@ try {
     $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
 
     if ($username === '' || $email === '' || $roleInput === '') {
-        respond(422, ['success' => false, 'message' => 'username, email, and role are required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'username, email, and role are required']);
     }
 
     $fieldError = fv_first_error([
@@ -265,35 +259,35 @@ try {
         'philhealth_account_number' => fv_validate_philhealth($employeeDetails['philhealth_account_number'] ?? null),
     ]);
     if ($fieldError !== null) {
-        respond(422, ['success' => false, 'message' => $fieldError['message'], 'field' => $fieldError['field']]);
+        monitoring_respond(422, ['success' => false, 'message' => $fieldError['message'], 'field' => $fieldError['field']]);
     }
 
     if (monitoring_email_is_disposable_for_registration($email)) {
-        respond(422, ['success' => false, 'message' => monitoring_disposable_email_registration_message()]);
+        monitoring_respond(422, ['success' => false, 'message' => monitoring_disposable_email_registration_message()]);
     }
 
     [$roleId, $roleName] = resolveRole($conn, $roleInput);
     if ($roleId <= 0) {
-        respond(422, ['success' => false, 'message' => 'Invalid role']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Invalid role']);
     }
 
     $checkUsername = $conn->prepare('SELECT 1 FROM user WHERE Username = :u LIMIT 1');
     $checkUsername->execute([':u' => $username]);
     if ($checkUsername->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'Username already exists']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Username already exists']);
     }
 
     $checkEmail = $conn->prepare('SELECT 1 FROM user WHERE Email = :e LIMIT 1');
     $checkEmail->execute([':e' => $email]);
     if ($checkEmail->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'Email already exists']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Email already exists']);
     }
 
     if ($clientId > 0) {
         $checkClient = $conn->prepare('SELECT Client_ID FROM client WHERE Client_ID = :id LIMIT 1');
         $checkClient->execute([':id' => $clientId]);
         if (!$checkClient->fetchColumn()) {
-            respond(422, ['success' => false, 'message' => 'Invalid client_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid client_id']);
         }
     } else {
         $clientId = null;
@@ -303,13 +297,13 @@ try {
     $profileSpecializationId = employeeSpecializationPayloadId($employeeDetails);
     $profileSpecializationIds = employeeSpecializationPayloadIds($employeeDetails);
     if ($profileSpecializationId === null && trim((string)($specializationRaw ?? '')) !== '') {
-        respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
     }
     $specializationNames = [];
     foreach ($profileSpecializationIds as $specializationId) {
         $specializationRow = findSpecializationTypeById($conn, $specializationId);
         if ($specializationRow === null) {
-            respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
         }
         $specializationNames[] = (string)($specializationRow['name'] ?? '');
     }
@@ -319,10 +313,10 @@ try {
     $specializationServiceIds = employeeSpecializationResolveServiceIds($conn, $profileSpecializationIds);
     $specializationServiceNames = employeeSpecializationResolveServiceNames($conn, $profileSpecializationIds);
     if ($profileSpecializationId !== null && $specializationType === null) {
-        respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
     }
     if (!monitoring_role_allows_specialization_ids($conn, $roleId, $roleName, $profileSpecializationIds)) {
-        respond(422, ['success' => false, 'message' => 'Selected specializations are not allowed for this role.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Selected specializations are not allowed for this role.']);
     }
 
     $conn->beginTransaction();
@@ -463,7 +457,7 @@ try {
         $message .= ' ' . $emailNotification['message'];
     }
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'id' => $newId,
         'user' => $userPayload,
@@ -475,5 +469,5 @@ try {
         $conn->rollBack();
     }
     error_log('user_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

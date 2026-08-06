@@ -7,14 +7,8 @@ require_once __DIR__ . '/audit_logs_helper.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -25,12 +19,12 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $id = isset($data['id']) ? (int)$data['id'] : 0;
     if ($id <= 0) {
-        respond(422, ['success' => false, 'message' => 'A valid announcement ID is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'A valid announcement ID is required.']);
     }
 
     // Read the title before deleting so the audit entry can name what was
@@ -44,7 +38,7 @@ try {
         // click, or two users deleting at once, still reports success - the
         // caller refetches the list afterwards and sees the true state either
         // way. Failing here would surface a misleading error for a no-op.
-        respond(200, ['success' => true, 'deleted' => 0]);
+        monitoring_respond(200, ['success' => true, 'deleted' => 0]);
     }
 
     $stmt = $conn->prepare('DELETE FROM announcements WHERE announcement_ID = :id');
@@ -61,8 +55,8 @@ try {
         );
     }
 
-    respond(200, ['success' => true, 'deleted' => $deleted]);
+    monitoring_respond(200, ['success' => true, 'deleted' => $deleted]);
 } catch (Throwable $e) {
     error_log('announcement_delete error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

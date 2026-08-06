@@ -7,12 +7,6 @@ require_once __DIR__ . '/appointment_email_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -28,7 +22,7 @@ function appointmentRescheduleHasColumn(PDO $conn, string $column): bool {
     }
 
     try {
-        $stmt = $conn->prepare('SHOW COLUMNS FROM `appointment` LIKE :column');
+        $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointment\' AND COLUMN_NAME LIKE :column LIMIT 1');
         $stmt->execute([':column' => $column]);
         $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $e) {
@@ -146,7 +140,7 @@ function resolveAppointmentRescheduleActionColumn(PDO $conn): ?string {
 
     foreach (['action_by', 'User_ID'] as $column) {
         try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `appointment` LIKE :column');
+            $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointment\' AND COLUMN_NAME LIKE :column LIMIT 1');
             $stmt->execute([':column' => $column]);
             if ($stmt->fetch(PDO::FETCH_ASSOC)) {
                 $cached = $column;
@@ -177,7 +171,7 @@ function upsertAppointmentRescheduleMetaLine(string $description, string $key, s
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -187,7 +181,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $appointmentId = isset($data['appointment_id']) ? (int)$data['appointment_id'] : 0;
@@ -200,19 +194,19 @@ try {
     $reason = trim((string)preg_replace('/[\r\n]+/', ' ', $reason));
 
     if ($appointmentId <= 0) {
-        respond(422, ['success' => false, 'message' => 'appointment_id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'appointment_id is required']);
     }
     if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-        respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
+        monitoring_respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
     }
     if ($time === '' || !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $time)) {
-        respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
+        monitoring_respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
     }
     if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
         $time = substr($time, 0, 5);
     }
     if (strlen($reason) > 500) {
-        respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
+        monitoring_respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
     }
 
     $hasDescription = appointmentRescheduleHasDescriptionColumn($conn);
@@ -243,7 +237,7 @@ try {
     $currentStmt->execute([':id' => $appointmentId]);
     $appointmentRow = $currentStmt->fetch(PDO::FETCH_ASSOC);
     if (!$appointmentRow) {
-        respond(404, ['success' => false, 'message' => 'Appointment not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Appointment not found']);
     }
 
     monitoring_require_client_access((int)($appointmentRow['Client_ID'] ?? 0), [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY]);
@@ -256,12 +250,12 @@ try {
     // so it can be moved again. (This normalizer maps "rescheduled" to "reschedule".)
     $isReschedulableAppointment = $isPendingAppointment || $currentStatus === 'reschedule';
     if (!$isReschedulableAppointment) {
-        respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be rescheduled.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be rescheduled.']);
     }
 
     $rescheduleStatusId = resolveAppointmentRescheduleStatusId($conn);
     if ($rescheduleStatusId <= 0) {
-        respond(422, ['success' => false, 'message' => 'Appointment reschedule status is not configured.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Appointment reschedule status is not configured.']);
     }
 
     $duplicate = $conn->prepare(
@@ -282,7 +276,7 @@ try {
         ':rejected_status_id' => resolveAppointmentRescheduleRejectedStatusId($conn),
     ]);
     if ($duplicate->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'An appointment for this service and date already exists.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'An appointment for this service and date already exists.']);
     }
 
     $previousDescription = (string)($appointmentRow['Description'] ?? '');
@@ -339,7 +333,7 @@ try {
         $message .= ' ' . trim((string)$emailNotification['message']);
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $message,
         'email_notification' => $emailNotification,
@@ -365,5 +359,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('appointment_reschedule error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

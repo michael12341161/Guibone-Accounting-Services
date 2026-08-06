@@ -7,12 +7,6 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function normalizePaymentMethodRow(array $row, bool $disabled = false): ?array
 {
     $id = isset($row['id']) ? (int)$row['id'] : 0;
@@ -82,11 +76,11 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'payment_methods' => $paymentMethods,
     ]);
 } catch (Throwable $e) {
     error_log('payment_methods error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

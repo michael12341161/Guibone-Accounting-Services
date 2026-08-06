@@ -8,14 +8,8 @@ require_once __DIR__ . '/notification_query.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -27,7 +21,7 @@ try {
 
     $userId = isset($sessionUser['id']) ? (int)$sessionUser['id'] : 0;
     if ($userId <= 0) {
-        respond(401, ['success' => false, 'message' => 'Authentication is required.']);
+        monitoring_respond(401, ['success' => false, 'message' => 'Authentication is required.']);
     }
 
     // These monitors scan every task and appointment, so they are throttled instead of
@@ -61,12 +55,12 @@ try {
 
     $rows = monitoring_fetch_current_notifications($conn, $userId);
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'notifications' => $rows,
         'unread_count' => monitoring_count_unread_notifications($rows),
     ]);
 } catch (Throwable $e) {
     error_log('notification_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

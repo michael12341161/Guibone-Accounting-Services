@@ -7,6 +7,8 @@ const MONITORING_ROLE_SECRETARY = 2;
 const MONITORING_ROLE_ACCOUNTANT = 3;
 const MONITORING_ROLE_CLIENT = 4;
 const MONITORING_SESSION_KEY = 'monitoring_auth';
+/** Kept outside MONITORING_SESSION_KEY, which is overwritten wholesale on every JWT-backed request. */
+const MONITORING_AUTH_SESSION_ID_KEY = 'monitoring_auth_session_id';
 const MONITORING_SIGNUP_UPLOAD_KEY = 'monitoring_signup_uploads';
 const MONITORING_JWT_RESPONSE_HEADER = 'X-Monitoring-JWT';
 const MONITORING_JWT_LOCAL_CONFIG_FILE = __DIR__ . '/jwt_config.php';
@@ -163,7 +165,22 @@ function monitoring_release_session_lock(): void
     }
 }
 
-function monitoring_auth_respond(int $code, array $payload): void
+/**
+ * Send a JSON response and stop.
+ *
+ * Every endpoint used to carry its own five-line copy of this - 52 of them,
+ * byte-identical apart from type declarations and one that called its parameter
+ * `$data`. They are all reachable from here because all 52 require auth.php,
+ * so sharing this costs no new includes.
+ *
+ * The Content-Type header is redundant in practice: `monitoring_bootstrap_api`
+ * already sends it unless an endpoint opts out with `send_json_header => false`,
+ * and the three that opt out (appointment_file, file_view, backup_data) serve
+ * files and never call this. It is set anyway so that a JSON body always
+ * arrives labelled as one, including from an endpoint that suppressed the
+ * blanket header in order to serve a file and then hit an error path.
+ */
+function monitoring_respond(int $code, array $payload): void
 {
     http_response_code($code);
     header('Content-Type: application/json');
@@ -171,8 +188,22 @@ function monitoring_auth_respond(int $code, array $payload): void
     exit;
 }
 
+/** Long-standing name for the same thing, used by the auth gates below. */
+function monitoring_auth_respond(int $code, array $payload): void
+{
+    monitoring_respond($code, $payload);
+}
+
 function monitoring_destroy_session(): void
 {
+    // Revoke before anything is cleared. The JWT cookie is self-contained and is
+    // tried ahead of this session, so clearing state alone does not end the login:
+    // a request already in flight answers later with the Set-Cookie it queued at
+    // its start and re-plants the cookie. See auth_revocation.php.
+    if (function_exists('monitoring_revoke_current_auth_session')) {
+        monitoring_revoke_current_auth_session();
+    }
+
     if (function_exists('monitoring_clear_auth_cookie')) {
         monitoring_clear_auth_cookie();
     }
@@ -236,13 +267,14 @@ function monitoring_auth_settings_connection(): ?PDO
         // Options mirror connection-pdo.php deliberately: auth runs on its own
         // connection, and a session lookup should not be prepared differently
         // from the queries the endpoint goes on to make. See the note there on
-        // why statement emulation stays on.
+        // why statement emulation is off.
         $connection = new PDO(
             "mysql:host={$host};dbname={$database};charset=utf8mb4",
             $username,
             $password,
             [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_EMULATE_PREPARES => false,
             ]
         );
     } catch (Throwable $__) {
@@ -481,7 +513,7 @@ function monitoring_prepare_session_user(array $user): array
 function monitoring_store_session_user(array $user): void
 {
     $preparedUser = monitoring_persist_session_user($user, true);
-    monitoring_queue_jwt_response_header($preparedUser);
+    monitoring_queue_jwt_response_header($preparedUser, null, monitoring_ensure_live_auth_session_id());
 }
 
 function monitoring_update_session_timeout(int $minutes): void
@@ -497,7 +529,11 @@ function monitoring_update_session_timeout(int $minutes): void
     }
     $_SESSION[MONITORING_SESSION_KEY]['security_settings']['sessionTimeoutMinutes'] = monitoring_normalize_session_timeout_minutes($minutes);
 
-    monitoring_queue_jwt_response_header($_SESSION[MONITORING_SESSION_KEY]);
+    monitoring_queue_jwt_response_header(
+        $_SESSION[MONITORING_SESSION_KEY],
+        null,
+        monitoring_current_auth_session_id(true)
+    );
 }
 
 function monitoring_read_session_user(bool $enforceTimeout = true): ?array

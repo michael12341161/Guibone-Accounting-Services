@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { appLogo } from "../../assets/branding";
 import PasswordRequirementsPanel from "../../components/auth/PasswordRequirementsPanel";
-import BusinessAddressMapSelector from "../../components/business/BusinessAddressMapSelector";
 import AddressFields from "../../components/SignUpForm/AddressFields";
 import InputField from "../../components/UI/InputField";
 import {
@@ -37,6 +36,23 @@ import { useTheme } from "../../context/ThemeContext";
 import { showInfoToast, useErrorToastState } from "../../utils/feedback";
 
 import { EyeIcon, EyeOffIcon } from "../../components/UI/icons";
+
+/**
+ * Loaded on demand, because this component pulls in `leaflet` and
+ * `react-leaflet` - and this module is reached from the login page, which
+ * statically imports `SignUpModal`, which statically imports this file. That
+ * chain put a map library in front of every sign-in.
+ *
+ * Making the *modal* lazy would have been the obvious fix and the wrong one: it
+ * stays mounted while closed on purpose, so the address index can be warmed
+ * during idle time. Deferring only the map keeps that and still drops leaflet
+ * out of the login path - the selector already renders on step 2 alone, so
+ * nothing downloads it until someone actually gets there.
+ */
+const BusinessAddressMapSelector = lazy(() =>
+  import("../../components/business/BusinessAddressMapSelector")
+);
+
 const FALLBACK_BUSINESS_TYPES = [
   { id: 1, name: "Sole Proprietor" },
   { id: 2, name: "Partnership" },
@@ -1425,11 +1441,19 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     compact={embedded}
                   />
                   <div className={nestedSectionClassName}>
-                    <BusinessAddressMapSelector
-                      value={businessAddressValue}
-                      onChange={handleBusinessLocationChange}
-                      compact={embedded}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-6 text-center text-xs text-slate-500">
+                          Loading map…
+                        </div>
+                      }
+                    >
+                      <BusinessAddressMapSelector
+                        value={businessAddressValue}
+                        onChange={handleBusinessLocationChange}
+                        compact={embedded}
+                      />
+                    </Suspense>
                   </div>
                 </div>
               </SectionPanel>

@@ -8,12 +8,6 @@ require_once __DIR__ . '/status_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -108,7 +102,7 @@ try {
         || !monitoring_document_column_exists($conn, 'documents', 'Client_ID')
         || !monitoring_document_column_exists($conn, 'documents', 'Document_type_ID')
     ) {
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'document_types' => $managedDocumentTypes,
             'documents_by_client' => new stdClass(),
@@ -193,12 +187,12 @@ try {
         $documentsByClient[$key][] = $row;
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'document_types' => $managedDocumentTypes,
         'documents_by_client' => $documentsByClient,
     ]);
 } catch (Throwable $e) {
     error_log('client_document_watchlist error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -60,6 +60,10 @@ import {
   hasBusinessDetails,
   formatDocumentTypeLabel,
   buildBusinessTypeOptions,
+  getClientStatusPageLabel,
+  matchesClientStatusFilter,
+  createEmptyAddressSelection,
+  createAddressSelectionFromRecord,
 } from "../shared/client_management_helpers";
 import {
   CLIENT_LIST_PARAMS,
@@ -78,42 +82,6 @@ function createEmptyAddAddress() {
     postalCode: "",
     country: "Philippines",
   };
-}
-
-function resolveClientStatusId(client) {
-  const statusId = Number.parseInt(String(client?.status_id ?? client?.statusId ?? "").trim(), 10);
-  if (Number.isFinite(statusId) && statusId > 0) {
-    return statusId;
-  }
-
-  const statusText = String(client?.status || "").trim().toLowerCase();
-  if (statusText === "active") return 1;
-  if (statusText === "inactive") return 2;
-  return null;
-}
-
-function matchesClientStatusFilter(client, statusFilter) {
-  const normalizedFilter = String(statusFilter || "").trim().toLowerCase();
-  if (!normalizedFilter || normalizedFilter === "all") {
-    return true;
-  }
-
-  const statusText = String(client?.status || "").trim().toLowerCase();
-  const statusId = resolveClientStatusId(client);
-
-  if (normalizedFilter === "active") {
-    return statusText === "active" || statusId === 1;
-  }
-
-  if (normalizedFilter === "inactive") {
-    return statusText === "inactive" || statusId === 2;
-  }
-
-  return statusText === normalizedFilter;
-}
-
-function getClientStatusPageLabel(statusId) {
-  return Number(statusId) === 2 ? "Inactive Users" : "Client Management";
 }
 
 function buildClientPayload(values, businessTypes, overrides = {}) {
@@ -400,29 +368,29 @@ function AddClientModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">First Name</label>
-            <input type="text" name="first_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} aria-invalid={fieldErrors.first_name ? "true" : "false"} className={inputClassFor("first_name")} />
+            <input type="text" name="first_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} placeholder="e.g., John" aria-invalid={fieldErrors.first_name ? "true" : "false"} className={inputClassFor("first_name")} />
             {fieldErrors.first_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.first_name}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Middle Name</label>
-            <input type="text" name="middle_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} aria-invalid={fieldErrors.middle_name ? "true" : "false"} className={inputClassFor("middle_name")} />
+            <input type="text" name="middle_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} placeholder="e.g., A." aria-invalid={fieldErrors.middle_name ? "true" : "false"} className={inputClassFor("middle_name")} />
             {fieldErrors.middle_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.middle_name}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Last Name</label>
-            <input type="text" name="last_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} aria-invalid={fieldErrors.last_name ? "true" : "false"} className={inputClassFor("last_name")} />
+            <input type="text" name="last_name" defaultValue="" onBlur={handleFieldBlur} maxLength={50} placeholder="e.g., Doe" aria-invalid={fieldErrors.last_name ? "true" : "false"} className={inputClassFor("last_name")} />
             {fieldErrors.last_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.last_name}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Email</label>
-            <input type="email" name="email" value={emailValue} onChange={handleEmailChange} onBlur={handleFieldBlur} aria-invalid={emailCheckError || fieldErrors.email ? "true" : "false"} className={emailInputClassName} required />
+            <input type="email" name="email" value={emailValue} onChange={handleEmailChange} onBlur={handleFieldBlur} placeholder="e.g., john@example.com" aria-invalid={emailCheckError || fieldErrors.email ? "true" : "false"} className={emailInputClassName} required />
             {emailChecking ? <p className="mt-1 text-xs text-slate-500">Checking email...</p> : null}
             {fieldErrors.email ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.email}</p> : null}
             {emailCheckError && !fieldErrors.email ? <p className="mt-1 text-xs text-rose-600">{emailCheckError}</p> : null}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Phone</label>
-            <input type="text" name="phone" defaultValue="" onBlur={handleFieldBlur} inputMode="tel" maxLength={20} placeholder="09171234567" aria-invalid={fieldErrors.phone ? "true" : "false"} className={inputClassFor("phone")} />
+            <input type="text" name="phone" defaultValue="" onBlur={handleFieldBlur} inputMode="tel" maxLength={20} placeholder="e.g., 09171234567" aria-invalid={fieldErrors.phone ? "true" : "false"} className={inputClassFor("phone")} />
             {fieldErrors.phone ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.phone}</p> : null}
           </div>
           <div>
@@ -451,7 +419,7 @@ function AddClientModal({
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">TIN No.</label>
-            <input type="text" name="tin_no" defaultValue="" onBlur={handleFieldBlur} inputMode="numeric" maxLength={15} placeholder="123-456-789-000" aria-invalid={fieldErrors.tin_no ? "true" : "false"} className={inputClassFor("tin_no")} />
+            <input type="text" name="tin_no" defaultValue="" onBlur={handleFieldBlur} inputMode="numeric" maxLength={15} placeholder="e.g., 123-456-789-000" aria-invalid={fieldErrors.tin_no ? "true" : "false"} className={inputClassFor("tin_no")} />
             {fieldErrors.tin_no ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.tin_no}</p> : null}
           </div>
           <div className="sm:col-span-2">
@@ -526,7 +494,7 @@ function AddClientModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Trade Name</label>
-              <input type="text" name="trade_name" defaultValue="" onBlur={handleFieldBlur} maxLength={150} aria-invalid={fieldErrors.trade_name ? "true" : "false"} className={inputClassFor("trade_name")} />
+              <input type="text" name="trade_name" defaultValue="" onBlur={handleFieldBlur} maxLength={150} placeholder="e.g., ABC Corp" aria-invalid={fieldErrors.trade_name ? "true" : "false"} className={inputClassFor("trade_name")} />
               {fieldErrors.trade_name ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.trade_name}</p> : null}
             </div>
             <div>
@@ -546,17 +514,17 @@ function AddClientModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Business Email</label>
-              <input type="email" name="email_address" defaultValue="" onBlur={handleFieldBlur} aria-invalid={fieldErrors.email_address ? "true" : "false"} className={inputClassFor("email_address")} />
+              <input type="email" name="email_address" defaultValue="" onBlur={handleFieldBlur} placeholder="e.g., biz@example.com" aria-invalid={fieldErrors.email_address ? "true" : "false"} className={inputClassFor("email_address")} />
               {fieldErrors.email_address ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.email_address}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Business TIN</label>
-              <input type="text" name="tin_number" defaultValue="" onBlur={handleFieldBlur} inputMode="numeric" maxLength={15} placeholder="123-456-789-000" aria-invalid={fieldErrors.tin_number ? "true" : "false"} className={inputClassFor("tin_number")} />
+              <input type="text" name="tin_number" defaultValue="" onBlur={handleFieldBlur} inputMode="numeric" maxLength={15} placeholder="e.g., 123-456-789-000" aria-invalid={fieldErrors.tin_number ? "true" : "false"} className={inputClassFor("tin_number")} />
               {fieldErrors.tin_number ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.tin_number}</p> : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Contact Number</label>
-              <input type="text" name="contact_number" defaultValue="" onBlur={handleFieldBlur} inputMode="tel" maxLength={20} placeholder="09171234567" aria-invalid={fieldErrors.contact_number ? "true" : "false"} className={inputClassFor("contact_number")} />
+              <input type="text" name="contact_number" defaultValue="" onBlur={handleFieldBlur} inputMode="tel" maxLength={20} placeholder="e.g., 09171234567" aria-invalid={fieldErrors.contact_number ? "true" : "false"} className={inputClassFor("contact_number")} />
               {fieldErrors.contact_number ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.contact_number}</p> : null}
             </div>
             <div className="sm:col-span-2">
@@ -611,6 +579,8 @@ export default function ClientManagement({
   pageDescription = "Manage active client profiles and business information from the admin dashboard.",
   emptyMessage = "No active clients found.",
   showAddClientButton = true,
+  // The secretary board owns no Inactive Users route, so it hides the link.
+  showClientStatusNav = true,
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -643,6 +613,11 @@ export default function ClientManagement({
   const [editDocuments, setEditDocuments] = useState([]);
   const [form, setForm] = useState(createEmptyForm);
   const [editFieldErrors, setEditFieldErrors] = useState({});
+  // The edit modal picks its address from the same dropdowns the add modal
+  // uses. It used to be four free-text inputs, which meant a client created
+  // with a validated address could be edited into one that resolves against
+  // nothing - the only path in the system that could do that.
+  const [editAddressSelection, setEditAddressSelection] = useState(createEmptyAddressSelection);
   const [editingClient, setEditingClient] = useState(null);
   const [requestingAccess, setRequestingAccess] = useState(false);
   const [statusActionClientId, setStatusActionClientId] = useState(null);
@@ -660,6 +635,57 @@ export default function ClientManagement({
   const canAddNewClient = hasFeatureActionAccess(user, "client-management", "add-new-client", permissions);
   const canViewClientLocation = hasFeatureActionAccess(user, "client-management", "location", permissions);
   const canUploadRequiredDocuments = hasFeatureActionAccess(user, "client-management", "file-upload", permissions);
+  const {
+    provinceOptions: editProvinceOptions,
+    cityOptions: editCityOptions,
+    barangayOptions: editBarangayOptions,
+    selectedProvince: editSelectedProvince,
+    selectedCity: editSelectedCity,
+    selectedBarangay: editSelectedBarangay,
+    postalCode: editPostalCode,
+    handleProvinceChange: handleEditProvinceChange,
+    handleCityChange: handleEditCityChange,
+    handleBarangayChange: handleEditBarangayChange,
+    isCityDisabled: isEditCityDisabled,
+    isBarangayDisabled: isEditBarangayDisabled,
+  } = useAddress({
+    value: editAddressSelection,
+    onChange: setEditAddressSelection,
+  });
+  const editProvinceName = useMemo(
+    () => editSelectedProvince?.name || editSelectedProvince?.province_name || "",
+    [editSelectedProvince]
+  );
+  const editMunicipalityName = useMemo(
+    () => editSelectedCity?.name || editSelectedCity?.city_name || "",
+    [editSelectedCity]
+  );
+  const editBarangayName = useMemo(
+    () => editSelectedBarangay?.name || editSelectedBarangay?.brgy_name || "",
+    [editSelectedBarangay]
+  );
+  const editPostalHelperText = editAddressSelection.city
+    ? editPostalCode
+      ? "Auto-filled based on the selected province and city."
+      : "Postal code unavailable for the selected city."
+    : "Auto-filled once a province and city are selected.";
+
+  // Mirror the derived postal code into the form.
+  //
+  // The field is read-only now, but validateClientValues still reads
+  // `form.postal_code` - so without this a record holding a malformed code
+  // (validatePostalCode wants exactly 4 digits) could never be saved again:
+  // the value fails validation and there is no longer a text box to correct it
+  // in. Selecting a city now repairs it.
+  //
+  // Only ever writes a non-empty value, so an address that did not resolve into
+  // the pickers keeps whatever it had rather than being blanked.
+  useEffect(() => {
+    if (!editPostalCode) return;
+    setForm((current) =>
+      current.postal_code === editPostalCode ? current : { ...current, postal_code: editPostalCode }
+    );
+  }, [editPostalCode]);
 
   const promptClientManagementAccess = useCallback(async () => {
     if (requestingAccess) {
@@ -703,16 +729,27 @@ export default function ClientManagement({
     }
   }, [requestingAccess]);
 
+  const applyClientList = useCallback((payload) => {
+    if (payload?.success && Array.isArray(payload.clients)) {
+      setClients(payload.clients);
+    }
+  }, []);
+
   const fetchClients = useCallback(async () => {
     try {
-      const res = await api.get("client_list.php", { params: CLIENT_LIST_PARAMS });
-      if (res?.data?.success && Array.isArray(res.data.clients)) {
-        setClients(res.data.clients);
-      }
+      // monitoringStale paints the rows this tab already has while the request
+      // is in flight, so reopening the page shows the table immediately instead
+      // of an empty one. The awaited response below still overwrites with fresh
+      // data, so the cached rows are only ever what is on screen first.
+      const res = await api.get("client_list.php", {
+        params: CLIENT_LIST_PARAMS,
+        monitoringStale: applyClientList,
+      });
+      applyClientList(res?.data);
     } catch (_) {
       // keep current state when endpoint is unavailable
     }
-  }, []);
+  }, [applyClientList]);
 
   const fetchFormOptions = useCallback(async () => {
     try {
@@ -774,6 +811,9 @@ export default function ClientManagement({
     setEditDocuments([]);
     setEditingClient(null);
     setEditFieldErrors({});
+    // Without this the previous client's province/city/barangay stay selected
+    // and would be written onto the next record opened.
+    setEditAddressSelection(createEmptyAddressSelection());
     setError("");
     setSuccess("");
   }, [setError]);
@@ -788,6 +828,7 @@ export default function ClientManagement({
     setDocumentFiles({});
     setEditDocuments([]);
     setEditingClient(null);
+    setEditAddressSelection(createEmptyAddressSelection());
     setError("");
     setSuccess("");
   }, [addOpen, canAddNewClient, setError]);
@@ -992,6 +1033,16 @@ export default function ClientManagement({
         type_of_business: business?.business_type || "",
       },
     });
+    // Resolve the stored names back into picker codes. A record whose address
+    // predates the dropdowns may not resolve; that leaves the field unselected
+    // rather than guessing, and `form` still holds the original text.
+    setEditAddressSelection(
+      createAddressSelectionFromRecord({
+        province: client.province || "",
+        municipality: client.municipality || "",
+        barangay: client.barangay || "",
+      })
+    );
 
     setEditOpen(true);
   }, [
@@ -1233,7 +1284,16 @@ export default function ClientManagement({
       const payload = {
         action: "update",
         client_id: editingClient.id,
-        ...buildPayload(),
+        // The dropdowns are the source of truth for these four. Each falls back
+        // to the stored value when nothing is selected, so a record whose
+        // address did not resolve into the pickers keeps what it had instead of
+        // being blanked on save.
+        ...buildPayload({
+          province: editProvinceName || undefined,
+          municipality: editMunicipalityName || undefined,
+          postalCode: editPostalCode || undefined,
+          barangay: editBarangayName || undefined,
+        }),
       };
 
       const res = await api.post("client_create.php", payload);
@@ -1288,6 +1348,12 @@ export default function ClientManagement({
     const currentId = Number(client.status_id);
     const nextId = currentId === 1 ? 2 : 1;
     const nextStatusLabel = nextId === 1 ? "Active" : "Inactive";
+    // Only say where the record went on a board that actually filters by
+    // status. An unfiltered board keeps the client in view, so telling the user
+    // it "now appears on the Client Management page" would be nonsense.
+    const movedPageSuffix = clientStatusFilter
+      ? ` This client now appears on the ${getClientStatusPageLabel(nextId)} page.`
+      : "";
 
     if (nextStatusLabel === "Inactive") {
       const confirmation = await showDangerConfirmDialog({
@@ -1354,8 +1420,8 @@ export default function ClientManagement({
         title: nextStatusLabel === "Active" ? "Client account activated." : "Client account set to inactive.",
         description:
           nextStatusLabel === "Active"
-            ? `The client can log in and use forgot password again. This client now appears on the ${getClientStatusPageLabel(nextId)} page.`
-            : `The client can no longer log in until the account is reactivated. This client now appears on the ${getClientStatusPageLabel(nextId)} page.`,
+            ? `The client can log in and use forgot password again.${movedPageSuffix}`
+            : `The client can no longer log in until the account is reactivated.${movedPageSuffix}`,
       });
     } catch (err) {
       setClients((prev) =>
@@ -1365,7 +1431,7 @@ export default function ClientManagement({
     } finally {
       setStatusActionClientId(null);
     }
-  }, [canSetClientAccountStatus, setError]);
+  }, [canSetClientAccountStatus, clientStatusFilter, setError]);
 
   const statusFilteredClients = useMemo(() => {
     const list = Array.isArray(clients) ? clients : [];
@@ -1602,7 +1668,9 @@ export default function ClientManagement({
   const clientStatusNavPath = isInactiveClientView
     ? `${routePrefix}/client-management`
     : `${routePrefix}/client-management/inactive-users`;
-  const showClientStatusNavButton = canViewClientManagement;
+  // The secretary board has no Inactive Users page to navigate to, so it opts
+  // out entirely rather than rendering a link to a route it does not own.
+  const showClientStatusNavButton = canViewClientManagement && showClientStatusNav;
   const showClientAddButton = canAddNewClient && showAddClientButton;
   const showClientHeaderActions = showClientStatusNavButton || showClientAddButton;
 
@@ -1801,22 +1869,25 @@ export default function ClientManagement({
               <input type="text" name="street_address" value={form.street_address} onChange={handleChange} onBlur={handleEditFieldBlur} maxLength={255} aria-invalid={editFieldErrors.street_address ? "true" : "false"} className={editInputClassFor("street_address")} />
               {editFieldErrors.street_address ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.street_address}</p> : null}
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Barangay</label>
-              <input type="text" name="barangay" value={form.barangay} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Municipality / City</label>
-              <input type="text" name="municipality" value={form.municipality} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Province</label>
-              <input type="text" name="province" value={form.province} onChange={handleChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30" />
-            </div>
+            <AddressFields
+              provinceValue={editAddressSelection.province}
+              cityValue={editAddressSelection.city}
+              barangayValue={editAddressSelection.barangay}
+              provinces={editProvinceOptions}
+              cities={editCityOptions}
+              barangays={editBarangayOptions}
+              onProvinceChange={handleEditProvinceChange}
+              onCityChange={handleEditCityChange}
+              onBarangayChange={handleEditBarangayChange}
+              cityDisabled={isEditCityDisabled}
+              barangayDisabled={isEditBarangayDisabled}
+            />
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Postal Code</label>
-              <input type="text" name="postal_code" value={form.postal_code} onChange={handleChange} onBlur={handleEditFieldBlur} inputMode="numeric" maxLength={4} placeholder="1000" aria-invalid={editFieldErrors.postal_code ? "true" : "false"} className={editInputClassFor("postal_code")} />
-              {editFieldErrors.postal_code ? <p className="mt-1 text-xs text-rose-600">{editFieldErrors.postal_code}</p> : null}
+              {/* Derived from the selected city, so it is read-only here. Falls
+                  back to the stored value while nothing is selected. */}
+              <input type="text" value={editPostalCode || form.postal_code} readOnly className="w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-500 outline-none" />
+              <p className="mt-1 text-xs text-slate-500">{editPostalHelperText}</p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">TIN No.</label>

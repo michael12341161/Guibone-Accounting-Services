@@ -9,12 +9,6 @@ require_once __DIR__ . '/appointment_status_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -47,7 +41,7 @@ function appointmentHasColumn(PDO $conn, string $column): bool {
     }
 
     try {
-        $stmt = $conn->prepare('SHOW COLUMNS FROM `appointment` LIKE :column');
+        $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointment\' AND COLUMN_NAME LIKE :column LIMIT 1');
         $stmt->execute([':column' => $column]);
         $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $e) {
@@ -85,7 +79,7 @@ function resolveAppointmentActionColumn(PDO $conn): ?string {
 
     foreach (['action_by', 'User_ID'] as $column) {
         try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `appointment` LIKE :column');
+            $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointment\' AND COLUMN_NAME LIKE :column LIMIT 1');
             $stmt->execute([':column' => $column]);
             if ($stmt->fetch(PDO::FETCH_ASSOC)) {
                 $cached = $column;
@@ -328,7 +322,7 @@ function extractProcessingDocuments(string $description): array {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -686,8 +680,8 @@ try {
         ];
     }, $rows);
 
-    respond(200, ['success' => true, 'appointments' => $appointments]);
+    monitoring_respond(200, ['success' => true, 'appointments' => $appointments]);
 } catch (Throwable $e) {
     error_log('appointment_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

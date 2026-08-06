@@ -8,12 +8,6 @@ require_once __DIR__ . '/consultation_action_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -107,7 +101,7 @@ function mapSchedulingCandidates(string $statusName): array {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -117,7 +111,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON body']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON body']);
     }
 
     $schedulingId = isset($data['scheduling_id']) ? (int)$data['scheduling_id'] : 0;
@@ -141,16 +135,16 @@ try {
     $reason = trim((string)preg_replace('/[\r\n]+/', ' ', $reason));
 
     if ($schedulingId <= 0) {
-        respond(400, ['success' => false, 'message' => 'scheduling_id is required']);
+        monitoring_respond(400, ['success' => false, 'message' => 'scheduling_id is required']);
     }
     if ($status === '') {
-        respond(400, ['success' => false, 'message' => 'status is required']);
+        monitoring_respond(400, ['success' => false, 'message' => 'status is required']);
     }
     if (strlen($reason) > 500) {
-        respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
+        monitoring_respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
     }
     if (normalizeSchedulingStatus($status) === 'rejected' && $reason === '') {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'Please provide a reason for rejecting this consultation request.',
         ]);
@@ -205,7 +199,7 @@ try {
     }
 
     if ($statusId <= 0) {
-        respond(422, ['success' => false, 'message' => 'Unknown status: ' . $status]);
+        monitoring_respond(422, ['success' => false, 'message' => 'Unknown status: ' . $status]);
     }
 
     $ownerStmt = $conn->prepare(
@@ -230,7 +224,7 @@ try {
     $ownerStmt->execute([':id' => $schedulingId]);
     $ownerRow = $ownerStmt->fetch(PDO::FETCH_ASSOC);
     if (!$ownerRow) {
-        respond(404, ['success' => false, 'message' => 'Scheduling request not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Scheduling request not found']);
     }
     monitoring_require_client_access((int)($ownerRow['Client_ID'] ?? 0), [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY]);
 
@@ -243,7 +237,7 @@ try {
         in_array((int)($ownerRow['Status_ID'] ?? 0), resolveConsultationPendingStatusIds($conn), true);
 
     if (($normalizedStatus === 'approved' || $normalizedStatus === 'rejected') && !$isPendingConsultation) {
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => 'Only pending or rescheduled consultation requests can be approved or rejected.',
         ]);
@@ -287,7 +281,7 @@ try {
         $check = $conn->prepare('SELECT Consultation_ID FROM consultation WHERE Consultation_ID = :id LIMIT 1');
         $check->execute([':id' => $schedulingId]);
         if (!$check->fetch(PDO::FETCH_ASSOC)) {
-            respond(404, ['success' => false, 'message' => 'Scheduling request not found']);
+            monitoring_respond(404, ['success' => false, 'message' => 'Scheduling request not found']);
         }
     }
 
@@ -313,12 +307,12 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $statusMessage,
         'email_notification' => $emailNotification,
     ]);
 } catch (Throwable $e) {
     error_log('scheduling_update_status error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Failed to update scheduling status']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Failed to update scheduling status']);
 }

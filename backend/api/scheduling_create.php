@@ -10,12 +10,6 @@ require_once __DIR__ . '/consultation_action_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -129,7 +123,7 @@ function resolveStatusId(PDO $conn, string $group, $names, int $fallback): int {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -139,7 +133,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
@@ -163,7 +157,7 @@ try {
         }
         if (!monitoring_client_consultations_enabled($conn)) {
             $supportEmail = monitoring_get_system_support_email($conn);
-            respond(403, [
+            monitoring_respond(403, [
                 'success' => false,
                 'message' => monitoring_append_support_contact_message(
                     'Consultation requests are temporarily unavailable.',
@@ -176,13 +170,13 @@ try {
     }
 
     if ($clientId <= 0 && $clientUsername === '') {
-        respond(422, ['success' => false, 'message' => 'client_id or client_username is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'client_id or client_username is required']);
     }
     if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-        respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
+        monitoring_respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
     }
     if ($time === '' || !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $time)) {
-        respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
+        monitoring_respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
     }
     if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
         $time = substr($time, 0, 5);
@@ -190,11 +184,11 @@ try {
 
     $resolvedClientId = resolveClientId($conn, $clientId, $clientUsername);
     if ($resolvedClientId <= 0) {
-        respond(404, ['success' => false, 'message' => 'Client not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
     }
     $serviceAccessState = monitoring_client_service_access_state($conn, $resolvedClientId);
     if (empty($serviceAccessState['business_registered'])) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => monitoring_client_service_restriction_message(
                 $roleId === MONITORING_ROLE_CLIENT,
@@ -212,10 +206,10 @@ try {
         [$serviceId, $serviceName, $serviceDescription, $serviceLabel] = resolveConsultationService($conn, $selectedConsultationService, $selectedServiceId);
     }
     if ($serviceId === null || $serviceName === '') {
-        respond(422, ['success' => false, 'message' => 'Please choose a valid consultation service.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Please choose a valid consultation service.']);
     }
     if (monitoring_service_name_is_processing($serviceName)) {
-        respond(422, ['success' => false, 'message' => 'Processing cannot be selected for consultation requests.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Processing cannot be selected for consultation requests.']);
     }
 
     if ($userId <= 0) {
@@ -225,7 +219,7 @@ try {
         $checkUser = $conn->prepare('SELECT 1 FROM user WHERE User_id = :uid LIMIT 1');
         $checkUser->execute([':uid' => $userId]);
         if (!$checkUser->fetchColumn()) {
-            respond(422, ['success' => false, 'message' => 'Invalid user_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid user_id']);
         }
     }
 
@@ -233,7 +227,7 @@ try {
     $rejectedId = resolveStatusId($conn, 'CONSULTATION', ['Reject', 'Rejected', 'Declined', 'Cancelled'], 16);
 
     if (monitoring_consultation_slot_is_blocked($conn, $date, $time)) {
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => monitoring_consultation_blocked_slot_message(),
         ]);
@@ -253,7 +247,7 @@ try {
         ':timeLike' => "%[Time] {$time}%",
     ]);
     if ($dup->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'That time slot is already booked. Please choose another slot.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'That time slot is already booked. Please choose another slot.']);
     }
 
     $createdAtSeed = date('c');
@@ -300,7 +294,7 @@ try {
 
     $newId = (int)$conn->lastInsertId();
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'scheduling' => [
             'id' => $newId,
@@ -340,5 +334,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('scheduling_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

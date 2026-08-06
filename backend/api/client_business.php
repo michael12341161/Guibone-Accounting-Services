@@ -9,12 +9,6 @@ require_once __DIR__ . '/client_record_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -27,7 +21,7 @@ function tableExists(PDO $conn, string $table): bool {
     }
 
     try {
-        $stmt = $conn->prepare('SHOW TABLES LIKE :table');
+        $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table LIMIT 1');
         $stmt->execute([':table' => $table]);
         $cache[$key] = (bool)$stmt->fetchColumn();
         return $cache[$key];
@@ -47,9 +41,9 @@ function columnExists(PDO $conn, string $table, string $column): bool {
     }
 
     try {
-        $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($table) . ' LIKE :column';
+        $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column LIMIT 1';
         $stmt = $conn->prepare($sql);
-        $stmt->execute([':column' => $column]);
+        $stmt->execute([':table_name' => $table, ':column' => $column]);
         $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
         return $cache[$key];
     } catch (Throwable $__) {
@@ -69,7 +63,7 @@ try {
     }
 
     if (!$clientId) {
-        respond(400, ['success' => false, 'message' => 'client_id is required.']);
+        monitoring_respond(400, ['success' => false, 'message' => 'client_id is required.']);
     }
 
     monitoring_require_client_access((int)$clientId, [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY]);
@@ -143,8 +137,8 @@ try {
         $biz['business_permit_expiration_date'] = $permitState['expiration_date'] ?? null;
     }
 
-    respond(200, ['success' => true, 'business' => $biz]);
+    monitoring_respond(200, ['success' => true, 'business' => $biz]);
 } catch (Throwable $e) {
     error_log('client_business error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -16,19 +16,13 @@ require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
 
 function tableExists(PDO $conn, string $table): bool {
     try {
-        $stmt = $conn->prepare('SHOW TABLES LIKE :table');
+        $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table LIMIT 1');
         $stmt->execute([':table' => $table]);
         return (bool)$stmt->fetchColumn();
     } catch (Throwable $__) {
@@ -38,9 +32,9 @@ function tableExists(PDO $conn, string $table): bool {
 
 function columnExists(PDO $conn, string $table, string $column): bool {
     try {
-        $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($table) . ' LIKE :column';
+        $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column LIMIT 1';
         $stmt = $conn->prepare($sql);
-        $stmt->execute([':column' => $column]);
+        $stmt->execute([':table_name' => $table, ':column' => $column]);
         return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $__) {
         return false;
@@ -827,7 +821,7 @@ function validateClientWriteFields(array $fields, array $businessFields = [], ?a
 
         $message = $validator($value);
         if ($message !== '') {
-            respond(422, ['success' => false, 'message' => $message, 'field' => $field]);
+            monitoring_respond(422, ['success' => false, 'message' => $message, 'field' => $field]);
         }
     }
 }
@@ -1273,23 +1267,23 @@ try {
     if ($action === 'check_email') {
         $email = strtolower(trim((string)($data['email'] ?? '')));
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            respond(422, ['success' => false, 'message' => 'Valid email is required.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Valid email is required.']);
         }
 
         if (monitoring_email_is_disposable_for_registration($email)) {
-            respond(422, ['success' => false, 'message' => monitoring_disposable_email_registration_message()]);
+            monitoring_respond(422, ['success' => false, 'message' => monitoring_disposable_email_registration_message()]);
         }
 
         $existingAccount = findExistingAccountByEmail($conn, $email);
         if ($existingAccount !== null) {
-            respond(409, [
+            monitoring_respond(409, [
                 'success' => false,
                 'exists' => true,
                 'message' => duplicateEmailMessage(),
             ]);
         }
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'exists' => false,
             'message' => 'Email is available.',
@@ -1299,7 +1293,7 @@ try {
     if ($action === 'delete') {
         $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
         if ($clientId <= 0) {
-            respond(422, ['success' => false, 'message' => 'client_id is required']);
+            monitoring_respond(422, ['success' => false, 'message' => 'client_id is required']);
         }
 
         monitoring_require_roles([MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY], $sessionUser);
@@ -1312,20 +1306,20 @@ try {
         $dc->execute([':cid' => $clientId]);
         $conn->commit();
 
-        respond(200, ['success' => true, 'message' => 'Client removed successfully.']);
+        monitoring_respond(200, ['success' => true, 'message' => 'Client removed successfully.']);
     }
 
     if ($action === 'update_approval') {
         $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
         if ($clientId <= 0) {
-            respond(422, ['success' => false, 'message' => 'client_id is required']);
+            monitoring_respond(422, ['success' => false, 'message' => 'client_id is required']);
         }
 
         monitoring_require_roles([MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY], $sessionUser);
 
         $currentClient = fetchClientRow($conn, $clientId);
         if (!$currentClient) {
-            respond(404, ['success' => false, 'message' => 'Client not found.']);
+            monitoring_respond(404, ['success' => false, 'message' => 'Client not found.']);
         }
 
         $previousApprovalStatus = clientStatusIdToApprovalStatus(
@@ -1338,7 +1332,7 @@ try {
         $rejectionReason = normalizeRejectionReason($data['rejection_reason'] ?? null);
 
         if (strcasecmp($approvalStatus, 'Rejected') === 0 && $rejectionReason === '') {
-            respond(422, ['success' => false, 'message' => 'A rejection reason is required.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'A rejection reason is required.']);
         }
 
         $storedRejectionReason = strcasecmp($approvalStatus, 'Rejected') === 0 ? $rejectionReason : null;
@@ -1416,7 +1410,7 @@ try {
             $statusMessage = 'Client moved back to pending successfully.';
         }
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => $statusMessage,
             'client' => $client,
@@ -1428,18 +1422,18 @@ try {
     if ($action === 'update_profile_image') {
         $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
         if ($clientId <= 0) {
-            respond(422, ['success' => false, 'message' => 'client_id is required']);
+            monitoring_respond(422, ['success' => false, 'message' => 'client_id is required']);
         }
 
         $sessionUser = monitoring_require_client_access($clientId, [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY], $sessionUser);
 
         $currentClient = fetchClientRow($conn, $clientId);
         if (!$currentClient) {
-            respond(404, ['success' => false, 'message' => 'Client not found.']);
+            monitoring_respond(404, ['success' => false, 'message' => 'Client not found.']);
         }
 
         if (!isset($_FILES['profile_image'])) {
-            respond(400, ['success' => false, 'message' => 'profile_image is required']);
+            monitoring_respond(400, ['success' => false, 'message' => 'profile_image is required']);
         }
 
         $oldProfileImage = trim((string)($currentClient['profile_image'] ?? ''));
@@ -1498,7 +1492,7 @@ try {
             'approval_status' => $client['approval_status'] ?? ($sessionUser['approval_status'] ?? null),
         ]);
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => 'Profile image updated successfully.',
             'client' => $client,
@@ -1510,12 +1504,12 @@ try {
         $supportsCivilStatusColumn = clientHasCivilStatusColumn($conn);
         $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
         if ($clientId <= 0) {
-            respond(422, ['success' => false, 'message' => 'client_id is required']);
+            monitoring_respond(422, ['success' => false, 'message' => 'client_id is required']);
         }
 
         $currentClient = fetchClientRow($conn, $clientId);
         if (!$currentClient) {
-            respond(404, ['success' => false, 'message' => 'Client not found.']);
+            monitoring_respond(404, ['success' => false, 'message' => 'Client not found.']);
         }
 
         $sessionUser = monitoring_require_client_access($clientId, [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY], $sessionUser);
@@ -1588,7 +1582,7 @@ try {
         }
 
         if ($first === '' || $last === '') {
-            respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
+            monitoring_respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
         }
 
         validateClientWriteFields(
@@ -1610,7 +1604,7 @@ try {
         $currentClientEmail = strtolower(trim((string)($currentClient['email'] ?? '')));
         $requestedClientEmail = strtolower(trim((string)($email ?? '')));
         if (!$staffCanManageClient && $requestedClientEmail !== '' && $requestedClientEmail !== $currentClientEmail) {
-            respond(403, ['success' => false, 'message' => 'Use Change Gmail to update your Gmail address.']);
+            monitoring_respond(403, ['success' => false, 'message' => 'Use Change Gmail to update your Gmail address.']);
         }
 
         $conn->beginTransaction();
@@ -1702,7 +1696,7 @@ try {
             'approval_status' => $client['approval_status'] ?? ($sessionUser['approval_status'] ?? null),
         ]);
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => 'Client updated successfully.',
             'client' => $client,
@@ -1749,7 +1743,7 @@ try {
     $requiresSuppliedPassword = !$staffCanCreateClient;
 
     if ($first === '' || $last === '') {
-        respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
+        monitoring_respond(400, ['success' => false, 'message' => 'First name and last name are required.']);
     }
 
     validateClientWriteFields(
@@ -1768,31 +1762,31 @@ try {
     );
 
     if ($rawUserPassword !== '' && $trimmedEmail === '') {
-        respond(422, ['success' => false, 'message' => 'Email is required when setting an account password.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Email is required when setting an account password.']);
     }
 
     if ($creatingUserAccount && $requiresSuppliedPassword && $rawUserPassword === '') {
-        respond(422, ['success' => false, 'message' => 'Account password is required when email is provided.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Account password is required when email is provided.']);
     }
 
     if ($creatingUserAccount && monitoring_email_is_disposable_for_registration($trimmedEmail)) {
-        respond(422, ['success' => false, 'message' => monitoring_disposable_email_registration_message()]);
+        monitoring_respond(422, ['success' => false, 'message' => monitoring_disposable_email_registration_message()]);
     }
 
     if ($requiresSuppliedPassword && $rawUserPassword !== '') {
         $passwordValidationMessage = monitoring_validate_password_value($rawUserPassword, $maxPasswordLength);
         if ($passwordValidationMessage !== null) {
-            respond(422, ['success' => false, 'message' => $passwordValidationMessage]);
+            monitoring_respond(422, ['success' => false, 'message' => $passwordValidationMessage]);
         }
     }
 
     if ($trimmedEmail !== '' && findExistingAccountByEmail($conn, $trimmedEmail) !== null) {
-        respond(409, ['success' => false, 'message' => duplicateEmailMessage()]);
+        monitoring_respond(409, ['success' => false, 'message' => duplicateEmailMessage()]);
     }
 
     if (!$staffCanCreateClient && !monitoring_client_self_signup_enabled($conn)) {
         $supportEmail = monitoring_get_system_support_email($conn);
-        respond(403, [
+        monitoring_respond(403, [
             'success' => false,
             'message' => monitoring_append_support_contact_message(
                 'Client sign-up is currently unavailable.',
@@ -1971,7 +1965,7 @@ try {
         }
     }
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'message' => $statusMessage,
         'client' => $client,
@@ -1985,12 +1979,12 @@ try {
         } catch (Throwable $__) {}
     }
     if ($e instanceof InvalidArgumentException) {
-        respond(422, ['success' => false, 'message' => $e->getMessage()]);
+        monitoring_respond(422, ['success' => false, 'message' => $e->getMessage()]);
     }
     $constraintMessage = mapConstraintMessage($e);
     if ($constraintMessage !== null) {
-        respond(409, ['success' => false, 'message' => $constraintMessage]);
+        monitoring_respond(409, ['success' => false, 'message' => $constraintMessage]);
     }
     error_log('client_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

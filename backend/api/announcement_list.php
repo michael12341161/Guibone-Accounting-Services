@@ -7,14 +7,8 @@ require_once __DIR__ . '/announcement_audience_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -50,8 +44,8 @@ try {
         $announcements[] = $row;
     }
 
-    respond(200, ['success' => true, 'announcements' => $announcements]);
+    monitoring_respond(200, ['success' => true, 'announcements' => $announcements]);
 } catch (Throwable $e) {
     error_log('announcement_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -15,21 +15,15 @@ require_once __DIR__ . '/person_name_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
 
 function columnExists(PDO $conn, string $tableName, string $columnName): bool {
     try {
-        $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($tableName) . ' LIKE :column_name';
+        $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column_name LIMIT 1';
         $stmt = $conn->prepare($sql);
-        $stmt->execute([':column_name' => $columnName]);
+        $stmt->execute([':table_name' => $tableName, ':column_name' => $columnName]);
         return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable $__) {
         return false;
@@ -203,7 +197,7 @@ function enforceGmailChangeCodeRequestLimit(int $userId): void {
 
     $attempts = $_SESSION['gmail_change_limit'][$key] ?? [];
     if (count($attempts) >= $maxRequests) {
-        respond(429, [
+        monitoring_respond(429, [
             'success' => false,
             'message' => 'Too many Gmail confirmation code requests. Please try again later.',
         ]);
@@ -424,21 +418,21 @@ function sendGmailChangeConfirmationEmail(PDO $conn, string $recipientEmail, str
 
 function ensureGmailChangeNewEmailCanBeUsed(PDO $conn, array $rowCurrent, int $id, string $newEmail, string $currentEmail): bool {
     if ($newEmail === '' || !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
-        respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
     }
 
     if (monitoring_email_is_disposable_for_registration($newEmail)) {
-        respond(422, ['success' => false, 'message' => monitoring_temp_mail_blocked_message()]);
+        monitoring_respond(422, ['success' => false, 'message' => monitoring_temp_mail_blocked_message()]);
     }
 
     if ($currentEmail !== '' && strcasecmp($newEmail, $currentEmail) === 0) {
-        respond(422, ['success' => false, 'message' => 'New Gmail must be different from your current Gmail.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'New Gmail must be different from your current Gmail.']);
     }
 
     $checkEmail = $conn->prepare('SELECT 1 FROM user WHERE Email = :email AND User_id <> :id LIMIT 1');
     $checkEmail->execute([':email' => $newEmail, ':id' => $id]);
     if ($checkEmail->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'Gmail address already exists.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Gmail address already exists.']);
     }
 
     $isClientRole = (int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT;
@@ -448,7 +442,7 @@ function ensureGmailChangeNewEmailCanBeUsed(PDO $conn, array $rowCurrent, int $i
         $checkUsername = $conn->prepare('SELECT 1 FROM user WHERE Username = :username AND User_id <> :id LIMIT 1');
         $checkUsername->execute([':username' => $newEmail, ':id' => $id]);
         if ($checkUsername->fetchColumn()) {
-            respond(409, ['success' => false, 'message' => 'Gmail address is already used as a username.']);
+            monitoring_respond(409, ['success' => false, 'message' => 'Gmail address is already used as a username.']);
         }
     }
 
@@ -515,7 +509,7 @@ function applyVerifiedGmailChange(
 
     $fresh = fetchUserRow($conn, $id);
     if (!$fresh) {
-        respond(404, ['success' => false, 'message' => 'User not found after Gmail update.']);
+        monitoring_respond(404, ['success' => false, 'message' => 'User not found after Gmail update.']);
     }
 
     syncOwnSessionUser($sessionUser, $id, [
@@ -832,7 +826,7 @@ function fetchUserRow(PDO $conn, int $id): ?array {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -845,7 +839,7 @@ try {
         $data = $_POST;
     }
     if (!is_array($data) || empty($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $action = isset($data['action']) ? strtolower(trim((string)$data['action'])) : '';
@@ -858,7 +852,7 @@ try {
         $result = monitoring_upsert_security_settings($conn, $settingsPayload);
 
         if (!empty($result['errors'])) {
-            respond(422, [
+            monitoring_respond(422, [
                 'success' => false,
                 'message' => 'Security settings validation failed.',
                 'errors' => $result['errors'],
@@ -871,7 +865,7 @@ try {
         ]));
         monitoring_write_audit_log($conn, (int)($sessionUser['id'] ?? 0), 'Security settings updated');
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => 'Security settings saved successfully.',
             'settings' => $result['settings'],
@@ -884,7 +878,7 @@ try {
         $result = monitoring_upsert_system_configuration($conn, $settingsPayload);
 
         if (!empty($result['errors'])) {
-            respond(422, [
+            monitoring_respond(422, [
                 'success' => false,
                 'message' => 'System configuration validation failed.',
                 'errors' => $result['errors'],
@@ -894,7 +888,7 @@ try {
 
         monitoring_write_audit_log($conn, (int)($sessionUser['id'] ?? 0), 'System configuration updated');
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'settings' => $result['settings'],
         ]);
@@ -907,7 +901,7 @@ try {
         $recipientEmail = trim((string)($data['recipient_email'] ?? $data['recipientEmail'] ?? ''));
 
         if (!empty($validated['errors'])) {
-            respond(422, [
+            monitoring_respond(422, [
                 'success' => false,
                 'message' => 'System configuration validation failed.',
                 'errors' => $validated['errors'],
@@ -917,7 +911,7 @@ try {
 
         $testResult = sendSystemTestEmail($validated['settings'], $recipientEmail);
         if (!empty($testResult['errors'])) {
-            respond(422, [
+            monitoring_respond(422, [
                 'success' => false,
                 'message' => 'Fix the highlighted email settings before sending a test email.',
                 'errors' => $testResult['errors'],
@@ -926,7 +920,7 @@ try {
         }
 
         if (empty($testResult['success'])) {
-            respond(500, [
+            monitoring_respond(500, [
                 'success' => false,
                 'message' => $testResult['message'] ?? 'Unable to send the test email.',
                 'settings' => $validated['settings'],
@@ -939,7 +933,7 @@ try {
             'System test email sent to ' . $recipientEmail
         );
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => $testResult['message'] ?? 'Test email sent successfully.',
             'settings' => $validated['settings'],
@@ -950,7 +944,7 @@ try {
         require_once __DIR__ . '/module_permission_store.php';
         $id = isset($data['id']) ? (int)$data['id'] : 0;
         if ($id <= 0) {
-            respond(422, ['success' => false, 'message' => 'id is required']);
+            monitoring_respond(422, ['success' => false, 'message' => 'id is required']);
         }
 
         $actorRoleId = (int)($sessionUser['role_id'] ?? 0);
@@ -958,7 +952,7 @@ try {
             $actorRoleId !== MONITORING_ROLE_ADMIN
             && !monitoring_module_permissions_is_role_allowed($conn, 'user-management', 'account-status', $actorRoleId)
         ) {
-            respond(403, [
+            monitoring_respond(403, [
                 'success' => false,
                 'message' => 'You do not have permission to change user account status.',
             ]);
@@ -975,16 +969,16 @@ try {
         $candidate->execute([':id' => $id]);
         $rowCurrent = $candidate->fetch(PDO::FETCH_ASSOC);
         if (!$rowCurrent) {
-            respond(404, ['success' => false, 'message' => 'User not found']);
+            monitoring_respond(404, ['success' => false, 'message' => 'User not found']);
         }
 
         if ((int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT) {
-            respond(422, ['success' => false, 'message' => 'Client accounts must be updated from Client Management.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Client accounts must be updated from Client Management.']);
         }
 
         $targetRoleId = (int)$rowCurrent['Role_id'];
         if ($targetRoleId === MONITORING_ROLE_ADMIN && $actorRoleId !== MONITORING_ROLE_ADMIN) {
-            respond(403, [
+            monitoring_respond(403, [
                 'success' => false,
                 'message' => 'Only an administrator can change another administrator account status.',
             ]);
@@ -996,7 +990,7 @@ try {
         $requestedStatusLabel = trim((string)($data['employment_status'] ?? $data['status'] ?? ''));
         $nextEmploymentStatusId = $requestedStatusId ?? monitoring_resolve_employment_status_id($conn, $requestedStatusLabel);
         if ($nextEmploymentStatusId === null) {
-            respond(422, ['success' => false, 'message' => 'A valid employment status is required.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'A valid employment status is required.']);
         }
 
         $updateStatusStatement = $conn->prepare(
@@ -1011,7 +1005,7 @@ try {
 
         $updatedStatusRow = fetchUserRow($conn, $id);
         if (!$updatedStatusRow) {
-            respond(404, ['success' => false, 'message' => 'User not found after status update.']);
+            monitoring_respond(404, ['success' => false, 'message' => 'User not found after status update.']);
         }
 
         $employmentStatusLabel = monitoring_employee_status_label(
@@ -1020,7 +1014,7 @@ try {
             'Active'
         );
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => 'User status updated successfully.',
             'user' => [
@@ -1033,7 +1027,7 @@ try {
 
     $id = isset($data['id']) ? (int)$data['id'] : 0;
     if ($id <= 0) {
-        respond(422, ['success' => false, 'message' => 'id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'id is required']);
     }
 
     monitoring_require_user_access($id, [MONITORING_ROLE_ADMIN], $sessionUser);
@@ -1056,7 +1050,7 @@ try {
     $current->execute([':id' => $id]);
     $rowCurrent = $current->fetch(PDO::FETCH_ASSOC);
     if (!$rowCurrent) {
-        respond(404, ['success' => false, 'message' => 'User not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'User not found']);
     }
     $currentProfile = loadEmployeeProfile($conn, $id);
 
@@ -1065,7 +1059,7 @@ try {
         $newEmail = normalizeGmailChangeEmail($data['new_email'] ?? $data['email'] ?? '');
 
         if ($currentEmail === '' || !filter_var($currentEmail, FILTER_VALIDATE_EMAIL)) {
-            respond(422, ['success' => false, 'message' => 'Your current Gmail is not available for confirmation.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Your current Gmail is not available for confirmation.']);
         }
 
         ensureGmailChangeNewEmailCanBeUsed($conn, $rowCurrent, $id, $newEmail, $currentEmail);
@@ -1092,7 +1086,7 @@ try {
         $mailResult = sendGmailChangeVerificationEmail($conn, $currentEmail, $newEmail, $code, $expiresInMinutes);
         if (empty($mailResult['success'])) {
             clearGmailChangeSessionEntry($id);
-            respond(500, [
+            monitoring_respond(500, [
                 'success' => false,
                 'message' => $mailResult['message'] ?? 'Failed to send the confirmation code.',
             ]);
@@ -1100,7 +1094,7 @@ try {
 
         monitoring_write_audit_log($conn, (int)($sessionUser['id'] ?? 0), 'Gmail change confirmation code requested for user #' . $id);
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => $mailResult['message'] ?? 'Confirmation code sent to your current Gmail.',
             'code_expires_in_minutes' => $expiresInMinutes,
@@ -1117,11 +1111,11 @@ try {
             : null;
 
         if ($submittedNewEmail === '' || !filter_var($submittedNewEmail, FILTER_VALIDATE_EMAIL)) {
-            respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Enter a valid new Gmail address.']);
         }
 
         if ($code === '' || !preg_match('/^\d{6}$/', $code)) {
-            respond(422, ['success' => false, 'message' => 'Enter the 6-digit confirmation code sent to your current Gmail.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Enter the 6-digit confirmation code sent to your current Gmail.']);
         }
 
         if (
@@ -1131,21 +1125,21 @@ try {
             || empty($entry['code_hash'])
             || empty($entry['expires_at'])
         ) {
-            respond(400, ['success' => false, 'message' => 'Request a new Gmail confirmation code first.']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Request a new Gmail confirmation code first.']);
         }
 
         if (!hash_equals((string)$entry['current_email'], $currentEmail)) {
             clearGmailChangeSessionEntry($id);
-            respond(400, ['success' => false, 'message' => 'Gmail confirmation expired. Please request a new code.']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Gmail confirmation expired. Please request a new code.']);
         }
 
         if (!hash_equals((string)$entry['new_email'], $submittedNewEmail)) {
-            respond(400, ['success' => false, 'message' => 'This code is for a different Gmail address. Please request a new code.']);
+            monitoring_respond(400, ['success' => false, 'message' => 'This code is for a different Gmail address. Please request a new code.']);
         }
 
         if (time() > (int)$entry['expires_at']) {
             clearGmailChangeSessionEntry($id);
-            respond(400, ['success' => false, 'message' => 'Gmail confirmation code expired. Please request a new code.']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Gmail confirmation code expired. Please request a new code.']);
         }
 
         if (!password_verify($code, (string)$entry['code_hash'])) {
@@ -1153,15 +1147,15 @@ try {
             $_SESSION['gmail_change'][$key]['attempts'] = $attempts;
             if ($attempts >= 5) {
                 clearGmailChangeSessionEntry($id);
-                respond(400, ['success' => false, 'message' => 'Too many incorrect codes. Please request a new Gmail confirmation code.']);
+                monitoring_respond(400, ['success' => false, 'message' => 'Too many incorrect codes. Please request a new Gmail confirmation code.']);
             }
 
-            respond(400, ['success' => false, 'message' => 'Invalid Gmail confirmation code.']);
+            monitoring_respond(400, ['success' => false, 'message' => 'Invalid Gmail confirmation code.']);
         }
 
         $result = applyVerifiedGmailChange($conn, $rowCurrent, $id, $submittedNewEmail, $currentEmail, $sessionUser);
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => $result['message'],
             'email_notification' => $result['email_notification'],
@@ -1170,7 +1164,7 @@ try {
     }
     if ($action === 'update_profile_image') {
         if (!isset($_FILES['profile_image'])) {
-            respond(400, ['success' => false, 'message' => 'profile_image is required']);
+            monitoring_respond(400, ['success' => false, 'message' => 'profile_image is required']);
         }
 
         $isClientRole = (int)$rowCurrent['Role_id'] === MONITORING_ROLE_CLIENT;
@@ -1232,7 +1226,7 @@ try {
                 ? (int)$freshImageRow['client_id']
                 : null,
         ]);
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'message' => 'Profile image updated successfully.',
             'user' => [
@@ -1259,7 +1253,7 @@ try {
         : null;
 
     if ($username === '' || $email === '') {
-        respond(422, ['success' => false, 'message' => 'username and email are required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'username and email are required']);
     }
 
     $fieldError = fv_first_error([
@@ -1282,15 +1276,15 @@ try {
         'philhealth_account_number' => fv_validate_philhealth($employeeDetails['philhealth_account_number'] ?? null),
     ]);
     if ($fieldError !== null) {
-        respond(422, ['success' => false, 'message' => $fieldError['message'], 'field' => $fieldError['field']]);
+        monitoring_respond(422, ['success' => false, 'message' => $fieldError['message'], 'field' => $fieldError['field']]);
     }
 
     if (!$canManageAnyUser && normalizeGmailChangeEmail($email) !== normalizeGmailChangeEmail($rowCurrent['Email'] ?? '')) {
-        respond(403, ['success' => false, 'message' => 'Use Change Gmail to update your Gmail address.']);
+        monitoring_respond(403, ['success' => false, 'message' => 'Use Change Gmail to update your Gmail address.']);
     }
 
     if ($passwordValidationMessage !== null) {
-        respond(422, ['success' => false, 'message' => $passwordValidationMessage]);
+        monitoring_respond(422, ['success' => false, 'message' => $passwordValidationMessage]);
     }
 
     $roleId = (int)$rowCurrent['Role_id'];
@@ -1298,7 +1292,7 @@ try {
     if ($roleInput !== '') {
         [$resolvedRoleId, $resolvedRoleName] = resolveRole($conn, $roleInput);
         if ($resolvedRoleId <= 0) {
-            respond(422, ['success' => false, 'message' => 'Invalid role']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid role']);
         }
         $roleId = $resolvedRoleId;
         $roleName = $resolvedRoleName;
@@ -1308,7 +1302,7 @@ try {
     $checkRole->execute([':id' => $roleId]);
     $roleFromDb = $checkRole->fetchColumn();
     if ($roleFromDb === false) {
-        respond(422, ['success' => false, 'message' => 'Invalid role']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Invalid role']);
     }
     if ($roleName === '') {
         $roleName = (string)$roleFromDb;
@@ -1318,7 +1312,7 @@ try {
         $checkClient = $conn->prepare('SELECT Client_ID FROM client WHERE Client_ID = :id LIMIT 1');
         $checkClient->execute([':id' => $clientId]);
         if (!$checkClient->fetchColumn()) {
-            respond(422, ['success' => false, 'message' => 'Invalid client_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid client_id']);
         }
     } elseif ($clientId <= 0) {
         $clientId = null;
@@ -1327,13 +1321,13 @@ try {
     $checkUsername = $conn->prepare('SELECT 1 FROM user WHERE Username = :u AND User_id <> :id LIMIT 1');
     $checkUsername->execute([':u' => $username, ':id' => $id]);
     if ($checkUsername->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'Username already exists']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Username already exists']);
     }
 
     $checkEmail = $conn->prepare('SELECT 1 FROM user WHERE Email = :e AND User_id <> :id LIMIT 1');
     $checkEmail->execute([':e' => $email, ':id' => $id]);
     if ($checkEmail->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'Email already exists']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Email already exists']);
     }
 
     $specializationPayloadProvided = employeeSpecializationPayloadProvided($employeeDetails);
@@ -1345,17 +1339,17 @@ try {
         $validatedSpecializationValue = employeeSpecializationPayloadId($employeeDetails);
         $validatedSpecializationValues = employeeSpecializationPayloadIds($employeeDetails);
         if ($validatedSpecializationValue === null && trim((string)($specializationRaw ?? '')) !== '') {
-            respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
         }
         foreach ($validatedSpecializationValues as $specializationId) {
             if (findSpecializationTypeById($conn, $specializationId) === null) {
-                respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
+                monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
             }
         }
         if ($validatedSpecializationValue !== null) {
             $validatedSpecializationType = findSpecializationTypeById($conn, $validatedSpecializationValue);
             if ($validatedSpecializationType === null) {
-                respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
+                monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization_type_id']);
             }
         }
     }
@@ -1363,7 +1357,7 @@ try {
         ? $validatedSpecializationValues
         : employeeSpecializationGetUserAssignments($conn, $id);
     if (!monitoring_role_allows_specialization_ids($conn, $roleId, $roleName, $specializationAssignments)) {
-        respond(422, ['success' => false, 'message' => 'Selected specializations are not allowed for this role.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Selected specializations are not allowed for this role.']);
     }
 
     $nextEmploymentStatusId = $roleId === MONITORING_ROLE_CLIENT
@@ -1492,7 +1486,7 @@ try {
 
     $fresh = fetchUserRow($conn, $id);
     if (!$fresh) {
-        respond(404, ['success' => false, 'message' => 'User not found after update']);
+        monitoring_respond(404, ['success' => false, 'message' => 'User not found after update']);
     }
 
     $first = trim((string)($fresh['profile_first_name'] ?? ''));
@@ -1646,7 +1640,7 @@ try {
         'last_name' => $payload['last_name'],
     ]);
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'user' => $payload,
         'message' => 'User updated successfully',
@@ -1656,8 +1650,8 @@ try {
         $conn->rollBack();
     }
     if ($e instanceof InvalidArgumentException) {
-        respond(422, ['success' => false, 'message' => $e->getMessage()]);
+        monitoring_respond(422, ['success' => false, 'message' => $e->getMessage()]);
     }
     error_log('user_update error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

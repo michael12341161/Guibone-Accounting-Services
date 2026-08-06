@@ -12,32 +12,35 @@ monitoring_enforce_rate_limit();
         // nothing here, but a differently configured server would otherwise
         // transcode on the wire and corrupt non-ASCII text.
         //
-        // NOT set: PDO::ATTR_EMULATE_PREPARES => false.
+        // EMULATE_PREPARES is off: values go to the server as bound parameters
+        // rather than being interpolated into SQL by PDO first.
         //
-        // It is the better default and it was tried. Two preconditions were
-        // checked and cleared: no statement reuses a named placeholder (pinned
-        // by tests/Static/SqlPlaceholderTest.php), and the wire format does not
-        // change, because since PHP 8.1 pdo_mysql returns native column types
-        // under both modes. 185 SELECTs were prepared, bound and executed
-        // natively against this database without a single failure.
+        // This was tried once before and reverted, because MariaDB rejects
+        // parameters in SHOW statements - and the schema introspection below was
+        // built on `SHOW TABLES LIKE :table` / `SHOW COLUMNS FROM x LIKE :column`,
+        // across 31 call sites in 19 files. That failed *silently*: every probe
+        // sits in a try/catch that reads an error as "not present", so the app
+        // quietly decided its own schema was missing and took fallback branches.
         //
-        // The blocker is elsewhere: MariaDB does not accept parameters in SHOW
-        // statements. `SHOW TABLES LIKE :table` and `SHOW COLUMNS FROM x LIKE
-        // :column` are a syntax error under native prepares, and the runtime
-        // schema introspection below - plus 30 call sites across 18 files -
-        // is built entirely on that pattern. Worse than failing loudly, every
-        // one of those probes is wrapped in a try/catch that treats an error as
-        // "column absent", so turning emulation off degrades silently into
-        // wrong fallbacks rather than crashing.
+        // All 31 are now information_schema queries, which do take parameters.
+        // tests/Static/SqlPlaceholderTest.php holds the line in both directions:
+        // it fails if a `SHOW … LIKE :param` comes back while this is off, and it
+        // fails if this is switched back on while none exists.
         //
-        // Moving emulation off therefore means porting the introspection layer
-        // to information_schema queries first, which do accept parameters.
+        // The other preconditions, each re-checked rather than assumed:
+        //   - no statement reuses a named placeholder (SqlPlaceholderTest)
+        //   - all 5 LIMIT/OFFSET placeholders bind PDO::PARAM_INT, so none is
+        //     sent as a quoted string, which is a syntax error natively
+        //   - no parameter sits in an identifier position
+        //   - the wire format is unchanged: since PHP 8.1 pdo_mysql returns
+        //     native column types under both modes, so responses are identical
         $conn = new PDO(
             "mysql:host={$servername};dbname={$dbname};charset=utf8mb4",
             $dbusername,
             $dbpassword,
             [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_EMULATE_PREPARES => false,
             ]
         );
     } catch(PDOException $e) {
@@ -64,7 +67,7 @@ monitoring_enforce_rate_limit();
             }
 
             try {
-                $stmt = $conn->prepare('SHOW TABLES LIKE :table_name');
+                $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table_name LIMIT 1');
                 $stmt->execute([':table_name' => $tableName]);
                 $cache[$key] = (bool)$stmt->fetchColumn();
                 return $cache[$key];
@@ -88,9 +91,9 @@ monitoring_enforce_rate_limit();
 
             try {
                 $stmt = $conn->prepare(
-                    'SHOW COLUMNS FROM ' . monitoring_schema_quote_identifier($tableName) . ' LIKE :column_name'
+                    'SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column_name LIMIT 1'
                 );
-                $stmt->execute([':column_name' => $columnName]);
+                $stmt->execute([':table_name' => $tableName, ':column_name' => $columnName]);
                 $cache[$key] = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
                 return $cache[$key];
             } catch (Throwable $__) {
@@ -113,9 +116,9 @@ monitoring_enforce_rate_limit();
 
             try {
                 $stmt = $conn->prepare(
-                    'SHOW COLUMNS FROM ' . monitoring_schema_quote_identifier($tableName) . ' LIKE :column_name'
+                    'SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column_name LIMIT 1'
                 );
-                $stmt->execute([':column_name' => $columnName]);
+                $stmt->execute([':table_name' => $tableName, ':column_name' => $columnName]);
                 $column = $stmt->fetch(PDO::FETCH_ASSOC);
                 if (!$column) {
                     if ($key !== '.') {
@@ -124,7 +127,7 @@ monitoring_enforce_rate_limit();
                     return null;
                 }
 
-                $type = strtolower(trim((string)($column['Type'] ?? '')));
+                $type = strtolower(trim((string)($column['COLUMN_TYPE'] ?? '')));
                 $cache[$key] = $type !== '' ? $type : null;
                 return $cache[$key];
             } catch (Throwable $__) {

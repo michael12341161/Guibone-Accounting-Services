@@ -120,7 +120,7 @@ if (!function_exists('monitoring_announcements_have_audience_column')) {
         }
 
         try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `announcements` LIKE :column_name');
+            $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'announcements\' AND COLUMN_NAME LIKE :column_name LIMIT 1');
             $stmt->execute([':column_name' => 'audience']);
             $exists = (bool)$stmt->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable $__) {

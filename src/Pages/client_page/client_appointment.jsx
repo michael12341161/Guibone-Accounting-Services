@@ -10,6 +10,12 @@ import {
   fetchPublicSystemConfiguration,
 } from "../../services/api";
 import { fetchConsultationSlots } from "../../services/consultationSlots";
+// Imported under the names this page already used, so no call site changed.
+import {
+  REJECTED_CONSULTATION_STATUSES,
+  canRescheduleConsultation,
+  normalizeConsultationStatus as normalizeAppointmentStatus,
+} from "../shared/consultation_status_helpers";
 import { getEstimatedServiceDuration } from "../../utils/serviceDurations";
 import {
   formatSelectedPurposes,
@@ -55,13 +61,6 @@ const ATTACHMENT_ALLOWED_EXT = new Set([
   "webp",
 ]);
 const SCHEDULING_CHANGED_EVENT = "client:scheduling:changed";
-const REJECTED_CONSULTATION_STATUSES = new Set([
-  "reject",
-  "rejected",
-  "declined",
-  "cancelled",
-  "canceled",
-]);
 const CONSULTATION_SERVICE_LABEL = "Consultation";
 const APPOINTMENTS_PAGE_SIZE = 10;
 const PROCESSING_DOCUMENT_OPTIONS = [
@@ -139,18 +138,6 @@ function normalizeProcessingDocumentSelection(values) {
   );
 }
 
-function normalizeAppointmentStatus(value) {
-  const status = String(value || "").trim();
-  if (!status) return "Pending";
-
-  const lower = status.toLowerCase();
-  if (lower === "active") return "Approved";
-  // Match the wording staff see: the stored status row is "Reject".
-  if (REJECTED_CONSULTATION_STATUSES.has(lower)) return "Rejected";
-  if (lower === "rescheduled") return "Reschedule";
-  return status;
-}
-
 function getAppointmentRowStatus(row) {
   return normalizeAppointmentStatus(
     row?.status || row?.Status || row?.Status_name || row?.status_name || "Pending"
@@ -191,12 +178,6 @@ function getAppointmentRowCreatedSortValue(row) {
 
   const numericId = Number(recordId);
   return Number.isFinite(numericId) ? numericId : 0;
-}
-
-function canRescheduleConsultation(status) {
-  // The server refuses to reschedule a rejected consultation, so do not offer it.
-  const value = normalizeAppointmentStatus(status).toLowerCase();
-  return !REJECTED_CONSULTATION_STATUSES.has(value) && value !== "completed";
 }
 
 function getActionAvailabilityLabel(status) {

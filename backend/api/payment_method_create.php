@@ -7,14 +7,8 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -32,22 +26,22 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $paymentMethodName = trim((string)($data['name'] ?? $data['payment_method_name'] ?? ''));
     $description = trim((string)($data['description'] ?? ''));
 
     if ($paymentMethodName === '') {
-        respond(422, ['success' => false, 'message' => 'Payment method name is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Payment method name is required.']);
     }
 
     if (mb_strlen($paymentMethodName) > 50) {
-        respond(422, ['success' => false, 'message' => 'Payment method name must be 50 characters or fewer.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Payment method name must be 50 characters or fewer.']);
     }
 
     if (mb_strlen($description) > 255) {
-        respond(422, ['success' => false, 'message' => 'Description must be 255 characters or fewer.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Description must be 255 characters or fewer.']);
     }
 
     $checkStmt = $conn->prepare(
@@ -59,7 +53,7 @@ try {
     $checkStmt->execute([':name' => $paymentMethodName]);
     $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
     if ($existing) {
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => 'Payment method already exists.',
             'payment_method' => [
@@ -83,7 +77,7 @@ try {
         'disabled' => false,
     ]);
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'message' => 'Payment method added successfully.',
         'payment_method' => [
@@ -95,5 +89,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('payment_method_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -8,12 +8,6 @@ require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
 
-function respond($code, $payload) {
-  http_response_code($code);
-  echo json_encode($payload);
-  exit;
-}
-
 function buildPasswordResetSessionUser(PDO $conn, string $email, array $securitySettings): ?array {
   $profileImageSelect = "CASE
               WHEN u.Role_id = 4 THEN c.Profile_Image
@@ -103,13 +97,13 @@ $token = isset($data['reset_token']) ? trim((string)$data['reset_token']) : '';
 $newPassword = isset($data['new_password']) ? (string)$data['new_password'] : '';
 
 if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-  respond(400, ['success' => false, 'message' => 'Valid email is required.']);
+  monitoring_respond(400, ['success' => false, 'message' => 'Valid email is required.']);
 }
 if ($token === '' || strlen($token) < 16) {
-  respond(400, ['success' => false, 'message' => 'Invalid reset token.']);
+  monitoring_respond(400, ['success' => false, 'message' => 'Invalid reset token.']);
 }
 if ($newPassword === '') {
-  respond(400, ['success' => false, 'message' => 'Password is required.']);
+  monitoring_respond(400, ['success' => false, 'message' => 'Password is required.']);
 }
 
 try {
@@ -120,30 +114,30 @@ try {
   $passwordValidationMessage = monitoring_validate_password_value($newPassword, $maxPasswordLength);
 
   if ($passwordValidationMessage !== null) {
-    respond(400, ['success' => false, 'message' => $passwordValidationMessage]);
+    monitoring_respond(400, ['success' => false, 'message' => $passwordValidationMessage]);
   }
 
   $sess = isset($_SESSION['pw_reset']) && is_array($_SESSION['pw_reset']) ? $_SESSION['pw_reset'] : null;
   if (!$sess || empty($sess['verified']) || empty($sess['reset_token_hash']) || empty($sess['reset_token_expires_at'])) {
-    respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
+    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
   }
   if (!hash_equals((string)$sess['email'], $email)) {
-    respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
+    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
   }
   if (time() > (int)$sess['reset_token_expires_at']) {
     unset($_SESSION['pw_reset']);
-    respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
+    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
   }
 
   $tokenHash = hash('sha256', $token);
   if (!hash_equals((string)$sess['reset_token_hash'], $tokenHash)) {
-    respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
+    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
   }
 
   $accountAccess = monitoring_fetch_account_access_status_by_email($conn, $email);
   if (!empty($accountAccess['blocked_message'])) {
     unset($_SESSION['pw_reset']);
-    respond(403, [
+    monitoring_respond(403, [
       'success' => false,
       'message' => (string)$accountAccess['blocked_message'],
       'inactive_account' => !empty($accountAccess['is_inactive']),
@@ -172,11 +166,11 @@ try {
     monitoring_store_session_user($sessionUser);
   }
 
-  respond(200, [
+  monitoring_respond(200, [
     'success' => true,
     'message' => 'Password updated successfully.',
     'user' => $sessionUser,
   ]);
 } catch (Throwable $e) {
-  respond(500, ['success' => false, 'message' => 'Server error.']);
+  monitoring_respond(500, ['success' => false, 'message' => 'Server error.']);
 }

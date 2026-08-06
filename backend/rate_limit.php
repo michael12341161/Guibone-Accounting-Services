@@ -155,6 +155,8 @@ function monitoring_rate_limit_database_settings(): array
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_TIMEOUT => 1,
+                // Matches the other two connections; see connection-pdo.php.
+                PDO::ATTR_EMULATE_PREPARES => false,
             ]
         );
 

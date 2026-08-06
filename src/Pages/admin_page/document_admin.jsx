@@ -201,7 +201,15 @@ export default function DocumentAdminPage() {
     try {
       if (!silent) setLoadingDocuments(true);
 
-      const response = await api.get("client_documents.php", { params: { client_id: clientId } });
+      const response = await api.get("client_documents.php", {
+        params: { client_id: clientId },
+        // Reselecting a client whose documents this tab already loaded shows
+        // them at once; the awaited response still overwrites them below.
+        monitoringStale: (cachedData) => {
+          setDocuments(Array.isArray(cachedData?.documents) ? cachedData.documents : []);
+          if (!silent) setLoadingDocuments(false);
+        },
+      });
       setDocuments(Array.isArray(response?.data?.documents) ? response.data.documents : []);
     } catch (requestError) {
       setError(requestError?.response?.data?.message || requestError?.message || "Unable to load client documents.");

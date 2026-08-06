@@ -19,6 +19,23 @@ const IDEMPOTENT_METHODS = new Set(["get", "head", "options"]);
 const CHANGE_PROBE_ENDPOINT = "system_changes.php";
 const CHANGE_PROBE_CACHE_TTL_MS = 5000;
 const CHANGE_AWARE_CACHE_MAX_ENTRIES = 80;
+/**
+ * Where the change-aware cache is mirrored so a reload can paint before the
+ * network answers. sessionStorage rather than localStorage: it dies with the
+ * tab, which keeps a shared machine from carrying one session's rows into the
+ * next. Bump the suffix if the entry shape ever changes - a stale shape is
+ * dropped by the owner/version check rather than being fed to a component.
+ */
+const CHANGE_AWARE_CACHE_STORAGE_KEY = "monitoring:list-cache:v1";
+/**
+ * Entries above this are kept in memory but never written to storage. Big list
+ * payloads are exactly the ones worth caching, but serialising megabytes on
+ * every response costs more main-thread time than the repaint saves, and the
+ * ~5MB sessionStorage budget is shared with the auth session.
+ */
+const CHANGE_AWARE_CACHE_MAX_PERSISTED_ENTRY_BYTES = 512 * 1024;
+/** Persisted entries older than this are dropped on load rather than painted. */
+const CHANGE_AWARE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CHANGE_AWARE_ENDPOINT_RESOURCES = Object.freeze({
   "announcement_list.php": ["announcements"],
   "appointment_list.php": ["appointments", "payments"],
@@ -419,6 +436,145 @@ function trimChangeAwareCache() {
   }
 }
 
+/**
+ * Who the cached rows belong to.
+ *
+ * Every persisted entry is stamped with this and re-checked on load. Logout
+ * clears named keys rather than calling sessionStorage.clear(), so a missed
+ * cleanup is a realistic failure - and the failure mode of showing one user
+ * another user's client list is unacceptable. Keying by owner makes that
+ * impossible even when the clear does not run: a different user simply gets no
+ * hit and falls through to the network.
+ */
+function readCacheOwnerId() {
+  try {
+    const raw = sessionStorage.getItem("session:user");
+    if (!raw) {
+      return "";
+    }
+    const user = JSON.parse(raw);
+    const id = String(user?.id ?? user?.username ?? "").trim();
+    return id;
+  } catch (_) {
+    return "";
+  }
+}
+
+function loadPersistedChangeAwareCache() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  const owner = readCacheOwnerId();
+  if (!owner) {
+    return;
+  }
+
+  try {
+    const raw = sessionStorage.getItem(CHANGE_AWARE_CACHE_STORAGE_KEY);
+    if (!raw) {
+      return;
+    }
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.owner !== owner || !parsed.entries) {
+      // Belongs to a previous session; drop it rather than let it linger.
+      sessionStorage.removeItem(CHANGE_AWARE_CACHE_STORAGE_KEY);
+      return;
+    }
+
+    const now = Date.now();
+    Object.entries(parsed.entries).forEach(([key, entry]) => {
+      if (!entry || typeof entry !== "object") {
+        return;
+      }
+      if (!Number.isFinite(entry.savedAt) || now - entry.savedAt > CHANGE_AWARE_CACHE_MAX_AGE_MS) {
+        return;
+      }
+      changeAwareResponseCache.set(key, entry);
+    });
+    trimChangeAwareCache();
+  } catch (_) {
+    // A corrupt blob must never keep the app from starting.
+    try {
+      sessionStorage.removeItem(CHANGE_AWARE_CACHE_STORAGE_KEY);
+    } catch (__) {}
+  }
+}
+
+let persistCacheHandle = null;
+
+/**
+ * Mirrors the in-memory cache to storage.
+ *
+ * Coalesced on a timer because a dashboard can settle several list responses in
+ * the same tick and each write is a full serialise; doing that once is the
+ * difference between a jank-free paint and a stutter.
+ */
+function persistChangeAwareCache() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  if (persistCacheHandle !== null) {
+    return;
+  }
+
+  persistCacheHandle = window.setTimeout(() => {
+    persistCacheHandle = null;
+
+    const owner = readCacheOwnerId();
+    if (!owner) {
+      return;
+    }
+
+    try {
+      // Each entry is serialised once and the envelope assembled from the
+      // resulting strings. Re-running JSON.stringify over the whole map to
+      // build the envelope would double the cost on exactly the largest
+      // payloads, which is the opposite of what this cache is here to do.
+      const parts = [];
+      changeAwareResponseCache.forEach((entry, key) => {
+        let serialized = "";
+        try {
+          serialized = JSON.stringify(entry);
+        } catch (_) {
+          return;
+        }
+        if (!serialized || serialized.length > CHANGE_AWARE_CACHE_MAX_PERSISTED_ENTRY_BYTES) {
+          return;
+        }
+        parts.push(`${JSON.stringify(key)}:${serialized}`);
+      });
+
+      sessionStorage.setItem(
+        CHANGE_AWARE_CACHE_STORAGE_KEY,
+        `{"owner":${JSON.stringify(owner)},"entries":{${parts.join(",")}}}`
+      );
+    } catch (_) {
+      // Quota exceeded or storage disabled: the memory cache still works.
+      try {
+        sessionStorage.removeItem(CHANGE_AWARE_CACHE_STORAGE_KEY);
+      } catch (__) {}
+    }
+  }, 250);
+}
+
+function clearPersistedChangeAwareCache() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  if (persistCacheHandle !== null) {
+    window.clearTimeout(persistCacheHandle);
+    persistCacheHandle = null;
+  }
+
+  try {
+    sessionStorage.removeItem(CHANGE_AWARE_CACHE_STORAGE_KEY);
+  } catch (_) {}
+}
+
 function buildChangeProbeParams(config = {}, resources = []) {
   const params = {
     resources: resources.join(","),
@@ -506,19 +662,54 @@ function makeCachedMonitoringResponse(config, cached) {
   };
 }
 
+/**
+ * Hands the caller whatever is already cached for this request, before the
+ * network is touched.
+ *
+ * This is what removes the wait on a page the user has opened before: the rows
+ * are painted from cache on the first frame and replaced when the response
+ * lands. It is opt-in per call (`monitoringStale`) because the awaited promise
+ * still resolves with fresh data only - a caller that wants the early value has
+ * to say so, and every existing call site keeps its exact single-value contract.
+ */
+function emitStaleChangeAwareData(config, cachedResponse) {
+  const onStale = config?.monitoringStale;
+  if (typeof onStale !== "function" || !cachedResponse) {
+    return;
+  }
+
+  try {
+    onStale(cachedResponse.data, { savedAt: cachedResponse.savedAt });
+  } catch (_) {
+    // A caller that throws while painting stale rows must not fail the request.
+  }
+}
+
 async function prepareChangeAwareRequest(config) {
   const resources = getChangeResourcesForRequest(config);
   if (resources.length === 0) {
     return config;
   }
 
-  const activityMode = getMonitoringActivityHeaderValue(config);
-  if (activityMode !== "passive") {
-    return config;
-  }
-
   const cacheKey = getChangeAwareRequestKey(config);
   const cachedResponse = changeAwareResponseCache.get(cacheKey);
+  const activityMode = getMonitoringActivityHeaderValue(config);
+
+  // A user-initiated load always goes to the network and always resolves with
+  // fresh data - the freshness contract here is deliberately unchanged. What is
+  // new is that it now carries the cache tags, so its response populates the
+  // cache (previously only background polls did, which meant the fetch a user
+  // actually waited on never left anything behind), and that it can hand back
+  // the previous rows immediately for painting.
+  if (activityMode !== "passive") {
+    emitStaleChangeAwareData(config, cachedResponse);
+    return {
+      ...config,
+      __monitoringChangeResources: resources,
+      __monitoringChangeCacheKey: cacheKey,
+    };
+  }
+
   if (!cachedResponse) {
     return {
       ...config,
@@ -526,6 +717,8 @@ async function prepareChangeAwareRequest(config) {
       __monitoringChangeCacheKey: cacheKey,
     };
   }
+
+  emitStaleChangeAwareData(config, cachedResponse);
 
   const probe = await fetchChangeProbe(config, resources);
   if (!probe?.token) {
@@ -685,6 +878,7 @@ function rememberChangeAwareResponse(response) {
     statusText: response.statusText,
   });
   trimChangeAwareCache();
+  persistChangeAwareCache();
 
   if (!initialToken) {
     fetchChangeProbe(config, resources).then((probe) => {
@@ -710,6 +904,26 @@ function clearChangeAwareCacheForMutation(response) {
 
   changeAwareResponseCache.clear();
   changeProbeResultCache.clear();
+  clearPersistedChangeAwareCache();
+}
+
+/**
+ * Drops every cached row on the way out.
+ *
+ * Logout removes named session keys one by one rather than clearing storage, so
+ * without this the previous user's lists would outlive their session in the tab.
+ * The owner stamp already blocks a cross-user read; this keeps the data from
+ * sitting there at all.
+ */
+export function clearChangeAwareCache() {
+  changeAwareResponseCache.clear();
+  changeProbeResultCache.clear();
+  clearPersistedChangeAwareCache();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener(MONITORING_AUTH_INVALID_EVENT, clearChangeAwareCache);
+  loadPersistedChangeAwareCache();
 }
 
 api.interceptors.response.use(

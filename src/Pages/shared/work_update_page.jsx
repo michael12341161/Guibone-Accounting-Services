@@ -1,4 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
+// One work-update board, rendered for whichever role asks for it.
+//
+// This was two files - admin "Accountant Work Update" and secretary "Work
+// Update" - that were ~1,780 lines each and differed on 118 of them. Every one
+// of those differences is now a key in WORK_UPDATE_SCOPES; nothing else about
+// the page varies by role. Pass the scope, get that role's board.
+//
+// The two behaviours that looked different but were not: the secretary page
+// computed "is this task archived" through a second id set instead of testing
+// both tags inline, and the admin page carried a `status === "done"` branch in
+// statusStyle that nothing could reach, because activeTasks drops those tasks
+// before they render. Both are covered by tests in work_update_scope.test.js.
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { Link } from "react-router-dom";
 import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/auto/autoRefreshConfig";
@@ -10,6 +22,8 @@ import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { useWorkspacePrefix } from "../../hooks/useWorkspacePrefix";
 import { useErrorToastState } from "../../utils/feedback";
 import { getTaskDeadlineState } from "../../utils/task_deadline";
+import { Pagination } from "../../components/UI/pagination";
+import { usePagination } from "../../hooks/usePagination";
 import {
   createLocalStepTimestamp,
   formatStepDateTime,
@@ -33,9 +47,7 @@ import {
   uploadTaskStepFile,
 } from "../../utils/task_step_activity";
 import {
-  ARCHIVED_TAG_RE,
   PriorityBadge,
-  SECRETARY_ARCHIVED_TAG_RE,
   extractMetaFromDescription,
   formatDate,
   formatStepNumberLabel,
@@ -56,11 +68,15 @@ import {
   setProgress,
   stepAssigneeLabel,
   stepAssigneeTone,
-} from "../shared/task_step_helpers";
+} from "./task_step_helpers";
 import {
   cleanDescription,
+  countWorkUpdateStatuses,
+  isWorkUpdateTaskArchived,
+  matchesWorkUpdateStatusFilter,
+  resolveWorkUpdateScope,
   shouldCloseStepsPanel,
-} from "../shared/work_update_helpers";
+} from "./work_update_helpers";
 
 function StepAssigneeIdentity({ assignee }) {
   const label = stepAssigneeLabel(assignee);
@@ -81,7 +97,7 @@ function StepAssigneeIdentity({ assignee }) {
 // Helpers copied/adapted from secretary task management to keep the same look/behavior
 const statusStyle = (statusRaw) => {
   const s = (statusRaw || "Pending").toLowerCase();
-  if (s === "completed" || s === "done") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (s === "completed") return "bg-emerald-50 text-emerald-700 border-emerald-200";
   if (s === "pending review") return "bg-amber-50 text-amber-700 border-amber-200";
   if (s === "overdue") return "bg-rose-50 text-rose-700 border-rose-200";
   if (s === "incomplete") return "bg-orange-50 text-orange-700 border-orange-200";
@@ -102,24 +118,33 @@ const StatusBadge = ({ value }) => (
   </span>
 );
 
-const isTaskArchived = (task) => {
-  const lines = String(task?.description || "").split(/\r?\n/);
-  return lines.some((line) =>
-    ARCHIVED_TAG_RE.test(String(line || "")) || SECRETARY_ARCHIVED_TAG_RE.test(String(line || ""))
-  );
-};
+// Both pages hid a task archived by either role; the secretary page just took a
+// longer route to the same answer. isWorkUpdateTaskArchived is that one answer.
+const isTaskArchived = isWorkUpdateTaskArchived;
 
 // Extract steps from the RAW description (do not pass through cleanDescription)
 // eslint-disable-next-line no-unused-vars
 // (parseSteps now lives in ../shared/task_step_helpers)
 
-export default function AdminWorkUpdate() {
+export default function WorkUpdatePage({ scope: scopeName = "admin" }) {
+  const scope = resolveWorkUpdateScope(scopeName);
   const { user } = useAuth();
   const workspacePrefix = useWorkspacePrefix();
   const { permissions } = useModulePermissions();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useErrorToastState("");
+  // The value is deliberately discarded, as in task_management_page.jsx: the
+  // hook already raises a toast, so nothing on the page needs to read the
+  // message. Reading it was how the board came to hide itself - see the card
+  // grid below.
+  const [, setError] = useErrorToastState("");
+  // Refresh guards, adopted from the accountant board when it was folded in.
+  // That file was the only one of the three that had them, and it was right to:
+  // this page re-fetches after every step completion, remark and decline, so
+  // overlapping requests are the normal case rather than an edge one.
+  const pageMountedRef = useRef(false);
+  const refreshInFlightRef = useRef(null);
+  const refreshSeqRef = useRef(0);
   const canCheckTaskSteps = hasFeatureActionAccess(user, "work-update", "check-steps", permissions);
   const canApproveSubmittedSteps = hasFeatureActionAccess(user, "work-update", "approve", permissions);
   const canViewTaskUpdateHistory = hasFeatureActionAccess(user, "work-update", "history", permissions);
@@ -234,10 +259,10 @@ export default function AdminWorkUpdate() {
           ? null
           : current
       );
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to save remark.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepRemarkSaving(false);
     }
@@ -260,10 +285,10 @@ export default function AdminWorkUpdate() {
         continueAt: stepContinueDrafts[draftKey] || "",
       });
       updateLocalTaskDescription(taskId, getUpdatedTaskDescription(response, task?.description));
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to mark step as read.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -290,10 +315,10 @@ export default function AdminWorkUpdate() {
       });
       updateLocalTaskDescription(taskId, getUpdatedTaskDescription(response, task?.description));
       setStepResponseDraft(taskId, stepNumber, "");
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to send response.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -315,10 +340,10 @@ export default function AdminWorkUpdate() {
       const response = await uploadTaskStepFile({ taskId, stepNumber, file });
       updateLocalTaskDescription(taskId, getUpdatedTaskDescription(response, task?.description));
       setStepFileSelection(taskId, stepNumber, null);
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to upload file.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -342,7 +367,7 @@ export default function AdminWorkUpdate() {
 
     const step = steps[index];
     if (!step) return;
-    if (!roleCanCompleteStep(step.assignee, "owner")) return;
+    if (!roleCanCompleteStep(step.assignee, scope.stepRole)) return;
     if (pendingSet.has(index + 1)) return;
 
     const confirmation = await Swal.fire({
@@ -370,10 +395,10 @@ export default function AdminWorkUpdate() {
       setStepActionSaving(actionKey);
       updateLocalTaskDescription(id, updatedDesc);
       await api.post("task_update_status.php", { task_id: id, description: updatedDesc });
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to update progress.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
@@ -423,33 +448,71 @@ export default function AdminWorkUpdate() {
       setStepActionSaving(actionKey);
       updateLocalTaskDescription(id, updatedDesc);
       await api.post("task_update_status.php", { task_id: id, description: updatedDesc });
-      void refresh({ silent: true });
+      void refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to approve step.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setStepActionSaving((current) => (current === actionKey ? "" : current));
     }
   };
 
-  const refresh = async ({ silent } = { silent: false }) => {
-    try {
-      if (!silent) setLoading(true);
-      setError("");
-      const res = await api.get("task_list.php");
-      const list = res?.data?.tasks || res?.data || [];
-      const nextTasks = Array.isArray(list) ? list : [];
-      setTasks(nextTasks);
-    } catch (e) {
-      setError(e?.response?.data?.message || "Unable to load tasks.");
-      setTasks([]);
-    } finally {
-      if (!silent) setLoading(false);
+  /**
+   * Reload the board.
+   *
+   * Three guards, all carried over from the accountant board:
+   *
+   *   - `refreshInFlightRef` returns the pending promise instead of issuing a
+   *     second request, unless the caller passes `force` because it just
+   *     changed something and needs to see the result.
+   *   - `refreshSeqRef` drops a response that a newer request has already
+   *     superseded, so a slow reply cannot overwrite a fast one.
+   *   - `pageMountedRef` stops every setState after unmount.
+   *
+   * The error path is deliberately asymmetric: a *silent* failure leaves the
+   * existing tasks on screen. Background polling that loses the network should
+   * not blank a board the user is reading. That only became true once the card
+   * grid stopped hiding itself on `error` - see the comment above it.
+   */
+  const refresh = async ({ silent = false, force = false } = {}) => {
+    if (refreshInFlightRef.current && !force) {
+      return refreshInFlightRef.current;
     }
+
+    const requestId = refreshSeqRef.current + 1;
+    refreshSeqRef.current = requestId;
+    const request = (async () => {
+      try {
+        if (!silent && pageMountedRef.current) setLoading(true);
+        if (pageMountedRef.current) setError("");
+        // undefined for the admin and secretary boards, which is the same
+        // request they always issued; the accountant board narrows to its own.
+        const res = await api.get("task_list.php", scope.listRequestConfig);
+        const list = res?.data?.tasks || res?.data || [];
+        const nextTasks = Array.isArray(list) ? list : [];
+        if (pageMountedRef.current && requestId === refreshSeqRef.current) {
+          setTasks(nextTasks);
+        }
+      } catch (e) {
+        if (pageMountedRef.current) {
+          setError(e?.response?.data?.message || "Unable to load tasks.");
+          if (!silent) setTasks([]);
+        }
+      } finally {
+        if (!silent && pageMountedRef.current) setLoading(false);
+        if (refreshInFlightRef.current === request) {
+          refreshInFlightRef.current = null;
+        }
+      }
+    })();
+
+    refreshInFlightRef.current = request;
+    return request;
   };
 
   useEffect(() => {
     let mounted = true;
+    pageMountedRef.current = true;
     (async () => {
       await refresh({ silent: false });
       try {
@@ -476,6 +539,7 @@ export default function AdminWorkUpdate() {
 
     return () => {
       mounted = false;
+      pageMountedRef.current = false;
       window.clearInterval(intv);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -600,32 +664,15 @@ export default function AdminWorkUpdate() {
   }, [stepsOpen, stepsTask, activeTasks]);
 
   const quickStats = useMemo(() => {
-    const data = { total: activeTasks.length, pending: 0, declined: 0, progress: 0 };
-    activeTasks.forEach((task) => {
-      const status = String(task?.status || "pending").toLowerCase();
-      if (status === "declined") data.declined += 1;
-      else if (status === "in progress") data.progress += 1;
-      else data.pending += 1;
-    });
-    return data;
-  }, [activeTasks]);
+    return countWorkUpdateStatuses(activeTasks, scope);
+  }, [activeTasks, scope]);
 
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activeTasks.filter((t) => {
       const status = (t.status || "").toLowerCase();
       const selectedStatus = statusFilter.toLowerCase();
-      if (selectedStatus !== "all") {
-        if (selectedStatus === "declined") {
-          if (status !== "declined") return false;
-        } else if (selectedStatus === "incomplete") {
-          if (status !== "incomplete") return false;
-        } else if (selectedStatus === "in progress") {
-          if (status !== "in progress") return false;
-        } else if (selectedStatus === "not started") {
-          if (!(status === "pending" || status === "not started" || !status)) return false;
-        }
-      }
+      if (!matchesWorkUpdateStatusFilter(status, selectedStatus, scope)) return false;
 
       const meta = extractMetaFromDescription(t.description);
       const priorityValue = String(t.priority || t.task_priority || t.level || meta.priority || "Low").trim().toLowerCase();
@@ -638,7 +685,12 @@ export default function AdminWorkUpdate() {
       const service = (t.service || t.status || "").toLowerCase();
       return title.includes(q) || desc.includes(q) || cli.includes(q) || service.includes(q);
     });
-  }, [activeTasks, search, statusFilter, priorityFilter]);
+  }, [activeTasks, search, statusFilter, priorityFilter, scope]);
+
+  // Paginated after filtering, so the pager counts what the filters left behind.
+  const taskPagination = usePagination(filteredTasks, {
+    resetKey: `${search}|${statusFilter}|${priorityFilter}`,
+  });
 
   const canEditTask = (task) => {
     const s = (task?.status || "").toLowerCase();
@@ -724,10 +776,10 @@ export default function AdminWorkUpdate() {
       setEditOpen(false);
       setEditTask(null);
       // Ensure server is the source of truth
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || "Failed to save changes.");
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } finally {
       setEditSaving(false);
     }
@@ -744,7 +796,7 @@ export default function AdminWorkUpdate() {
 
     try {
       await api.post("task_update_status.php", { task_id: id, status: "Done" });
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setTasks((prev) => (prev || []).map((t) => (String(t.id) === String(id) ? { ...t, status: prevStatus } : t)));
       setError(e?.response?.data?.message || e?.message || "Failed to update status.");
@@ -780,7 +832,7 @@ export default function AdminWorkUpdate() {
 
     try {
       await api.post("task_update_status.php", { task_id: id, status: "Declined" });
-      await refresh({ silent: true });
+      await refresh({ silent: true, force: true });
     } catch (e) {
       setTasks((prev) => (prev || []).map((t) => (String(t.id) === String(id) ? { ...t, status: prevStatus } : t)));
       setError(e?.response?.data?.message || e?.message || "Failed to cancel task.");
@@ -890,7 +942,7 @@ export default function AdminWorkUpdate() {
           >
             <option>All</option>
             <option>Incomplete</option>
-            <option>In Progress</option>
+            {scope.includeInProgress && <option>In Progress</option>}
             <option>Declined</option>
             <option>Overdue</option>
             <option>Not Started</option>
@@ -910,12 +962,23 @@ export default function AdminWorkUpdate() {
       </div>
 
       {/* Task cards grid (match screenshot cards) */}
+      {/*
+        This used to read `error ? null :` between the two branches below, which
+        replaced the entire board with nothing whenever `error` was set - no
+        message, no empty state, just a gap under the filters, until some later
+        refresh happened to succeed. The toast had already said what went wrong,
+        so the blanking added nothing and cost the user their list.
+        It also quietly defeated the silent-failure rule in `refresh`: that path
+        skips `setTasks([])` precisely so a background poll losing the network
+        cannot clear a board someone is reading, and then this line hid the
+        preserved rows anyway. A failed remark save blanked the board too.
+      */}
       {loading ? (
         <div className="flex items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-10 text-sm text-slate-600 shadow-sm">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-500" />
           Loading tasks…
         </div>
-      ) : error ? null : filteredTasks.length === 0 ? (
+      ) : filteredTasks.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
           <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
             <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -929,7 +992,10 @@ export default function AdminWorkUpdate() {
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filteredTasks.map((t, idx) => {
+            {taskPagination.pageItems.map((t, pageIdx) => {
+              // Absolute position in the filtered list, so the fallback card key
+              // below stays the value it was before paging was introduced.
+              const idx = taskPagination.rangeStart - 1 + pageIdx;
               const meta = extractMetaFromDescription(t.description);
               const steps = parseTaskSteps(t.description);
               const doneSet = parseCompletedStepNumbers(t.description);
@@ -941,11 +1007,11 @@ export default function AdminWorkUpdate() {
               const isTaskDeclined = taskStatus === "declined";
               const deadlineState = getTaskDeadlineState(t);
               const isOverdue = taskStatus === "overdue" || deadlineState.isOverdue;
-              const ownerSteps = getAssignedStepsForRole(steps, "owner");
-              const pendingOwnerSteps = ownerSteps.filter((step) => !doneSet.has(step.number));
+              const assignedSteps = getAssignedStepsForRole(steps, scope.stepRole);
+              const pendingAssignedSteps = assignedSteps.filter((step) => !doneSet.has(step.number));
               const nextRequiredIndex = getNextOpenStepIndex(steps, doneSet, pendingReviewSet, stepRemarks);
               const nextRequiredStepNumber = nextRequiredIndex < steps.length ? nextRequiredIndex + 1 : null;
-              const hasCurrentOwnerStep = pendingOwnerSteps.some((step) => step.number === nextRequiredStepNumber);
+              const hasCurrentAssignedStep = pendingAssignedSteps.some((step) => step.number === nextRequiredStepNumber);
               const deadline = getDeadline(t);
               const descriptionPreview = cleanDescription(t.description);
               const priorityValue = t.priority || t.task_priority || t.level || meta.priority;
@@ -963,7 +1029,7 @@ export default function AdminWorkUpdate() {
                       ? "border-rose-300 border-l-rose-500 bg-rose-50/40"
                       : String(t.status || "").toLowerCase() === "declined"
                         ? "border-rose-300 border-l-rose-500 bg-rose-50/40"
-                        : "border-slate-200 border-l-indigo-500 bg-white"
+                        : scope.cardBorder
                   }`}
                 >
                   {/* Header */}
@@ -1047,11 +1113,11 @@ export default function AdminWorkUpdate() {
                     </div>
                   ) : null}
 
-                  {ownerSteps.length > 0 && (
+                  {assignedSteps.length > 0 && (
                     <div
                       className={`mt-3 rounded-xl border px-3.5 py-3 ${
-                        pendingOwnerSteps.length > 0
-                          ? "border-indigo-200 bg-indigo-50/80"
+                        pendingAssignedSteps.length > 0
+                          ? scope.panelBorder
                           : "border-slate-200 bg-slate-50/80"
                       }`}
                     >
@@ -1059,54 +1125,54 @@ export default function AdminWorkUpdate() {
                         <div className="min-w-0">
                           <div
                             className={`text-[10px] font-semibold uppercase tracking-[0.14em] ${
-                              pendingOwnerSteps.length > 0 ? "text-indigo-700" : "text-slate-500"
+                              pendingAssignedSteps.length > 0 ? scope.panelEyebrow : "text-slate-500"
                             }`}
                           >
                             Assigned To You
                           </div>
                           <div
                             className={`mt-1 text-sm font-semibold ${
-                              pendingOwnerSteps.length > 0 ? "text-indigo-950" : "text-slate-700"
+                              pendingAssignedSteps.length > 0 ? scope.panelTitle : "text-slate-700"
                             }`}
                           >
-                            {pendingOwnerSteps.length > 0
-                              ? pendingOwnerSteps.length === 1
-                                ? `${formatStepNumberLabel(pendingOwnerSteps)} is assigned to you`
-                                : `${pendingOwnerSteps.length} steps are assigned to you`
-                              : ownerSteps.length === 1
+                            {pendingAssignedSteps.length > 0
+                              ? pendingAssignedSteps.length === 1
+                                ? `${formatStepNumberLabel(pendingAssignedSteps)} is assigned to you`
+                                : `${pendingAssignedSteps.length} steps are assigned to you`
+                              : assignedSteps.length === 1
                                 ? "Your assigned step is already completed"
                                 : "Your assigned steps are already completed"}
                           </div>
                           <div
                             className={`mt-1 text-[11px] ${
-                              pendingOwnerSteps.length > 0 ? "text-indigo-700/90" : "text-slate-500"
+                              pendingAssignedSteps.length > 0 ? scope.panelHint : "text-slate-500"
                             }`}
                           >
-                            {pendingOwnerSteps.length > 0
-                              ? hasCurrentOwnerStep
+                            {pendingAssignedSteps.length > 0
+                              ? hasCurrentAssignedStep
                                 ? "Ready for your update now."
-                                : `${formatStepNumberLabel(pendingOwnerSteps)} will open after earlier steps are done.`
-                              : `${formatStepNumberLabel(ownerSteps)} completed.`}
+                                : `${formatStepNumberLabel(pendingAssignedSteps)} will open after earlier steps are done.`
+                              : `${formatStepNumberLabel(assignedSteps)} completed.`}
                           </div>
                         </div>
 
                         <span
                           className={`inline-flex h-10 min-w-[2.5rem] shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold ${
-                            pendingOwnerSteps.length > 0
-                              ? "bg-indigo-600 text-white shadow-sm"
+                            pendingAssignedSteps.length > 0
+                              ? scope.countBadge
                               : "border border-slate-200 bg-white text-slate-600"
                           }`}
                           title={
-                            pendingOwnerSteps.length > 0
-                              ? `${pendingOwnerSteps.length} pending owner-assigned ${
-                                  pendingOwnerSteps.length === 1 ? "step" : "steps"
+                            pendingAssignedSteps.length > 0
+                              ? `${pendingAssignedSteps.length} pending ${scope.assignedLabel}-assigned ${
+                                  pendingAssignedSteps.length === 1 ? "step" : "steps"
                                 }`
-                              : `${ownerSteps.length} owner-assigned ${ownerSteps.length === 1 ? "step" : "steps"}`
+                              : `${assignedSteps.length} ${scope.assignedLabel}-assigned ${assignedSteps.length === 1 ? "step" : "steps"}`
                           }
                         >
-                          {pendingOwnerSteps.length > 1
-                            ? pendingOwnerSteps.length
-                            : pendingOwnerSteps[0]?.number || ownerSteps[0]?.number}
+                          {pendingAssignedSteps.length > 1
+                            ? pendingAssignedSteps.length
+                            : pendingAssignedSteps[0]?.number || assignedSteps[0]?.number}
                         </span>
                       </div>
                     </div>
@@ -1136,13 +1202,13 @@ export default function AdminWorkUpdate() {
                           title="View all steps"
                         >
                           <span>View Steps</span>
-                          {ownerSteps.length > 0 && (
+                          {assignedSteps.length > 0 && (
                             <span
                               className={`inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
-                                pendingOwnerSteps.length > 0 ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-600"
+                                pendingAssignedSteps.length > 0 ? scope.stepsBadge : "bg-slate-200 text-slate-600"
                               }`}
                             >
-                              {pendingOwnerSteps.length > 0 ? pendingOwnerSteps.length : ownerSteps.length}
+                              {pendingAssignedSteps.length > 0 ? pendingAssignedSteps.length : assignedSteps.length}
                             </span>
                           )}
                         </button>
@@ -1217,6 +1283,19 @@ export default function AdminWorkUpdate() {
               );
             })}
           </div>
+
+          <Pagination
+            page={taskPagination.page}
+            totalPages={taskPagination.totalPages}
+            total={taskPagination.total}
+            rangeStart={taskPagination.rangeStart}
+            rangeEnd={taskPagination.rangeEnd}
+            canPrev={taskPagination.canPrev}
+            canNext={taskPagination.canNext}
+            onPrev={taskPagination.goToPrev}
+            onNext={taskPagination.goToNext}
+            itemLabel="tasks"
+          />
 
           {/* Steps Floating Card (match Accountant My Tasks design) */}
           {stepsOpen && stepsTask && (
@@ -1323,17 +1402,17 @@ export default function AdminWorkUpdate() {
                               const stepRemark = canViewTaskUpdateHistory ? String(stepRemarks[stepNumber] || "").trim() : "";
                               const hasStepEmergencyRemark = Boolean(stepRemark);
                               const canCompleteByOrder = i === nextRequiredIndex || hasStepEmergencyRemark;
-                              const isAssignedToOwner = roleCanCompleteStep(step.assignee, "owner");
+                              const isAssignedToRole = roleCanCompleteStep(step.assignee, scope.stepRole);
                               const canComplete =
                                 canCheckTaskSteps &&
                                 !taskLocked &&
                                 !done &&
                                 !pendingReview &&
                                 canCompleteByOrder &&
-                                isAssignedToOwner;
+                                isAssignedToRole;
                               const canApprove = canApproveSubmittedSteps && !taskLocked && !done && pendingReview;
                               const canEditRemark =
-                                canManageStepRemarks && !taskLocked && !done && !pendingReview && isAssignedToOwner;
+                                canManageStepRemarks && !taskLocked && !done && !pendingReview && isAssignedToRole;
                               const completionLabel = canViewTaskUpdateHistory
                                 ? formatStepDateTime(completionTimestamps[stepNumber])
                                 : "";
@@ -1349,7 +1428,7 @@ export default function AdminWorkUpdate() {
                               const uploadSaving = stepActionSaving === stepActionKey(liveTask?.id, stepNumber, "upload");
                               const canUseStepActivity =
                                 !taskLocked &&
-                                isAssignedToOwner &&
+                                isAssignedToRole &&
                                 (canCheckTaskSteps || canApproveSubmittedSteps || canManageStepRemarks);
                               return (
                                 <div
@@ -1384,8 +1463,8 @@ export default function AdminWorkUpdate() {
                                                 ? "Submitted and waiting for approval"
                                               : canComplete
                                                 ? `Submit Step ${stepNumber} for approval`
-                                                : !isAssignedToOwner
-                                                  ? "Only owner-assigned steps can be completed"
+                                                : !isAssignedToRole
+                                                  ? `Only ${scope.assignedLabel}-assigned steps can be completed`
                                                   : "This step will unlock after earlier steps are done"
                                         }
                                       />
@@ -1410,11 +1489,11 @@ export default function AdminWorkUpdate() {
                                         <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-indigo-200 bg-indigo-50 text-indigo-700">
                                           Current
                                         </span>
-                                      ) : !canCheckTaskSteps && isAssignedToOwner ? (
+                                      ) : !canCheckTaskSteps && isAssignedToRole ? (
                                         <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-slate-200 bg-slate-100 text-slate-500">
                                           Read only
                                         </span>
-                                      ) : !isAssignedToOwner ? (
+                                      ) : !isAssignedToRole ? (
                                         <span className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border-emerald-200 bg-emerald-50 text-emerald-700">
                                           {stepAssigneeLabel(step.assignee)} step
                                         </span>
@@ -1487,7 +1566,7 @@ export default function AdminWorkUpdate() {
                                                 ? "Completed steps cannot add remarks"
                                               : pendingReview
                                                 ? "Submitted steps cannot add remarks until reviewed"
-                                                : "Only admin-assigned steps can add remarks"
+                                                : `Only ${scope.remarkLabel}-assigned steps can add remarks`
                                           }
                                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                                             !canEditRemark || stepRemarkSaving

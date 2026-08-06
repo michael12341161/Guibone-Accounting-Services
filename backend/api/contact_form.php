@@ -14,7 +14,7 @@ require_once __DIR__ . '/employee_specialization.php';
 
 $input = json_decode(file_get_contents('php://input'), true);
 if (!is_array($input)) {
-    respond(400, ['success' => false, 'message' => 'Invalid JSON']);
+    monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON']);
     exit;
 }
 
@@ -23,17 +23,17 @@ $email = trim($input['email'] ?? '');
 $message = trim($input['message'] ?? '');
 
 if (empty($name) || empty($email) || empty($message)) {
-    respond(422, ['success' => false, 'message' => 'Name, email, and message required']);
+    monitoring_respond(422, ['success' => false, 'message' => 'Name, email, and message required']);
     exit;
 }
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    respond(422, ['success' => false, 'message' => 'Invalid email']);
+    monitoring_respond(422, ['success' => false, 'message' => 'Invalid email']);
     exit;
 }
 
 if (strlen($message) > 5000) {
-    respond(422, ['success' => false, 'message' => 'Message too long (max 5000 chars)']);
+    monitoring_respond(422, ['success' => false, 'message' => 'Message too long (max 5000 chars)']);
     exit;
 }
 
@@ -45,7 +45,7 @@ $smtpHost = trim((string)($smtp['host'] ?? 'smtp.gmail.com'));
 $smtpPort = (int)($smtp['port'] ?? 587);
 
 if ($smtpUser === '' || $smtpPass === '' || $smtpHost === '' || $smtpPort <= 0) {
-    respond(500, ['success' => false, 'message' => 'SMTP is not configured for contact form delivery.']);
+    monitoring_respond(500, ['success' => false, 'message' => 'SMTP is not configured for contact form delivery.']);
     exit;
 }
 
@@ -154,16 +154,11 @@ try {
         . "Source: Landing Page Form";
 
     $mail->send();
-    respond(200, ['success' => true, 'message' => 'Message sent successfully']);
+    monitoring_respond(200, ['success' => true, 'message' => 'Message sent successfully']);
 
 } catch (Exception $e) {
     error_log("Contact form mailer error: {$mail->ErrorInfo}");
-    respond(500, ['success' => false, 'message' => 'Failed to send message']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Failed to send message']);
 }
 
-function respond(int $code, array $data): void {
-    http_response_code($code);
-    echo json_encode($data);
-    exit;
-}
 ?>

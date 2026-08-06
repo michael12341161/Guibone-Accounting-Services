@@ -14,7 +14,14 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
 
 $sessionUser = monitoring_read_session_user_from_session(false, false);
 if (!is_array($sessionUser)) {
-    $decodedJwt = monitoring_decode_jwt(monitoring_get_bearer_token());
+    // The cookie counts too: a session file that was already gone still leaves a
+    // browser holding a usable token, and that logout is the one worth recording.
+    $presentedToken = monitoring_get_bearer_token();
+    if ($presentedToken === '') {
+        $presentedToken = (string)($_COOKIE['monitoring_auth_jwt'] ?? '');
+    }
+
+    $decodedJwt = monitoring_decode_jwt($presentedToken);
     $sessionUser = is_array($decodedJwt['user'] ?? null) ? $decodedJwt['user'] : null;
 }
 if (is_array($sessionUser) && isset($sessionUser['id'])) {

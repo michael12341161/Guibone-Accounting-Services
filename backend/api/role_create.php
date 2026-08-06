@@ -7,14 +7,8 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -25,15 +19,15 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $roleName = trim((string)($data['name'] ?? $data['role_name'] ?? ''));
     if ($roleName === '') {
-        respond(422, ['success' => false, 'message' => 'Role name is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Role name is required.']);
     }
     if (mb_strlen($roleName) > 100) {
-        respond(422, ['success' => false, 'message' => 'Role name must be 100 characters or fewer.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Role name must be 100 characters or fewer.']);
     }
 
     $specializationPayload = $data['specialization_type_ids'] ?? ($data['allowed_specialization_type_ids'] ?? []);
@@ -45,7 +39,7 @@ try {
         $specializationMaps = monitoring_management_load_specialization_maps($conn);
         foreach ($specializationIds as $specializationId) {
             if (!isset($specializationMaps['by_id'][$specializationId])) {
-                respond(422, ['success' => false, 'message' => 'Invalid specialization selection.']);
+                monitoring_respond(422, ['success' => false, 'message' => 'Invalid specialization selection.']);
             }
         }
     }
@@ -54,7 +48,7 @@ try {
     $checkStmt->execute([':name' => $roleName]);
     $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
     if ($existing) {
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => 'Role already exists.',
             'role' => [
@@ -79,7 +73,7 @@ try {
         'specialization_type_ids' => $specializationIds,
     ]);
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'message' => 'Role added successfully.',
         'role' => [
@@ -95,5 +89,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('role_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -1,5 +1,5 @@
-import React, { memo } from "react";
-import Select from "react-select";
+import React, { memo, useCallback, useId, useRef, useState } from "react";
+import Select, { components as selectComponents } from "react-select";
 
 function createSelectStyles(compact = false) {
   return {
@@ -77,6 +77,31 @@ function findOption(options, value) {
   return options.find((option) => String(option.value) === String(value)) || null;
 }
 
+/**
+ * Keeps browser autofill out of react-select's search box.
+ *
+ * The browser classifies these controls as address fields - from the label text
+ * as much as the id - and fills them along with the street address. react-select
+ * reads that write as someone typing: it opens its menu, filters the list down
+ * to nothing, and leaves a floating "No options" card sitting over the form that
+ * nobody asked for. react-select hard-codes `autoComplete="off"` on this input,
+ * which Chrome ignores on address forms, so it is overridden here *after* the
+ * spread with a token no address value is ever filled into. The data-* hints do
+ * the same job for the common password managers.
+ */
+function AutofillSafeInput(props) {
+  return (
+    <selectComponents.Input
+      {...props}
+      autoComplete="new-password"
+      data-lpignore="true"
+      data-form-type="other"
+    />
+  );
+}
+
+const SELECT_COMPONENTS = { Input: AutofillSafeInput };
+
 function SelectField({
   label,
   name,
@@ -90,21 +115,78 @@ function SelectField({
   isSearchable = true,
   compact = false,
 }) {
+  // Both the sign-up form and the Add New Client modal render this field with
+  // the same `name`, so the id has to be unique per instance or the two forms
+  // fight over one DOM id whenever they are mounted together.
+  const fieldId = `address-${name}-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  // Only a real interaction may open the menu or put text in the search box.
+  // Anything that writes to the input without focusing it first - autofill, an
+  // extension - would otherwise both open the menu and leave a filter string
+  // behind that survives into the next click. `onFocus` runs before react-select
+  // opens the menu on a click, so genuine clicks and keystrokes are unaffected.
+  const [menuIsOpen, setMenuIsOpen] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const isFocusedRef = useRef(false);
+
+  const handleFocus = useCallback(() => {
+    isFocusedRef.current = true;
+  }, []);
+
+  const handleBlur = useCallback(() => {
+    isFocusedRef.current = false;
+    setMenuIsOpen(false);
+  }, []);
+
+  const handleMenuOpen = useCallback(() => {
+    if (isFocusedRef.current) {
+      setMenuIsOpen(true);
+    }
+  }, []);
+
+  const handleMenuClose = useCallback(() => setMenuIsOpen(false), []);
+
+  const handleInputChange = useCallback((nextInputValue, meta) => {
+    // Every other action ('input-blur', 'menu-close', 'set-value') is
+    // react-select clearing the box after an interaction finished.
+    if (meta?.action !== "input-change") {
+      setInputValue("");
+      return;
+    }
+
+    setInputValue(isFocusedRef.current ? nextInputValue : "");
+  }, []);
+
+  const noOptionsMessage = useCallback(
+    ({ inputValue: search }) =>
+      search ? `No match for "${search}"` : "No options available",
+    []
+  );
+
   return (
     <div className={containerClassName}>
-      <label htmlFor={name} className={compact ? "mb-1 block text-[11px] font-medium text-slate-700" : "mb-2 block text-sm font-medium text-slate-700"}>
+      <label htmlFor={fieldId} className={compact ? "mb-1 block text-[11px] font-medium text-slate-700" : "mb-2 block text-sm font-medium text-slate-700"}>
         {label}
         {required ? <span className="ml-1 text-rose-500">*</span> : null}
       </label>
       <Select
-        inputId={name}
-        instanceId={name}
+        inputId={fieldId}
+        instanceId={fieldId}
         value={findOption(options, value)}
         onChange={(option) => onChange(option?.value ?? "")}
         options={options}
         placeholder={placeholder}
         isDisabled={disabled}
         isSearchable={isSearchable}
+        components={SELECT_COMPONENTS}
+        menuIsOpen={menuIsOpen}
+        inputValue={inputValue}
+        onInputChange={handleInputChange}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onMenuOpen={handleMenuOpen}
+        onMenuClose={handleMenuClose}
+        noOptionsMessage={noOptionsMessage}
         menuPlacement="bottom"
         menuPosition="fixed"
         menuPortalTarget={typeof document !== "undefined" ? document.body : null}

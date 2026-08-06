@@ -11,12 +11,6 @@ require_once __DIR__ . '/consultation_action_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -157,7 +151,7 @@ function upsertMetaLine(string $description, string $key, string $value): string
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -167,7 +161,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $schedulingId = isset($data['scheduling_id']) ? (int)$data['scheduling_id'] : 0;
@@ -201,7 +195,7 @@ try {
         }
         if (!monitoring_client_consultations_enabled($conn)) {
             $supportEmail = monitoring_get_system_support_email($conn);
-            respond(403, [
+            monitoring_respond(403, [
                 'success' => false,
                 'message' => monitoring_append_support_contact_message(
                     'Consultation rescheduling is temporarily unavailable.',
@@ -214,16 +208,16 @@ try {
     }
 
     if ($schedulingId <= 0) {
-        respond(422, ['success' => false, 'message' => 'scheduling_id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'scheduling_id is required']);
     }
     if ($clientId <= 0 && $clientUsername === '') {
-        respond(422, ['success' => false, 'message' => 'client_id or client_username is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'client_id or client_username is required']);
     }
     if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-        respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
+        monitoring_respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
     }
     if ($time === '' || !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $time)) {
-        respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
+        monitoring_respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
     }
     if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
         $time = substr($time, 0, 5);
@@ -231,19 +225,19 @@ try {
     $reason = preg_replace('/\s+/', ' ', $reason ?? '');
     $reason = trim((string)$reason);
     if ($reason === '') {
-        respond(422, ['success' => false, 'message' => 'reason is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'reason is required']);
     }
     if (strlen($reason) > 500) {
-        respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
+        monitoring_respond(422, ['success' => false, 'message' => 'reason must be 500 characters or fewer']);
     }
 
     $resolvedClientId = resolveClientId($conn, $clientId, $clientUsername);
     if ($resolvedClientId <= 0) {
-        respond(404, ['success' => false, 'message' => 'Client not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
     }
     $serviceAccessState = monitoring_client_service_access_state($conn, $resolvedClientId);
     if (empty($serviceAccessState['business_registered'])) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => monitoring_client_service_restriction_message(
                 $roleId === MONITORING_ROLE_CLIENT,
@@ -275,19 +269,19 @@ try {
     $current = $currentStmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$current) {
-        respond(404, ['success' => false, 'message' => 'Consultation not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Consultation not found']);
     }
     if ((int)($current['Client_ID'] ?? 0) !== $resolvedClientId) {
-        respond(403, ['success' => false, 'message' => 'You can only reschedule your own consultation']);
+        monitoring_respond(403, ['success' => false, 'message' => 'You can only reschedule your own consultation']);
     }
 
     $statusKey = normalizeSchedulingStatus((string)($current['Status_name'] ?? ''));
     if ($statusKey === 'declined' || $statusKey === 'completed') {
-        respond(409, ['success' => false, 'message' => 'This consultation can no longer be rescheduled.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'This consultation can no longer be rescheduled.']);
     }
 
     if (monitoring_consultation_slot_is_blocked($conn, $date, $time)) {
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => monitoring_consultation_blocked_slot_message(),
         ]);
@@ -312,7 +306,7 @@ try {
         ':time_like' => "%[Time] {$time}%",
     ]);
     if ($conflictStmt->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'That time slot is already booked. Please choose another slot.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'That time slot is already booked. Please choose another slot.']);
     }
 
     // A rescheduled consultation gets its own status so it reads as "Reschedule"
@@ -370,7 +364,7 @@ try {
         $responseMessage .= ' ' . trim((string)$emailNotification['message']);
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $responseMessage,
         'email_notification' => $emailNotification,
@@ -397,5 +391,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('scheduling_reschedule error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

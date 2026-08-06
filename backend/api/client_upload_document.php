@@ -8,19 +8,13 @@ require_once __DIR__ . '/status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
 
 function tableExists(PDO $conn, string $table): bool {
     try {
-        $stmt = $conn->prepare('SHOW TABLES LIKE :table');
+        $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table LIMIT 1');
         $stmt->execute([':table' => $table]);
         return (bool)$stmt->fetchColumn();
     } catch (Throwable $__) {
@@ -28,12 +22,34 @@ function tableExists(PDO $conn, string $table): bool {
     }
 }
 
+/**
+ * Column metadata, keyed the way SHOW COLUMNS keys it.
+ *
+ * The nullability check below reads `Null`/`Default`, so information_schema has
+ * to be asked for those columns and the names mapped over. Selecting COLUMN_NAME
+ * alone made isNullableOrHasDefault() read two absent keys and conclude "NOT NULL
+ * with no default" for every column that exists - which failed every upload with
+ * a 500 on a schema that was fine.
+ */
 function getColumnInfo(PDO $conn, string $table, string $column): ?array {
     try {
-        $sql = 'SHOW COLUMNS FROM ' . quoteIdentifier($table) . ' LIKE :column';
+        $sql = 'SELECT COLUMN_NAME, IS_NULLABLE, COLUMN_DEFAULT, EXTRA
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column
+                LIMIT 1';
         $stmt = $conn->prepare($sql);
-        $stmt->execute([':column' => $column]);
-        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $stmt->execute([':table_name' => $table, ':column' => $column]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($row === null) {
+            return null;
+        }
+
+        return [
+            'Field' => (string)($row['COLUMN_NAME'] ?? $column),
+            'Null' => (string)($row['IS_NULLABLE'] ?? 'NO'),
+            'Default' => $row['COLUMN_DEFAULT'] ?? null,
+            'Extra' => (string)($row['EXTRA'] ?? ''),
+        ];
     } catch (Throwable $__) {
         return null;
     }
@@ -44,7 +60,17 @@ function isNullableOrHasDefault(?array $column): bool {
         return true;
     }
 
-    return strtoupper((string)($column['Null'] ?? 'NO')) === 'YES' || (($column['Default'] ?? null) !== null);
+    if (strtoupper((string)($column['Null'] ?? 'NO')) === 'YES') {
+        return true;
+    }
+
+    if (stripos((string)($column['Extra'] ?? ''), 'auto_increment') !== false) {
+        return true;
+    }
+
+    // MariaDB reports the literal string "NULL" for an explicit NULL default.
+    $default = $column['Default'] ?? null;
+    return $default !== null && strcasecmp((string)$default, 'NULL') !== 0;
 }
 
 function syncLatestBusinessStatusFromDocument(PDO $conn, int $clientId, int $documentTypeId): void {
@@ -95,18 +121,18 @@ function syncLatestBusinessStatusFromDocument(PDO $conn, int $clientId, int $doc
 try {
     $requestMethod = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
     if ($requestMethod !== 'POST') {
-        respond(405, ['success' => false, 'message' => 'Method not allowed']);
+        monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
     }
 
     $clientIdRaw = isset($_POST['client_id']) ? trim((string)$_POST['client_id']) : '';
     if ($clientIdRaw === '' || !ctype_digit($clientIdRaw)) {
-        respond(400, ['success' => false, 'message' => 'client_id is required']);
+        monitoring_respond(400, ['success' => false, 'message' => 'client_id is required']);
     }
     $clientId = (int)$clientIdRaw;
 
     $documentTypeIdRaw = isset($_POST['document_type_id']) ? trim((string)$_POST['document_type_id']) : '';
     if ($documentTypeIdRaw === '' || !ctype_digit($documentTypeIdRaw)) {
-        respond(400, ['success' => false, 'message' => 'document_type_id is required']);
+        monitoring_respond(400, ['success' => false, 'message' => 'document_type_id is required']);
     }
     $documentTypeId = (int)$documentTypeIdRaw;
 
@@ -115,14 +141,14 @@ try {
         $durationDaysRaw = trim((string)$_POST['duration_days']);
         if ($durationDaysRaw !== '') {
             if (!ctype_digit($durationDaysRaw) || (int)$durationDaysRaw <= 0) {
-                respond(422, ['success' => false, 'message' => 'duration_days must be a positive integer']);
+                monitoring_respond(422, ['success' => false, 'message' => 'duration_days must be a positive integer']);
             }
             $durationDaysInput = (int)$durationDaysRaw;
         }
     }
 
     if (!isset($_FILES['file'])) {
-        respond(400, ['success' => false, 'message' => 'No file uploaded']);
+        monitoring_respond(400, ['success' => false, 'message' => 'No file uploaded']);
     }
 
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -130,7 +156,7 @@ try {
     $clientExists = $conn->prepare('SELECT Client_ID FROM client WHERE Client_ID = :id LIMIT 1');
     $clientExists->execute([':id' => $clientId]);
     if (!$clientExists->fetchColumn()) {
-        respond(404, ['success' => false, 'message' => 'Client not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
     }
 
     $sessionUser = monitoring_read_session_user(true);
@@ -144,17 +170,17 @@ try {
     }
 
     if (!tableExists($conn, 'documents')) {
-        respond(500, ['success' => false, 'message' => 'documents table is required for client document uploads']);
+        monitoring_respond(500, ['success' => false, 'message' => 'documents table is required for client document uploads']);
     }
 
     $clientColumn = getColumnInfo($conn, 'documents', 'Client_ID');
     if ($clientColumn === null) {
-        respond(500, ['success' => false, 'message' => 'documents table must include Client_ID for client document uploads']);
+        monitoring_respond(500, ['success' => false, 'message' => 'documents table must include Client_ID for client document uploads']);
     }
 
     $documentTypeColumn = getColumnInfo($conn, 'documents', 'Document_type_ID');
     if ($documentTypeColumn === null) {
-        respond(500, ['success' => false, 'message' => 'documents table must include Document_type_ID for typed document uploads']);
+        monitoring_respond(500, ['success' => false, 'message' => 'documents table must include Document_type_ID for typed document uploads']);
     }
 
     $statusColumn = getColumnInfo($conn, 'documents', 'Status_id');
@@ -163,21 +189,21 @@ try {
 
     $appointmentColumn = getColumnInfo($conn, 'documents', 'appointment_id');
     if ($appointmentColumn !== null && !isNullableOrHasDefault($appointmentColumn)) {
-        respond(500, ['success' => false, 'message' => 'documents.appointment_id must allow NULL for client document uploads']);
+        monitoring_respond(500, ['success' => false, 'message' => 'documents.appointment_id must allow NULL for client document uploads']);
     }
 
     $ensuredType = null;
     if (tableExists($conn, 'document_type')) {
         $ensuredType = monitoring_document_find_type($conn, $documentTypeId);
         if ($ensuredType === null) {
-            respond(404, ['success' => false, 'message' => 'Document type not found']);
+            monitoring_respond(404, ['success' => false, 'message' => 'Document type not found']);
         }
     }
 
     $documentTypeName = trim((string)($ensuredType['name'] ?? (monitoring_document_known_types()[$documentTypeId] ?? '')));
     $allowedDurationDays = monitoring_document_allowed_duration_days($documentTypeName);
     if ($durationDaysInput !== null && !empty($allowedDurationDays) && !in_array($durationDaysInput, $allowedDurationDays, true)) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'Invalid duration_days for ' . ($documentTypeName !== '' ? $documentTypeName : 'this document') . '.',
         ]);
@@ -185,19 +211,19 @@ try {
 
     $file = $_FILES['file'];
     if (!empty($file['error'])) {
-        respond(400, ['success' => false, 'message' => 'Upload error: ' . $file['error']]);
+        monitoring_respond(400, ['success' => false, 'message' => 'Upload error: ' . $file['error']]);
     }
 
     $maxBytes = 10 * 1024 * 1024;
     if ((int)$file['size'] > $maxBytes) {
-        respond(400, ['success' => false, 'message' => 'File too large. Max 10MB']);
+        monitoring_respond(400, ['success' => false, 'message' => 'File too large. Max 10MB']);
     }
 
     $originalName = basename((string)($file['name'] ?? ''));
     $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
     $allowedExt = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'jpg', 'jpeg', 'png', 'gif', 'webp'];
     if (!in_array($ext, $allowedExt, true)) {
-        respond(400, ['success' => false, 'message' => 'Invalid file extension. Allowed: ' . implode(', ', $allowedExt)]);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid file extension. Allowed: ' . implode(', ', $allowedExt)]);
     }
 
     // Verify true MIME type instead of just extension spoofing
@@ -218,7 +244,7 @@ try {
         'image/webp'
     ];
     if (!in_array($mimeType, $allowedMimes, true)) {
-         respond(400, ['success' => false, 'message' => 'Invalid or spoofed file content type.']);
+         monitoring_respond(400, ['success' => false, 'message' => 'Invalid or spoofed file content type.']);
     }
 
     $safeBase = preg_replace('/[^a-zA-Z0-9_-]+/', '_', pathinfo($originalName, PATHINFO_FILENAME));
@@ -368,7 +394,7 @@ try {
         }
     }
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'message' => empty($existingDocuments) ? 'Document uploaded successfully.' : 'Document replaced successfully.',
         'document_id' => $newDocumentId,
@@ -390,5 +416,5 @@ try {
         @unlink($destPath);
     }
     error_log('client_upload_document error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

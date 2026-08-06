@@ -15,12 +15,6 @@ require_once __DIR__ . '/task_record_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -32,7 +26,7 @@ function resolveTaskCreatedByColumn(PDO $conn): ?string {
     }
 
     try {
-        $stmt = $conn->prepare('SHOW COLUMNS FROM `client_services` LIKE :column');
+        $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'client_services\' AND COLUMN_NAME LIKE :column LIMIT 1');
         $stmt->execute([':column' => 'created_by']);
         if ($stmt->fetch(PDO::FETCH_ASSOC)) {
             $cached = 'created_by';
@@ -54,7 +48,7 @@ function resolveTaskCreatedAtColumn(PDO $conn): ?string {
 
     foreach (['created_at', 'Created_at', 'date_created', 'created_on', 'timestamp'] as $column) {
         try {
-            $stmt = $conn->prepare('SHOW COLUMNS FROM `client_services` LIKE :column');
+            $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'client_services\' AND COLUMN_NAME LIKE :column LIMIT 1');
             $stmt->execute([':column' => $column]);
             if ($stmt->fetch(PDO::FETCH_ASSOC)) {
                 $cached = $column;
@@ -368,7 +362,7 @@ function resolveStatusId(PDO $conn, string $group, string $name, int $fallback):
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -379,7 +373,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $clientId = isset($data['client_id']) ? (int)$data['client_id'] : 0;
@@ -398,7 +392,7 @@ try {
     $deadlineInput = isset($data['deadline']) ? trim((string)$data['deadline']) : '';
 
     if ($clientId <= 0 || $title === '') {
-        respond(422, ['success' => false, 'message' => 'Client and title are required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Client and title are required']);
     }
 
     $checkClient = $conn->prepare(
@@ -410,7 +404,7 @@ try {
     $checkClient->execute([':cid' => $clientId]);
     $clientRow = $checkClient->fetch(PDO::FETCH_ASSOC);
     if (!$clientRow) {
-        respond(404, ['success' => false, 'message' => 'Client not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
     }
 
     if ($description === '') {
@@ -441,7 +435,7 @@ try {
 
     $service = monitoring_find_service_type($conn, $serviceNameInput, $serviceIdInput, true);
     if ($service === null) {
-        respond(500, ['success' => false, 'message' => 'No services configured']);
+        monitoring_respond(500, ['success' => false, 'message' => 'No services configured']);
     }
     $serviceId = (int)$service['id'];
     $serviceName = (string)$service['name'];
@@ -450,7 +444,7 @@ try {
 
     $serviceAccessState = monitoring_client_service_access_state($conn, $clientId);
     if (empty($serviceAccessState['business_registered']) && !monitoring_service_name_is_processing($serviceName)) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => monitoring_client_service_restriction_message(
                 false,
@@ -464,7 +458,7 @@ try {
     if ($accountantId > 0) {
         $assigneeUser = fetchTaskAssignableUser($conn, $accountantId);
         if ($assigneeUser === null) {
-            respond(422, ['success' => false, 'message' => 'Invalid accountant_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid accountant_id']);
         }
     } else {
         $accountantId = 0;
@@ -474,7 +468,7 @@ try {
     if ($partnerId > 0) {
         $partnerUser = fetchTaskAssignableUser($conn, $partnerId);
         if ($partnerUser === null) {
-            respond(422, ['success' => false, 'message' => 'Invalid partner_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid partner_id']);
         }
     } else {
         $partnerId = 0;
@@ -482,16 +476,16 @@ try {
 
     if ($assigneeUser !== null && isTaskSecretaryUser($assigneeUser)) {
         if ($partnerId <= 0) {
-            respond(422, ['success' => false, 'message' => 'Please select an accountant partner when assigning the task to a secretary.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Please select an accountant partner when assigning the task to a secretary.']);
         }
         if ($partnerId === $accountantId) {
-            respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
         }
         if ($partnerUser === null || !isTaskAccountantUser($partnerUser)) {
-            respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
         }
     } elseif ($assigneeUser !== null && isTaskAccountantUser($assigneeUser) && !taskUserAllowedForService($conn, $assigneeUser, $serviceId)) {
-        respond(422, ['success' => false, 'message' => 'The selected accountant does not have access to this service.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'The selected accountant does not have access to this service.']);
     } else {
         $partnerId = 0;
         $partnerUser = null;
@@ -521,7 +515,7 @@ try {
             $staffLabel = 'The selected staff member';
         }
 
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => $staffLabel . ' already has ' . $activeTasksBeforeCreate . ' active tasks and has reached the workload limit of ' . $workloadLimit . '. Please choose another accountant or secretary.',
             'workload_limit_reached' => true,
@@ -605,7 +599,7 @@ try {
         // Do not block task creation if deadline monitoring fails.
     }
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'id' => $taskId,
         'task' => [
@@ -640,5 +634,5 @@ try {
         $conn->rollBack();
     }
     error_log('task_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -7,14 +7,8 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -32,12 +26,12 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $paymentMethodId = isset($data['payment_type_id']) ? (int)$data['payment_type_id'] : 0;
     if ($paymentMethodId <= 0) {
-        respond(422, ['success' => false, 'message' => 'Payment method id is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Payment method id is required.']);
     }
 
     $methodStmt = $conn->prepare(
@@ -49,7 +43,7 @@ try {
     $methodStmt->execute([':id' => $paymentMethodId]);
     $existing = $methodStmt->fetch(PDO::FETCH_ASSOC);
     if (!$existing) {
-        respond(404, ['success' => false, 'message' => 'Payment method not found.']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Payment method not found.']);
     }
 
     $nextName = trim((string)($data['name'] ?? $data['payment_method_name'] ?? $existing['type_name'] ?? ''));
@@ -63,15 +57,15 @@ try {
         : !empty($existingConfig['disabled']);
 
     if ($nextName === '') {
-        respond(422, ['success' => false, 'message' => 'Payment method name is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Payment method name is required.']);
     }
 
     if (mb_strlen($nextName) > 50) {
-        respond(422, ['success' => false, 'message' => 'Payment method name must be 50 characters or fewer.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Payment method name must be 50 characters or fewer.']);
     }
 
     if (mb_strlen($description) > 255) {
-        respond(422, ['success' => false, 'message' => 'Description must be 255 characters or fewer.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Description must be 255 characters or fewer.']);
     }
 
     $duplicateStmt = $conn->prepare(
@@ -86,7 +80,7 @@ try {
         ':id' => $paymentMethodId,
     ]);
     if ($duplicateStmt->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'Another payment method already uses that name.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Another payment method already uses that name.']);
     }
 
     $updateStmt = $conn->prepare(
@@ -105,7 +99,7 @@ try {
         'disabled' => $disabled,
     ]);
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $disabled ? 'Payment method disabled successfully.' : 'Payment method updated successfully.',
         'payment_method' => [
@@ -117,5 +111,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('payment_method_update error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -14,19 +14,13 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
-function respond($code, $payload) {
-  http_response_code($code);
-  echo json_encode($payload);
-  exit;
-}
-
 $raw = file_get_contents('php://input');
 $data = json_decode($raw, true);
 if (!is_array($data)) $data = $_POST;
 
 $email = isset($data['email']) ? trim((string)$data['email']) : '';
 if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-  respond(400, ['success' => false, 'message' => 'Valid email is required.']);
+  monitoring_respond(400, ['success' => false, 'message' => 'Valid email is required.']);
 }
 
 $codeExpiresInSeconds = 5 * 60;
@@ -50,7 +44,7 @@ foreach ($_SESSION['pw_reset_limit'] as $e => $attempts) {
 
 if (isset($_SESSION['pw_reset_limit'][$email])) {
   if (count($_SESSION['pw_reset_limit'][$email]) >= $maxAttempts) {
-    respond(429, ['success' => false, 'message' => 'Too many password reset requests. Please try again later.']);
+    monitoring_respond(429, ['success' => false, 'message' => 'Too many password reset requests. Please try again later.']);
   }
 }
 $_SESSION['pw_reset_limit'][$email][] = $now;
@@ -63,7 +57,7 @@ try {
   $u = $stmt->fetch(PDO::FETCH_ASSOC);
   if (!$u) {
     // Do not reveal whether email exists.
-    respond(200, [
+    monitoring_respond(200, [
       'success' => true,
       'message' => 'If the email is registered, a code has been sent.',
       'code_expires_in_minutes' => $codeExpiresInMinutes,
@@ -72,14 +66,14 @@ try {
 
   $accountAccess = monitoring_fetch_account_access_status_by_email($conn, $email);
   if (!empty($accountAccess['is_inactive'])) {
-    respond(403, [
+    monitoring_respond(403, [
       'success' => false,
       'message' => monitoring_get_inactive_account_message(),
       'inactive_account' => true,
     ]);
   }
 } catch (Throwable $e) {
-  respond(500, ['success' => false, 'message' => 'Server error.']);
+  monitoring_respond(500, ['success' => false, 'message' => 'Server error.']);
 }
 
 // Generate a short-lived 6-digit code for the verification step.
@@ -106,7 +100,7 @@ $supportEmail = monitoring_get_system_support_email($conn);
 
 if (!$smtpUser || !$smtpPass) {
   error_log('SMTP not configured: user=' . ($smtpUser ? 'set' : 'missing') . ' pass=' . ($smtpPass ? 'set' : 'missing') . ' host=' . $smtpHost . ' port=' . $smtpPort);
-  respond(500, [
+  monitoring_respond(500, [
     'success' => false,
     'message' => 'Email service is not configured. Please contact the administrator.',
   ]);
@@ -174,10 +168,10 @@ try {
   $mail->send();
 } catch (Throwable $e) {
   // Do not leak SMTP details
-  respond(500, ['success' => false, 'message' => 'Failed to send email.']);
+  monitoring_respond(500, ['success' => false, 'message' => 'Failed to send email.']);
 }
 
-respond(200, [
+monitoring_respond(200, [
   'success' => true,
   'message' => 'If the email is registered, a code has been sent.',
   'code_expires_in_minutes' => $codeExpiresInMinutes,

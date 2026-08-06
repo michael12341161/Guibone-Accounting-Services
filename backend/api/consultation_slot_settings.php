@@ -7,12 +7,6 @@ require_once __DIR__ . '/consultation_slot_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 try {
     $sessionUser = monitoring_require_auth();
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -25,7 +19,7 @@ try {
 
         $settings = monitoring_load_consultation_slot_settings($conn);
 
-        respond(200, [
+        monitoring_respond(200, [
             'success' => true,
             'slots' => $settings['slots'],
             'blocked' => $settings['blocked'],
@@ -34,7 +28,7 @@ try {
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        respond(405, ['success' => false, 'message' => 'Method not allowed']);
+        monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
     }
 
     monitoring_require_roles([MONITORING_ROLE_ADMIN], $sessionUser);
@@ -42,16 +36,16 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $slotsInput = $data['slots'] ?? null;
     if (!is_array($slotsInput)) {
-        respond(422, ['success' => false, 'message' => 'slots must be an array']);
+        monitoring_respond(422, ['success' => false, 'message' => 'slots must be an array']);
     }
 
     if (count($slotsInput) > MONITORING_CONSULTATION_SLOT_LIMIT) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'Too many consultation times. Keep it under 500 entries.',
         ]);
@@ -61,10 +55,10 @@ try {
     // the times an admin already marked unavailable.
     $blockedInput = $data['blocked'] ?? null;
     if ($blockedInput !== null && !is_array($blockedInput)) {
-        respond(422, ['success' => false, 'message' => 'blocked must be an array']);
+        monitoring_respond(422, ['success' => false, 'message' => 'blocked must be an array']);
     }
     if (is_array($blockedInput) && count($blockedInput) > MONITORING_CONSULTATION_BLOCKED_LIMIT) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'Too many unavailable times. Keep it under 2000 entries.',
         ]);
@@ -74,10 +68,10 @@ try {
     // posting only `slots` must not throw away archived times.
     $archivedInput = $data['archived'] ?? null;
     if ($archivedInput !== null && !is_array($archivedInput)) {
-        respond(422, ['success' => false, 'message' => 'archived must be an array']);
+        monitoring_respond(422, ['success' => false, 'message' => 'archived must be an array']);
     }
     if (is_array($archivedInput) && count($archivedInput) > MONITORING_CONSULTATION_SLOT_LIMIT) {
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => 'Too many archived times. Keep it under 500 entries.',
         ]);
@@ -101,7 +95,7 @@ try {
         $normalizedArchived
     );
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => 'Consultation times saved successfully.',
         'slots' => $saved['slots'],
@@ -110,5 +104,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('consultation_slot_settings error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

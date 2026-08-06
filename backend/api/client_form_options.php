@@ -7,12 +7,6 @@ require_once __DIR__ . '/document_helpers.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function fetchSchemaOptions(PDO $conn, string $tableName, array $columns, string $sql): array {
     monitoring_require_schema_columns($conn, $tableName, $columns, 'client form options');
 
@@ -53,7 +47,7 @@ try {
          ORDER BY Document_type_ID ASC'
     );
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'business_types' => $businessTypes,
         'civil_status_types' => $civilStatusTypes,
@@ -61,5 +55,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('client_form_options error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

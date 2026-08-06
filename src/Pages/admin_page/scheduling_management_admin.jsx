@@ -12,6 +12,12 @@ import { useAuth } from "../../hooks/useAuth";
 import { formatDate, toIsoDate } from "../../utils/helpers";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
+// Imported under the names this page already used, so no call site changed.
+import {
+  REJECTED_CONSULTATION_STATUSES as REJECTED_STATUS_KEYS,
+  canRescheduleConsultation,
+  normalizeConsultationStatus as normalizeStatus,
+} from "../shared/consultation_status_helpers";
 import {
   CONSULTATION_BLOCK_ALL_DATES,
   DEFAULT_CONSULTATION_TIME_SLOTS,
@@ -25,38 +31,6 @@ import {
 
 const POLL_MS = AUTO_REFRESH_INTERVAL_MS;
 const PAGE_SIZE = 10;
-
-const normalizeStatus = (status) => {
-  const value = String(status ?? "").trim();
-  if (!value) return "Pending";
-
-  const lower = value.toLowerCase();
-  if (lower === "active") return "Approved";
-  if (lower === "pending") return "Pending";
-  if (lower === "approved") return "Approved";
-  // The consultation status row is stored as "Reject"; older data and other
-  // screens use decline/cancel wording for the same thing.
-  if (
-    lower === "reject" ||
-    lower === "rejected" ||
-    lower === "declined" ||
-    lower === "cancelled" ||
-    lower === "canceled"
-  ) {
-    return "Rejected";
-  }
-  if (lower === "reschedule" || lower === "rescheduled") return "Reschedule";
-  if (lower === "completed") return "Completed";
-  return value;
-};
-
-const REJECTED_STATUS_KEYS = new Set([
-  "rejected",
-  "reject",
-  "declined",
-  "cancelled",
-  "canceled",
-]);
 
 const getConsultationStatusSortRank = (status) => {
   const value = normalizeStatus(status).toLowerCase();
@@ -96,11 +70,6 @@ function canUpdateConsultationDecision(status) {
   // A rescheduled request is still awaiting a decision.
   const value = normalizeStatus(status).toLowerCase();
   return value === "pending" || value === "reschedule";
-}
-
-function canRescheduleConsultation(status) {
-  const value = normalizeStatus(status).toLowerCase();
-  return !REJECTED_STATUS_KEYS.has(value) && value !== "completed";
 }
 
 function getAvailableConsultationSlots(

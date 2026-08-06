@@ -9,12 +9,6 @@ require_once __DIR__ . '/payment_status_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function quoteIdentifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -138,7 +132,7 @@ function upsertDescriptionMetaLine(string $description, string $key, string $val
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -148,7 +142,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $appointmentId = isset($data['appointment_id']) ? (int)$data['appointment_id'] : 0;
@@ -159,19 +153,19 @@ try {
     $paymentStatusInput = trim((string)($data['payment_status'] ?? ''));
 
     if ($appointmentId <= 0) {
-        respond(422, ['success' => false, 'message' => 'appointment_id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'appointment_id is required']);
     }
     if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-        respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
+        monitoring_respond(422, ['success' => false, 'message' => 'date must be YYYY-MM-DD']);
     }
     if ($time === '' || !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $time)) {
-        respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
+        monitoring_respond(422, ['success' => false, 'message' => 'time must be HH:MM or HH:MM:SS']);
     }
     if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
         $time = substr($time, 0, 5);
     }
     if ($meetingType !== '' && !in_array($meetingType, ['Online', 'Onsite'], true)) {
-        respond(422, ['success' => false, 'message' => 'meeting_type must be Online or Onsite']);
+        monitoring_respond(422, ['success' => false, 'message' => 'meeting_type must be Online or Onsite']);
     }
 
     $descriptionColumnExists = appointmentHasDescriptionColumn($conn);
@@ -193,7 +187,7 @@ try {
     $check->execute([':id' => $appointmentId]);
     $appointmentRow = $check->fetch(PDO::FETCH_ASSOC);
     if (!$appointmentRow) {
-        respond(404, ['success' => false, 'message' => 'Appointment not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Appointment not found']);
     }
 
     monitoring_require_client_access((int)($appointmentRow['Client_ID'] ?? 0), [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY]);
@@ -206,7 +200,7 @@ try {
     $isEditableAppointment =
         $isPendingAppointment || in_array($currentStatus, ['reschedule', 'rescheduled'], true);
     if (!$isEditableAppointment) {
-        respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be edited.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'Only pending or rescheduled appointments can be edited.']);
     }
 
     $duplicate = $conn->prepare(
@@ -227,7 +221,7 @@ try {
         ':rejected_status_id' => resolveRejectedAppointmentStatusId($conn),
     ]);
     if ($duplicate->fetchColumn()) {
-        respond(409, ['success' => false, 'message' => 'An appointment for this service and date already exists.']);
+        monitoring_respond(409, ['success' => false, 'message' => 'An appointment for this service and date already exists.']);
     }
 
     $nextPaymentStatus = null;
@@ -235,12 +229,12 @@ try {
     if ($paymentStatusInput !== '') {
         $nextPaymentStatus = resolvePaymentStatusRecord($conn, $paymentStatusInput);
         if ($nextPaymentStatus === null) {
-            respond(422, ['success' => false, 'message' => 'Unsupported payment status.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Unsupported payment status.']);
         }
 
         $latestPaymentRow = fetchLatestPaymentRecordByAppointment($conn, $appointmentId);
         if ($latestPaymentRow === null) {
-            respond(409, ['success' => false, 'message' => 'No payment record exists for this appointment yet.']);
+            monitoring_respond(409, ['success' => false, 'message' => 'No payment record exists for this appointment yet.']);
         }
     }
 
@@ -304,7 +298,7 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'message' => $nextPaymentStatus !== null
             ? 'Appointment and payment status updated successfully.'
@@ -316,5 +310,5 @@ try {
         $conn->rollBack();
     }
     error_log('appointment_update error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

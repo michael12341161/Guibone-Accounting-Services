@@ -14,12 +14,6 @@ const CHANGE_LONG_POLL_MAX_SECONDS = 25;
 /** Gap between counter reads while holding. Sets the floor on change latency. */
 const CHANGE_LONG_POLL_SLEEP_US = 1000000;
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function change_quote_identifier(string $name): string {
     return '`' . str_replace('`', '``', $name) . '`';
 }
@@ -785,7 +779,16 @@ function change_announcement_resource(PDO $conn, array $user): array {
 
 try {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-        respond(405, ['success' => false, 'message' => 'Method not allowed']);
+        monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    }
+
+    // A held request writes its Set-Cookie now and answers up to 25 seconds later.
+    // Logging out inside that window and then receiving this response re-plants the
+    // auth cookie the logout just cleared, so a holding request refreshes nothing.
+    // It carries X-Monitoring-Activity: passive anyway, so it was never extending
+    // the session; the 15s heartbeat is what keeps the cookie current.
+    if (change_positive_int_query('wait') > 0) {
+        monitoring_suppress_jwt_refresh(true);
     }
 
     $sessionUser = monitoring_require_auth();
@@ -898,7 +901,7 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'resources' => $result,
         'token' => $token,
@@ -908,5 +911,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('system_changes error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

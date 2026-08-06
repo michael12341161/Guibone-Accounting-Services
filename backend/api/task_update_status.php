@@ -13,12 +13,6 @@ require_once __DIR__ . '/task_record_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 function resolveStatusId(PDO $conn, string $group, string $name, int $fallback): int {
     $stmt = $conn->prepare(
         'SELECT Status_id
@@ -207,7 +201,7 @@ function normalizeTaskStatus(string $statusName, string $description): string {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -218,12 +212,12 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $taskId = isset($data['task_id']) ? (int)$data['task_id'] : 0;
     if ($taskId <= 0) {
-        respond(422, ['success' => false, 'message' => 'task_id is required']);
+        monitoring_respond(422, ['success' => false, 'message' => 'task_id is required']);
     }
 
     $statusInput = isset($data['status']) ? trim((string)$data['status']) : '';
@@ -241,12 +235,12 @@ try {
     $hasStatus = $statusInput !== '';
 
     if (!$hasAccountant && !$hasPartner && !$hasClient && !$hasService && !$hasDeadline && !$hasDescription && !$hasProgressAdd && !$hasStatus) {
-        respond(422, ['success' => false, 'message' => 'No update fields were provided']);
+        monitoring_respond(422, ['success' => false, 'message' => 'No update fields were provided']);
     }
 
     $task = fetchTask($conn, $taskId);
     if (!$task) {
-        respond(404, ['success' => false, 'message' => 'Task not found']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Task not found']);
     }
 
     if (monitoring_user_has_any_role($sessionUser, [MONITORING_ROLE_ACCOUNTANT])) {
@@ -280,7 +274,7 @@ try {
             $nextAssigneeUser = fetchTaskAssignableUser($conn, $nextAssigneeId);
             if ($nextAssigneeUser === null) {
                 $conn->rollBack();
-                respond(422, ['success' => false, 'message' => 'Invalid accountant_id']);
+                monitoring_respond(422, ['success' => false, 'message' => 'Invalid accountant_id']);
             }
         }
         $updTaskUser = $conn->prepare('UPDATE client_services SET User_ID = :uid WHERE Client_services_ID = :id');
@@ -297,7 +291,7 @@ try {
         $nextPartnerUser = fetchTaskAssignableUser($conn, $nextPartnerId);
         if ($nextPartnerUser === null) {
             $conn->rollBack();
-            respond(422, ['success' => false, 'message' => 'Invalid partner_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid partner_id']);
         }
     } else {
         $nextPartnerId = 0;
@@ -306,15 +300,15 @@ try {
     if ($nextAssigneeUser !== null && isTaskSecretaryUser($nextAssigneeUser)) {
         if ($nextPartnerId <= 0) {
             $conn->rollBack();
-            respond(422, ['success' => false, 'message' => 'Please select an accountant partner when assigning the task to a secretary.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Please select an accountant partner when assigning the task to a secretary.']);
         }
         if ($nextPartnerId === $nextAssigneeId) {
             $conn->rollBack();
-            respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
         }
         if ($nextPartnerUser === null || !isTaskAccountantUser($nextPartnerUser)) {
             $conn->rollBack();
-            respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
         }
     } else {
         $nextPartnerId = 0;
@@ -325,13 +319,13 @@ try {
         $newClientId = (int)$data['client_id'];
         if ($newClientId <= 0) {
             $conn->rollBack();
-            respond(422, ['success' => false, 'message' => 'Invalid client_id']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid client_id']);
         }
         $checkClient = $conn->prepare('SELECT Client_ID FROM client WHERE Client_ID = :id LIMIT 1');
         $checkClient->execute([':id' => $newClientId]);
         if (!$checkClient->fetchColumn()) {
             $conn->rollBack();
-            respond(404, ['success' => false, 'message' => 'Client not found']);
+            monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
         }
         $updClient = $conn->prepare('UPDATE client_services SET Client_ID = :cid WHERE Client_services_ID = :id');
         $updClient->execute([':cid' => $newClientId, ':id' => $taskId]);
@@ -343,7 +337,7 @@ try {
         $service = monitoring_find_service_type($conn, $serviceName, isset($data['service_id']) ? (int)$data['service_id'] : 0, false);
         if ($service === null) {
             $conn->rollBack();
-            respond(422, ['success' => false, 'message' => 'Invalid service. Select a service from the list.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid service. Select a service from the list.']);
         }
         $newServiceId = (int)$service['id'];
 
@@ -429,7 +423,7 @@ try {
             $serviceFromStatus = monitoring_find_service_type($conn, $statusInput, 0, false);
             if ($serviceFromStatus === null) {
                 $conn->rollBack();
-                respond(422, ['success' => false, 'message' => 'Invalid status']);
+                monitoring_respond(422, ['success' => false, 'message' => 'Invalid status']);
             }
             $serviceIdFromStatus = (int)$serviceFromStatus['id'];
             $updTaskService = $conn->prepare('UPDATE client_services SET Services_type_Id = :sid WHERE Client_services_ID = :id');
@@ -466,7 +460,7 @@ try {
         && !monitoring_service_name_is_processing($currentServiceName)
     ) {
         $conn->rollBack();
-        respond(422, [
+        monitoring_respond(422, [
             'success' => false,
             'message' => monitoring_client_service_restriction_message(
                 false,
@@ -498,7 +492,7 @@ try {
 
     $updated = fetchTask($conn, $taskId);
     if (!$updated) {
-        respond(404, ['success' => false, 'message' => 'Task not found after update']);
+        monitoring_respond(404, ['success' => false, 'message' => 'Task not found after update']);
     }
 
     $descriptionOut = (string)$updated['description'];
@@ -532,7 +526,7 @@ try {
         }
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'task' => [
             'id' => isset($updated['id']) ? (int)$updated['id'] : null,
@@ -564,5 +558,5 @@ try {
         $conn->rollBack();
     }
     error_log('task_update_status error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

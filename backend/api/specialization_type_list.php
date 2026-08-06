@@ -9,19 +9,24 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    monitoring_require_role_or_module_access($conn, [MONITORING_ROLE_ADMIN], 'user-management');
+    // 'tasks' as well as 'user-management': the task boards need this catalogue
+    // to decide who may be assigned a service, because a specialization that has
+    // been disabled must stop matching. The secretary board has 'tasks' but not
+    // 'user-management', and without this it could not make that check at all.
+    //
+    // Nothing is widened by much - the payload is specialization names and the
+    // service names they cover, both of which anyone with 'tasks' already sees
+    // in the service picker and the assignee list.
+    monitoring_require_role_or_any_module_access($conn, [MONITORING_ROLE_ADMIN], [
+        ['module' => 'user-management', 'action' => null],
+        ['module' => 'tasks', 'action' => null],
+    ]);
     monitoring_service_type_require_schema($conn, 'service');
     $includeDisabled = !empty($_GET['include_disabled']);
 
@@ -84,12 +89,12 @@ try {
         ];
     }
 
-    respond(200, [
+    monitoring_respond(200, [
         'success' => true,
         'specialization_types' => $specializations,
         'services' => $services,
     ]);
 } catch (Throwable $e) {
     error_log('specialization_type_list error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

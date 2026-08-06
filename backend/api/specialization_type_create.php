@@ -7,14 +7,8 @@ require_once __DIR__ . '/management_catalog_settings_helper.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
-function respond($code, $payload) {
-    http_response_code($code);
-    echo json_encode($payload);
-    exit;
-}
-
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-    respond(405, ['success' => false, 'message' => 'Method not allowed']);
+    monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
 }
 
 try {
@@ -26,7 +20,7 @@ try {
     $raw = file_get_contents('php://input');
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
+        monitoring_respond(400, ['success' => false, 'message' => 'Invalid JSON payload']);
     }
 
     $name = trim((string)($data['name'] ?? $data['specialization_name'] ?? ''));
@@ -35,10 +29,10 @@ try {
     })));
 
     if ($name === '') {
-        respond(422, ['success' => false, 'message' => 'Specialization name is required.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Specialization name is required.']);
     }
     if (mb_strlen($name) > 150) {
-        respond(422, ['success' => false, 'message' => 'Specialization name must be 150 characters or fewer.']);
+        monitoring_respond(422, ['success' => false, 'message' => 'Specialization name must be 150 characters or fewer.']);
     }
 
     if (!empty($serviceIds)) {
@@ -50,7 +44,7 @@ try {
         $expectedIds = $serviceIds;
         sort($expectedIds);
         if ($foundServiceIds !== $expectedIds) {
-            respond(422, ['success' => false, 'message' => 'One or more selected services are invalid.']);
+            monitoring_respond(422, ['success' => false, 'message' => 'One or more selected services are invalid.']);
         }
     }
 
@@ -63,7 +57,7 @@ try {
     $checkStmt->execute([':name' => $name]);
     $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
     if ($existing) {
-        respond(409, [
+        monitoring_respond(409, [
             'success' => false,
             'message' => 'Specialization already exists.',
             'specialization' => [
@@ -82,7 +76,7 @@ try {
         'service_ids' => $serviceIds,
     ]);
 
-    respond(201, [
+    monitoring_respond(201, [
         'success' => true,
         'message' => 'Specialization added successfully.',
         'specialization' => [
@@ -94,5 +88,5 @@ try {
     ]);
 } catch (Throwable $e) {
     error_log('specialization_type_create error: ' . $e->getMessage());
-    respond(500, ['success' => false, 'message' => 'Server error']);
+    monitoring_respond(500, ['success' => false, 'message' => 'Server error']);
 }

@@ -13,7 +13,7 @@ if (!function_exists('monitoring_quote_identifier')) {
 if (!function_exists('monitoring_table_exists')) {
     function monitoring_table_exists(PDO $conn, string $tableName): bool {
         try {
-            $stmt = $conn->prepare('SHOW TABLES LIKE :table_name');
+            $stmt = $conn->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE :table_name LIMIT 1');
             $stmt->execute([':table_name' => $tableName]);
             return (bool)$stmt->fetchColumn();
         } catch (Throwable $__) {
@@ -25,9 +25,9 @@ if (!function_exists('monitoring_table_exists')) {
 if (!function_exists('monitoring_column_exists')) {
     function monitoring_column_exists(PDO $conn, string $tableName, string $columnName): bool {
         try {
-            $sql = 'SHOW COLUMNS FROM ' . monitoring_quote_identifier($tableName) . ' LIKE :column_name';
+            $sql = 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME LIKE :column_name LIMIT 1';
             $stmt = $conn->prepare($sql);
-            $stmt->execute([':column_name' => $columnName]);
+            $stmt->execute([':table_name' => $tableName, ':column_name' => $columnName]);
             return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable $__) {
             return false;
