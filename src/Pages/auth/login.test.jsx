@@ -53,10 +53,9 @@ jest.mock("../../utils/remembered_login", () => ({
 jest.mock("../../utils/login_background_preload", () => ({ loginBackgroundImage: "" }));
 
 /**
- * Both modals are stubbed, and not only to keep the test focused: the sign-up
- * modal statically pulls in `sign_up.jsx` -> `BusinessAddressMapSelector` ->
- * `react-leaflet`, which ships ESM that CRA's jest config does not transform.
- * Rendering the login page in a test is impossible without cutting that chain.
+ * Both modals are stubbed to keep the test focused on the login form. The
+ * sign-up modal in particular reaches the 42k-row address dataset, which is a
+ * lot of parsing for assertions that never look at it.
  */
 jest.mock("../../components/auth/SignUpModal", () => () => null);
 jest.mock("./forgot_password", () => () => null);

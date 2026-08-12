@@ -20,7 +20,7 @@ import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { useWorkspacePrefix } from "../../hooks/useWorkspacePrefix";
-import { useErrorToastState } from "../../utils/feedback";
+import { showInfoToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import { getTaskDeadlineState } from "../../utils/task_deadline";
 import { Pagination } from "../../components/UI/pagination";
 import { usePagination } from "../../hooks/usePagination";
@@ -795,8 +795,20 @@ export default function WorkUpdatePage({ scope: scopeName = "admin" }) {
     setTasks((prev) => (prev || []).map((t) => (String(t.id) === String(id) ? { ...t, status: "Done" } : t)));
 
     try {
-      await api.post("task_update_status.php", { task_id: id, status: "Done" });
+      const res = await api.post("task_update_status.php", { task_id: id, status: "Done" });
       await refresh({ silent: true, force: true });
+
+      // Surface what actually reached the client. Marking a task done sends the
+      // client an email, and silence here is how "did they get told?" turns into
+      // a question nobody can answer from the screen.
+      const notice = res?.data?.completion_email || res?.data?.certificate;
+      if (notice?.sent) {
+        showSuccessToast("Task completed. The client has been emailed.");
+      } else if (notice?.message) {
+        showInfoToast({ title: "Task completed", description: notice.message });
+      } else {
+        showSuccessToast("Task completed.");
+      }
     } catch (e) {
       setTasks((prev) => (prev || []).map((t) => (String(t.id) === String(id) ? { ...t, status: prevStatus } : t)));
       setError(e?.response?.data?.message || e?.message || "Failed to update status.");

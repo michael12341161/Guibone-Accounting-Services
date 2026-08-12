@@ -259,6 +259,61 @@ export function formatDateTime(value, options = DEFAULT_DATE_TIME_OPTIONS, fallb
   return hasExplicitTime(value) ? `${dateLabel} and ${formatTimeLabel(date)}` : dateLabel;
 }
 
+const RELATIVE_MINUTE_MS = 60 * 1000;
+const RELATIVE_HOUR_MS = 60 * RELATIVE_MINUTE_MS;
+const RELATIVE_DAY_MS = 24 * RELATIVE_HOUR_MS;
+
+const SHORT_DATE_OPTIONS = Object.freeze({
+  month: "short",
+  day: "numeric",
+});
+
+/**
+ * An age for anything from the last day - "just now", "5 mins ago", "3 hrs ago"
+ * - and the plain date ("Aug 6, 2026") for anything older. Recent entries are
+ * read as "how long ago", while older ones only need to say which day.
+ *
+ * `now` is injectable so callers can tick it and tests can pin it.
+ *
+ * `omitCurrentYear` drops the year from same-year dates ("Aug 6"), for places
+ * like chat where the year is noise. A different year still shows it, so an old
+ * message can never be mistaken for a recent one.
+ */
+export function formatRelativeDateTime(
+  value,
+  now = Date.now(),
+  fallback = "-",
+  { omitCurrentYear = false } = {}
+) {
+  const date = parseDate(value);
+  if (!date) {
+    return fallback;
+  }
+
+  // Negative elapsed falls in here too: a browser clock a minute ahead of the
+  // server must read as "just now", never as a time in the future.
+  const elapsed = now - date.getTime();
+  if (elapsed < RELATIVE_MINUTE_MS) {
+    return "just now";
+  }
+
+  if (elapsed < RELATIVE_HOUR_MS) {
+    const minutes = Math.floor(elapsed / RELATIVE_MINUTE_MS);
+    return `${minutes} min${minutes === 1 ? "" : "s"} ago`;
+  }
+
+  if (elapsed < RELATIVE_DAY_MS) {
+    const hours = Math.floor(elapsed / RELATIVE_HOUR_MS);
+    return `${hours} hr${hours === 1 ? "" : "s"} ago`;
+  }
+
+  const isCurrentYear = date.getFullYear() === new Date(now).getFullYear();
+  return formatDateLabel(
+    date,
+    omitCurrentYear && isCurrentYear ? SHORT_DATE_OPTIONS : DEFAULT_DATE_OPTIONS
+  );
+}
+
 export function toIsoDate(value) {
   const date = parseDate(value);
   if (!date) {
@@ -269,6 +324,16 @@ export function toIsoDate(value) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Today as `YYYY-MM-DD`, for the `min` of a date input.
+ *
+ * Local time via toIsoDate, not `toISOString`, which is UTC and hands a
+ * Philippine user yesterday's date for most of the evening.
+ */
+export function getTodayDateValue() {
+  return toIsoDate(new Date());
 }
 
 export function getUserRole(user) {

@@ -1276,12 +1276,12 @@ export const DEFAULT_SECURITY_SETTINGS = Object.freeze({
   sessionTimeoutMinutes: 30,
   lockoutAttempts: 5,
   lockoutDurationMinutes: 15,
+  lockoutBlockThreshold: 2,
   loginVerificationEnabled: true,
 });
 
 export const DEFAULT_SYSTEM_CONFIGURATION = Object.freeze({
   companyName: "Guibone Accounting Services (GAS)",
-  appBaseUrl: "",
   allowClientSelfSignup: true,
   allowClientAppointments: true,
   allowClientConsultations: true,
@@ -1418,6 +1418,10 @@ export function normalizeSecuritySettings(input) {
       source.lockoutDurationMinutes,
       DEFAULT_SECURITY_SETTINGS.lockoutDurationMinutes
     ),
+    lockoutBlockThreshold: parseIntegerSetting(
+      source.lockoutBlockThreshold,
+      DEFAULT_SECURITY_SETTINGS.lockoutBlockThreshold
+    ),
     loginVerificationEnabled: parseBooleanSetting(
       source.loginVerificationEnabled,
       DEFAULT_SECURITY_SETTINGS.loginVerificationEnabled
@@ -1430,7 +1434,6 @@ export function normalizeSystemConfiguration(input) {
 
   return {
     companyName: parseStringSetting(source.companyName, DEFAULT_SYSTEM_CONFIGURATION.companyName),
-    appBaseUrl: String(source.appBaseUrl ?? "").trim(),
     allowClientSelfSignup: parseBooleanSetting(
       source.allowClientSelfSignup,
       DEFAULT_SYSTEM_CONFIGURATION.allowClientSelfSignup
@@ -1547,6 +1550,37 @@ export async function saveSecuritySettings(settings, config = {}) {
       settings: normalizeSecuritySettings(response?.data?.settings),
     },
   };
+}
+
+/** Accounts currently locked out by the failed-attempt rule. Admin only. */
+export async function fetchLockedAccounts(config = {}) {
+  const response = await api.get("user_list.php", {
+    ...config,
+    params: {
+      ...(config?.params || {}),
+      scope: "locked_accounts",
+    },
+  });
+
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      accounts: Array.isArray(response?.data?.accounts) ? response.data.accounts : [],
+    },
+  };
+}
+
+/** Clears a lockout before it expires on its own. */
+export async function unlockUserAccount(userId, config = {}) {
+  return api.post(
+    "user_update.php",
+    {
+      action: "unlock_account",
+      user_id: userId,
+    },
+    config
+  );
 }
 
 export async function fetchSystemConfiguration(config = {}) {

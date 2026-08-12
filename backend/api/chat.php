@@ -8,6 +8,9 @@ require_once __DIR__ . '/module_permission_store.php';
 
 monitoring_bootstrap_api(['GET', 'POST', 'OPTIONS']);
 
+// Must stay in sync with MESSAGE_MAX_LENGTH in src/bubble_chat/bubble_chat.jsx.
+const CHAT_MESSAGE_MAX_LENGTH = 160;
+
 function quoteIdentifier(string $name): string
 {
     return '`' . str_replace('`', '``', $name) . '`';
@@ -793,6 +796,17 @@ try {
 
         if ($message === '') {
             monitoring_respond(400, ['success' => false, 'message' => 'Message is required']);
+        }
+
+        // The composer caps typing at the same limit, but that is only the UI -
+        // anything posting straight at this endpoint has to be held to it too.
+        // Counted in characters, not bytes, so an accented or emoji-bearing
+        // message is measured the way the user sees it.
+        if (mb_strlen($message, 'UTF-8') > CHAT_MESSAGE_MAX_LENGTH) {
+            monitoring_respond(422, [
+                'success' => false,
+                'message' => 'Message must be ' . CHAT_MESSAGE_MAX_LENGTH . ' characters or fewer.',
+            ]);
         }
 
         $senderType = inferSenderType($conn, $currentUserId);

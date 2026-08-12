@@ -7,6 +7,7 @@ import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../components/auto/a
 import { api } from "../services/api";
 import { fetchPhilippinePublicHolidays, getCalendarYearsFromRange } from "../services/publicHolidays";
 import { normalizeTaskStatusLabel } from "../utils/task_deadline";
+import { stripTaskMetaLines } from "../Pages/shared/task_step_helpers";
 import { formatDate } from "../utils/helpers";
 import {
   ANNOUNCEMENT_AUDIENCE,
@@ -189,9 +190,9 @@ function extractProgressValue(descriptionRaw) {
 }
 
 function cleanTaskDescription(descriptionRaw) {
-  let next = String(descriptionRaw || "");
-  next = next.replace(/^\s*\[(Progress|Priority|Deadline|StepDone|StepPending|PartnerId|PartnerName|CreatedAt|Archived|SecretaryArchived)\]\s*.*$/gim, "");
-  next = next.replace(/^\s*\[(StepCompletedAt|StepRemark|StepRemarkAt|StepReadAt|StepContinueAt|StepActivity)\s+\d+\]\s*.*$/gim, "");
+  // This copy carried [PartnerId]/[PartnerName] but was missing [Done],
+  // [Appointment_ID] and [Declined reason]; the shared list covers all of them.
+  let next = stripTaskMetaLines(descriptionRaw);
   next = next.replace(/^\s*Step\s+\d+(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*.*$/gim, "");
 
   return next

@@ -8,6 +8,8 @@ require_once __DIR__ . '/status_helpers.php';
 require_once __DIR__ . '/account_status_helpers.php';
 require_once __DIR__ . '/audit_logs_helper.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
+require_once __DIR__ . '/../security_event_spool.php';
+require_once __DIR__ . '/security_alert_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -46,6 +48,7 @@ try {
     $securitySettings = monitoring_get_security_settings($conn);
     $lockoutAttempts = max(1, (int)$securitySettings['lockoutAttempts']);
     $lockoutDurationMinutes = max(1, (int)$securitySettings['lockoutDurationMinutes']);
+    $lockoutBlockThreshold = max(0, (int)$securitySettings['lockoutBlockThreshold']);
     $passwordExpiryDays = max(0, (int)$securitySettings['passwordExpiryDays']);
 
     $profileImageSelect = "CASE
@@ -60,6 +63,8 @@ try {
                 u.Password_changed_at AS Password_changed_at,
                 u.Failed_login_attempts AS Failed_login_attempts,
                 u.Locked_until AS Locked_until,
+                u.Lockout_count AS Lockout_count,
+                u.Account_blocked AS Account_blocked,
                 u.Force_password_reset AS Force_password_reset,
                 u.Role_id AS Role_ID,
                 u.Employment_status_id AS Employment_Status_ID,
@@ -97,20 +102,57 @@ try {
 
     if (!$user) {
         monitoring_write_audit_log($conn, null, 'Failed login attempt', $auditContext);
+
+        // Counted rather than notified. A single attempt on an address with no
+        // account is almost always a typo; a run of them is enumeration, and
+        // only the aggregate can tell the two apart. security_alert_monitor.php
+        // reports the window once it crosses the threshold.
+        try {
+            monitoring_security_spool_record('unknown_login', $email, $email);
+        } catch (Throwable $spoolError) {
+            error_log('Unknown-account login not recorded: ' . $spoolError->getMessage());
+        }
+
         echo json_encode(['success' => false, 'message' => 'Incorrect email or password']);
         exit;
     }
 
     $userId = (int)$user['User_ID'];
+
+    // A block is the end of the line for repeated lockouts: it outlives the
+    // lockout duration and only an administrator can lift it, so it is checked
+    // before the time-based lock below.
+    if (!empty($user['Account_blocked'])) {
+        monitoring_write_audit_log($conn, $userId, 'Blocked login attempt on blocked account', $auditContext);
+        echo json_encode([
+            'success' => false,
+            'message' => monitoring_blocked_account_message($conn, $lockoutBlockThreshold),
+            'account_blocked' => true,
+            'account_locked' => true,
+        ]);
+        exit;
+    }
+
     $lockedUntilRaw = trim((string)($user['Locked_until'] ?? ''));
     if ($lockedUntilRaw !== '') {
         $lockedUntilTimestamp = strtotime($lockedUntilRaw);
         if ($lockedUntilTimestamp !== false && $lockedUntilTimestamp > time()) {
+            // Sent as a remaining count, not just a timestamp: the lock is
+            // written and judged by PHP's clock, so a browser (or database) on a
+            // different clock cannot count it down from the date alone.
+            $secondsRemaining = $lockedUntilTimestamp - time();
             monitoring_write_audit_log($conn, $userId, 'Blocked login attempt on locked account', $auditContext);
             echo json_encode([
                 'success' => false,
-                'message' => 'Account locked due to too many failed login attempts. Try again later.',
+                'message' => monitoring_locked_account_message(
+                    $conn,
+                    $lockoutAttempts,
+                    $lockoutDurationMinutes,
+                    $secondsRemaining
+                ),
                 'locked_until' => $lockedUntilRaw,
+                'lockout_seconds_remaining' => $secondsRemaining,
+                'account_locked' => true,
             ]);
             exit;
         }
@@ -141,25 +183,96 @@ try {
         $failedAttempts = isset($user['Failed_login_attempts']) ? (int)$user['Failed_login_attempts'] : 0;
         $nextFailedAttempts = $failedAttempts + 1;
 
-        if ($nextFailedAttempts >= $lockoutAttempts) {
-            $lockedUntilValue = date('Y-m-d H:i:s', time() + ($lockoutDurationMinutes * 60));
+        // "Lockout After Failed Attempts" is the number of failures the account is
+        // allowed. With the setting at 5, attempts 1-5 are refused as bad
+        // credentials and the 6th locks the account.
+        if ($nextFailedAttempts > $lockoutAttempts) {
+            // "Block Account After Lockout Durations" is the number of lockout
+            // durations the account is allowed, the same way lockoutAttempts
+            // counts allowed failures. At 2 the account may serve two 15-minute
+            // lockouts; the 3rd blocks it outright and no duration is written,
+            // because waiting no longer restores access.
+            $lockoutCount = (int)($user['Lockout_count'] ?? 0) + 1;
+            $shouldBlock = $lockoutBlockThreshold > 0 && $lockoutCount > $lockoutBlockThreshold;
+            $lockedUntilValue = $shouldBlock
+                ? null
+                : date('Y-m-d H:i:s', time() + ($lockoutDurationMinutes * 60));
+
             $lockStmt = $conn->prepare(
                 'UPDATE user
                  SET Failed_login_attempts = :attempts,
-                     Locked_until = :locked_until
+                     Locked_until = :locked_until,
+                     Lockout_count = :lockout_count,
+                     Account_blocked = :account_blocked
                  WHERE User_id = :id'
             );
             $lockStmt->execute([
                 ':attempts' => $nextFailedAttempts,
                 ':locked_until' => $lockedUntilValue,
+                ':lockout_count' => $lockoutCount,
+                ':account_blocked' => $shouldBlock ? 1 : 0,
                 ':id' => $userId,
             ]);
-            monitoring_write_audit_log($conn, $userId, 'Account locked after failed login attempts', $auditContext);
+            monitoring_write_audit_log(
+                $conn,
+                $userId,
+                $shouldBlock
+                    ? 'Account blocked after repeated lockouts'
+                    : 'Account locked after failed login attempts',
+                $auditContext
+            );
+
+            // Notified directly rather than spooled: this branch only runs on the
+            // exact attempt that trips the lock, so it is already rare, and an
+            // administrator wants to hear about a blocked account immediately.
+            // Fenced because the sign-in must still be refused correctly even if
+            // no administrator can be reached.
+            try {
+                $lockedAccount = [
+                    'user_id' => $userId,
+                    'email' => (string)($user['Email'] ?? ''),
+                    'username' => (string)($user['Username'] ?? ''),
+                    'first_name' => (string)($user['First_name'] ?? ''),
+                    'last_name' => (string)($user['Last_name'] ?? ''),
+                ];
+                $attemptIp = monitoring_get_request_ip_address();
+
+                if ($shouldBlock) {
+                    monitoring_security_alert_notify_admins(
+                        $conn,
+                        MONITORING_SECURITY_ALERT_ACCOUNT_BLOCKED . ':' . $userId,
+                        monitoring_security_alert_account_blocked_message($lockedAccount, $lockoutCount, $attemptIp)
+                    );
+                } else {
+                    monitoring_security_alert_notify_admins(
+                        $conn,
+                        MONITORING_SECURITY_ALERT_ACCOUNT_LOCKED . ':' . $userId,
+                        monitoring_security_alert_account_locked_message(
+                            $lockedAccount,
+                            $nextFailedAttempts,
+                            $lockoutDurationMinutes,
+                            $attemptIp
+                        )
+                    );
+                }
+            } catch (Throwable $alertError) {
+                error_log('Account lockout alert failed: ' . $alertError->getMessage());
+            }
 
             echo json_encode([
                 'success' => false,
-                'message' => 'Account locked due to too many failed login attempts. Try again later.',
+                'message' => $shouldBlock
+                    ? monitoring_blocked_account_message($conn, $lockoutBlockThreshold)
+                    : monitoring_locked_account_message(
+                        $conn,
+                        $lockoutAttempts,
+                        $lockoutDurationMinutes,
+                        $lockoutDurationMinutes * 60
+                    ),
                 'locked_until' => $lockedUntilValue,
+                'lockout_seconds_remaining' => $shouldBlock ? null : $lockoutDurationMinutes * 60,
+                'account_blocked' => $shouldBlock,
+                'account_locked' => true,
             ]);
             exit;
         }
@@ -180,10 +293,13 @@ try {
         exit;
     }
 
+    // A successful sign-in clears the lockout history too, so the block counts
+    // repeated lockout durations rather than every one the account has ever had.
     $resetFailedLoginStmt = $conn->prepare(
         'UPDATE user
          SET Failed_login_attempts = 0,
-             Locked_until = NULL
+             Locked_until = NULL,
+             Lockout_count = 0
          WHERE User_id = :id'
     );
     $resetFailedLoginStmt->execute([':id' => $userId]);

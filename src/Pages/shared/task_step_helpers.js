@@ -12,7 +12,11 @@ import { cloneBundleSteps as cloneServiceBundleSteps } from "../../utils/service
 // NOT extracted, because the copies genuinely differ between pages and merging
 // them would be a behavioural change rather than a refactor:
 //   - `isTaskArchived`   - each page recognises a different archive tag
-//   - `cleanDescription` - each page strips a different set of meta lines
+//   - `cleanDescription` - the copies assemble their output differently (one
+//                          joins surviving lines with a space, the others keep
+//                          the line breaks), so the functions stay separate.
+//                          WHICH tags count as metadata is not part of that
+//                          difference and is shared below.
 //   - `statusStyle`      - the status palettes differ per page
 //   - `StatusBadge`      - byte-identical in three pages, but it CALLS
 //                          `statusStyle`. Sharing it would silently repaint two
@@ -32,6 +36,70 @@ export const PROGRESS_RE = /^\s*\[Progress\]\s*(\d{1,3})\s*$/i;
 export const SECRETARY_ARCHIVED_TAG_RE = /^\s*\[SecretaryArchived\]\s*(?:1|true|yes)?\s*$/i;
 
 export const ADMIN_ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
+
+/**
+ * Every bracketed tag written into a task description as machine metadata
+ * rather than as text a person should read.
+ *
+ * One list, because it used to be four. `[PartnerId]` and `[PartnerName]`
+ * arrived with the partner-accountant feature and were added to only one of the
+ * four copies, so the other three rendered
+ * "[PartnerId] 36 [PartnerName] Roberth Namoc" straight into the UI. A tag added
+ * here is now hidden on every screen at once.
+ */
+export const TASK_META_LINE_TAGS = Object.freeze([
+  "Progress",
+  "Priority",
+  "Deadline",
+  "Done",
+  "Declined reason",
+  "StepDone",
+  "StepPending",
+  "Archived",
+  "SecretaryArchived",
+  "CreatedAt",
+  "Appointment_ID",
+  "PartnerId",
+  "PartnerName",
+]);
+
+/** Metadata tags that carry a step number, e.g. `[StepRemark 3] ...`. */
+export const INDEXED_TASK_META_LINE_TAGS = Object.freeze([
+  "StepCompletedAt",
+  "StepRemark",
+  "StepRemarkAt",
+  "StepReadAt",
+  "StepContinueAt",
+  "StepActivity",
+]);
+
+const escapeForRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const META_LINE_SOURCE = `^\\s*\\[(?:${TASK_META_LINE_TAGS.map(escapeForRegExp).join("|")})\\]\\s*.*$`;
+
+const INDEXED_META_LINE_SOURCE =
+  `^\\s*\\[(?:${INDEXED_TASK_META_LINE_TAGS.map(escapeForRegExp).join("|")})\\s+\\d+\\]\\s*.*$`;
+
+// The sources are shared; the compiled regexes are not. A /g/ regex carries
+// `lastIndex` between calls, which `replace` resets but `test` does not - so a
+// single shared instance would start returning false on every other call.
+
+/** True when a single line is metadata rather than something to display. */
+export const isTaskMetaLine = (line) => {
+  const value = String(line || "").trim();
+  if (!value) return false;
+
+  return (
+    new RegExp(META_LINE_SOURCE, "i").test(value) ||
+    new RegExp(INDEXED_META_LINE_SOURCE, "i").test(value)
+  );
+};
+
+/** Blanks every metadata line, leaving the human-written text in place. */
+export const stripTaskMetaLines = (text) =>
+  String(text || "")
+    .replace(new RegExp(META_LINE_SOURCE, "gim"), "")
+    .replace(new RegExp(INDEXED_META_LINE_SOURCE, "gim"), "");
 
 export const normalizeStepAssignee = (value, fallback = "accountant") => {
   const v = String(value || "").trim().toLowerCase();

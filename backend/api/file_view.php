@@ -153,6 +153,28 @@ switch ($category) {
         }
         break;
 
+    // Audit and tax reports. The owning client may read their own; staff read any.
+    case 'client_reports':
+        try {
+            $lookup = $conn->prepare(
+                'SELECT Client_ID FROM client_reports WHERE filepath = :path ORDER BY Client_report_ID DESC LIMIT 1'
+            );
+            $lookup->execute([':path' => $normalized]);
+            $row = $lookup->fetch(PDO::FETCH_ASSOC);
+        } catch (Throwable $__) {
+            // No report store yet means no registered report file to serve.
+            $row = null;
+        }
+        if (!$row) {
+            fail(404, 'File not found');
+        }
+        monitoring_require_client_access(
+            (int)($row['Client_ID'] ?? 0),
+            [MONITORING_ROLE_ADMIN, MONITORING_ROLE_SECRETARY],
+            $sessionUser
+        );
+        break;
+
     case 'payment_receipts':
         $lookup = $conn->prepare(
             'SELECT Client_ID FROM payment WHERE screenshot = :path ORDER BY payment_ID DESC LIMIT 1'

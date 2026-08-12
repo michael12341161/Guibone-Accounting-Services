@@ -6,6 +6,7 @@ require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/module_permission_store.php';
 require_once __DIR__ . '/document_helpers.php';
 require_once __DIR__ . '/employee_specialization.php';
+require_once __DIR__ . '/mail_helpers.php';
 require_once __DIR__ . '/status_helpers.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/field_validation_helpers.php';
@@ -459,6 +460,10 @@ function sendApprovalEmail(string $recipientEmail, array $options = []): array {
         $mail->Password = $smtp['pass'];
         $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtp['port'];
+        // An unreachable SMTP host must not hold the signup response open.
+        $mail->Timeout = 15;
+
+        monitoring_mail_harden_deliverability($mail, $smtp['user'], $supportEmail);
 
         $mail->setFrom($smtp['user'], $companyName);
         if ($supportEmail !== '') {
@@ -593,6 +598,9 @@ function sendRejectionEmail(string $recipientEmail, array $options = []): array 
         $mail->Password = $smtp['pass'];
         $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtp['port'];
+        $mail->Timeout = 15;
+
+        monitoring_mail_harden_deliverability($mail, $smtp['user'], $supportEmail);
 
         $mail->setFrom($smtp['user'], $companyName);
         if ($supportEmail !== '') {

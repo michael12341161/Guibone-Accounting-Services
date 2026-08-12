@@ -3,15 +3,20 @@
 //
 // `cleanDescription` strips the bracketed meta lines out of a task description
 // so only the human-written text is displayed. This trio's version is NOT the
-// same as the one in task_helpers.js - the task-management pages strip a
-// different set of tags - which is why each group keeps its own copy rather
-// than sharing one in task_step_helpers.js.
+// same as the one in task_helpers.js - that one joins the surviving lines with
+// a space, this one replaces in place and keeps the line breaks - which is why
+// each group keeps its own copy. The tag vocabulary itself is shared: see
+// TASK_META_LINE_TAGS in task_step_helpers.js.
 //
 // NOT extracted: `StatusBadge`. It is byte-identical in all three files, but it
 // calls `statusStyle`, which differs in work_update.jsx. Sharing the badge would
 // silently repaint that page.
 
-import { ADMIN_ARCHIVED_TAG_RE, SECRETARY_ARCHIVED_TAG_RE } from "./task_step_helpers";
+import {
+  ADMIN_ARCHIVED_TAG_RE,
+  SECRETARY_ARCHIVED_TAG_RE,
+  stripTaskMetaLines,
+} from "./task_step_helpers";
 
 /**
  * Should the "Work Update" steps card close?
@@ -206,15 +211,12 @@ export const isWorkUpdateTaskArchived = (task) => {
 };
 
 export const cleanDescription = (desc) => {
-  let d = String(desc || "");
+  // Remove meta lines/segments that are not part of the actual step-by-step
+  // tasks - [Progress] 80, [Priority] Medium, [Deadline] 25/02/2026 and the
+  // rest of TASK_META_LINE_TAGS.
+  let d = stripTaskMetaLines(desc);
 
-  // Remove meta lines/segments that are not part of the actual step-by-step tasks.
-  // Supports formats like:
-  // [Progress] 80
-  // [Priority] Medium
-  // [Deadline] 25/02/2026
-  d = d.replace(/^\s*\[(Progress|Priority|Deadline|Done|StepDone|StepPending|Archived|SecretaryArchived|CreatedAt|Appointment_ID)\]\s*.*$/gim, "");
-  d = d.replace(/^\s*\[(StepCompletedAt|StepRemark|StepRemarkAt|StepReadAt|StepContinueAt|StepActivity)\s+\d+\]\s*.*$/gim, "");
+  // A second pass for [Done] appearing mid-line rather than on its own.
   d = d.replace(/\s*\[Done\]\s*/gi, " ");
 
   // Remove step-by-step lines from the CARD description preview.

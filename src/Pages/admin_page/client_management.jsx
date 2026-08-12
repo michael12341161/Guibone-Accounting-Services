@@ -10,6 +10,7 @@ import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import { DataTable } from "../../components/UI/table";
 import { Modal } from "../../components/UI/modal";
+import DocumentPreviewModal from "../../components/documents/DocumentPreviewModal";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
 import { useAddress } from "../../hooks/useAddress";
@@ -191,6 +192,55 @@ function AddClientModal({
     [addAddress.city, addPostalCode]
   );
 
+  // The business address runs through the same hook as the client address above,
+  // so both store province/city/barangay codes and both resolve to names on
+  // submit. `businessAddress` keeps its own street and country untouched - the
+  // hook only ever writes back the three codes and the postal code.
+  const {
+    provinceOptions: businessProvinceOptions,
+    cityOptions: businessCityOptions,
+    barangayOptions: businessBarangayOptions,
+    selectedProvince: businessSelectedProvince,
+    selectedCity: businessSelectedCity,
+    selectedBarangay: businessSelectedBarangay,
+    postalCode: businessPostalCode,
+    handleProvinceChange: handleBusinessProvinceChange,
+    handleCityChange: handleBusinessCityChange,
+    handleBarangayChange: handleBusinessBarangayChange,
+    isCityDisabled: isBusinessCityDisabled,
+    isBarangayDisabled: isBusinessBarangayDisabled,
+  } = useAddress({
+    value: businessAddress,
+    onChange: setBusinessAddress,
+  });
+
+  const businessProvinceName = useMemo(
+    () => businessSelectedProvince?.name || businessSelectedProvince?.province_name || "",
+    [businessSelectedProvince]
+  );
+  const businessMunicipalityName = useMemo(
+    () => businessSelectedCity?.name || businessSelectedCity?.city_name || "",
+    [businessSelectedCity]
+  );
+  const businessBarangayName = useMemo(
+    () => businessSelectedBarangay?.name || businessSelectedBarangay?.brgy_name || "",
+    [businessSelectedBarangay]
+  );
+  const businessPostalHelperText = useMemo(
+    () =>
+      businessAddress.city
+        ? businessPostalCode
+          ? "Auto-filled based on the selected province and city."
+          : "Postal code unavailable for the selected city."
+        : "Auto-filled once a province and city are selected.",
+    [businessAddress.city, businessPostalCode]
+  );
+
+  const handleBusinessStreetChange = useCallback((event) => {
+    const { value } = event.target;
+    setBusinessAddress((prev) => ({ ...prev, street: value }));
+  }, []);
+
   useEffect(() => {
     if (open) {
       return;
@@ -316,10 +366,10 @@ function AddClientModal({
             trade_name: String(formData.get("trade_name") ?? ""),
             business_name: "",
             business_type_id: String(formData.get("business_type_id") ?? ""),
-            business_province: businessAddress.province || "",
-            business_municipality: businessAddress.city || "",
-            business_postal_code: businessAddress.postalCode || "",
-            business_barangay: businessAddress.barangay || "",
+            business_province: businessProvinceName,
+            business_municipality: businessMunicipalityName,
+            business_postal_code: businessPostalCode,
+            business_barangay: businessBarangayName,
             business_street_address: businessAddress.street || "",
             email_address: String(formData.get("email_address") ?? ""),
             tin_number: String(formData.get("tin_number") ?? ""),
@@ -336,7 +386,22 @@ function AddClientModal({
         documentFiles,
       });
     },
-    [addBarangayName, addMunicipalityName, addPostalCode, addProvinceName, businessAddress, documentFiles, emailCheckError, emailChecking, emailValue, onSubmit]
+    [
+      addBarangayName,
+      addMunicipalityName,
+      addPostalCode,
+      addProvinceName,
+      businessAddress,
+      businessBarangayName,
+      businessMunicipalityName,
+      businessPostalCode,
+      businessProvinceName,
+      documentFiles,
+      emailCheckError,
+      emailChecking,
+      emailValue,
+      onSubmit,
+    ]
   );
 
   const inputClassFor = useCallback(
@@ -528,10 +593,58 @@ function AddClientModal({
               {fieldErrors.contact_number ? <p className="mt-1 text-xs text-rose-600">{fieldErrors.contact_number}</p> : null}
             </div>
             <div className="sm:col-span-2">
-              <BusinessAddressMapSelector
-                value={businessAddress}
-                onChange={setBusinessAddress}
-              />
+              <div>
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-800">Business Address Details</h4>
+                  <p className="mt-1 text-xs text-slate-500">Select from the dropdowns to prevent typing errors.</p>
+                </div>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Business Street Address / House No.</label>
+                    <input
+                      type="text"
+                      value={businessAddress.street}
+                      onChange={handleBusinessStreetChange}
+                      maxLength={255}
+                      placeholder="House no., street, subdivision"
+                      className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+                    />
+                  </div>
+                  <AddressFields
+                    provinceValue={businessAddress.province}
+                    cityValue={businessAddress.city}
+                    barangayValue={businessAddress.barangay}
+                    provinces={businessProvinceOptions}
+                    cities={businessCityOptions}
+                    barangays={businessBarangayOptions}
+                    onProvinceChange={handleBusinessProvinceChange}
+                    onCityChange={handleBusinessCityChange}
+                    onBarangayChange={handleBusinessBarangayChange}
+                    cityDisabled={isBusinessCityDisabled}
+                    barangayDisabled={isBusinessBarangayDisabled}
+                  />
+                  <div>
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Postal Code / ZIP Code</label>
+                    <input
+                      type="text"
+                      value={businessPostalCode}
+                      readOnly
+                      className="w-full rounded-2xl border border-slate-300 bg-slate-100 px-4 py-3.5 text-sm text-slate-500 shadow-sm outline-none"
+                    />
+                    <p className="mt-2 text-xs text-slate-500">{businessPostalHelperText}</p>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Country</label>
+                    <input
+                      type="text"
+                      value={businessAddress.country}
+                      readOnly
+                      className="w-full rounded-2xl border border-slate-300 bg-slate-100 px-4 py-3.5 text-sm text-slate-500 shadow-sm outline-none"
+                    />
+                    <p className="mt-2 text-xs text-slate-500">Currently limited to Philippine addresses.</p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -595,6 +708,7 @@ export default function ClientManagement({
   const [editOpen, setEditOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [previewDocument, setPreviewDocument] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [, setError] = useErrorToastState("");
@@ -840,6 +954,7 @@ export default function ClientManagement({
 
   const closeEditModal = useCallback(() => {
     setEditOpen(false);
+    setPreviewDocument(null);
     resetForm();
   }, [resetForm]);
 
@@ -848,6 +963,7 @@ export default function ClientManagement({
     setViewClient(null);
     setViewBusiness(null);
     setViewDocuments([]);
+    setPreviewDocument(null);
   };
 
   const closeLocationModal = () => {
@@ -928,31 +1044,40 @@ export default function ClientManagement({
       return { uploaded: [], failed: [] };
     }
 
-    const uploaded = [];
-    const failed = [];
+    // One request for all of them, not one each. The endpoint stores a batch in
+    // a single transaction and sends the new client one notification and one
+    // email covering the lot - a loop here would greet them with an inbox full
+    // of near-identical messages from the same minute.
+    const formData = new FormData();
+    formData.append("client_id", String(clientId));
+    uploads.forEach((entry) => {
+      formData.append("files[]", entry.file);
+      formData.append("document_type_ids[]", String(entry.documentTypeId));
+      // Paired up by position on the server, so every file needs an entry even
+      // when the document type has no term to set.
+      formData.append("duration_days[]", "");
+    });
 
-    for (const entry of uploads) {
-      const formData = new FormData();
-      formData.append("client_id", String(clientId));
-      formData.append("document_type_id", String(entry.documentTypeId));
-      formData.append("file", entry.file);
+    const labels = uploads.map((entry) => entry.label);
 
-      try {
-        const res = await api.post("client_upload_document.php", formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+    try {
+      const res = await api.post("client_upload_document.php", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
 
-        if (res?.data?.success) {
-          uploaded.push(entry.label);
-        } else {
-          failed.push(`${entry.label}: ${res?.data?.message || "Upload failed."}`);
-        }
-      } catch (err) {
-        failed.push(`${entry.label}: ${err?.response?.data?.message || err?.message || "Upload failed."}`);
+      if (res?.data?.success) {
+        return { uploaded: labels, failed: [] };
       }
-    }
 
-    return { uploaded, failed };
+      // A batch is all-or-nothing, so a failure is reported against every
+      // document in it rather than guessing which one the server rejected.
+      return { uploaded: [], failed: [res?.data?.message || "Upload failed."] };
+    } catch (err) {
+      return {
+        uploaded: [],
+        failed: [err?.response?.data?.message || err?.message || "Upload failed."],
+      };
+    }
   }, [canUploadRequiredDocuments, documentTypes]);
 
   const onOpenAdd = useCallback(() => {
@@ -1146,12 +1271,7 @@ export default function ClientManagement({
     return map;
   }, [editDocuments]);
 
-  const toClientDocumentUrl = (path) => {
-    const normalized = String(path || "").trim().replace(/^\/+/, "");
-    if (!normalized) return "";
-    const base = String(api.defaults.baseURL || "").replace(/api\/?$/, "");
-    return `${base}${normalized}`;
-  };
+  const closeDocumentPreview = () => setPreviewDocument(null);
 
   const handleCreate = useCallback(async ({ values, address, documentFiles: addDocumentFiles }) => {
     if (!canAddNewClient) {
@@ -1213,8 +1333,10 @@ export default function ClientManagement({
         setAddOpen(false);
         await fetchClients();
 
+        // The upload is all-or-nothing, so this reports that none of them
+        // landed rather than leaving it ambiguous which ones did.
         if (uploadSummary.failed.length) {
-          showErrorToast(`Client created, but some documents failed to upload: ${uploadSummary.failed.join(" | ")}`);
+          showErrorToast(`Client created, but the documents were not uploaded: ${uploadSummary.failed.join(" | ")}`);
         }
 
         const successMessage = res?.data?.message || "Client created successfully.";
@@ -1317,7 +1439,7 @@ export default function ClientManagement({
         await fetchClients();
 
         if (uploadSummary.failed.length) {
-          setError(`Client updated, but some documents failed to upload: ${uploadSummary.failed.join(" | ")}`);
+          setError(`Client updated, but the documents were not uploaded: ${uploadSummary.failed.join(" | ")}`);
         }
 
         if (uploadSummary.uploaded.length) {
@@ -1534,11 +1656,9 @@ export default function ClientManagement({
         width: "16%",
         render: (value, row) => (
           <div className="min-w-0">
-            <div className={`break-words font-medium ${row.missingBusinessPermit ? "text-amber-900" : "text-slate-800"}`}>
-              {value}
-            </div>
+            <div className="break-words font-medium text-slate-800">{value}</div>
             {row.missingBusinessPermit ? (
-              <div className="mt-0.5 text-xs font-medium text-amber-700">No business permit</div>
+              <div className="mt-0.5 text-xs text-slate-500">No business permit</div>
             ) : null}
           </div>
         ),
@@ -1753,7 +1873,6 @@ export default function ClientManagement({
             keyField="key"
             compact
             striped={false}
-            getRowClassName={(row) => (row.missingBusinessPermit ? "!bg-amber-50" : "")}
             emptyMessage={emptyMessage}
             className="shadow-none"
           />
@@ -1806,7 +1925,9 @@ export default function ClientManagement({
 
       <Modal
         open={editOpen}
-        onClose={closeEditModal}
+        // Both modals listen for Escape on `window`, so while the preview is up
+        // this key press has to close only the preview - not the record behind it.
+        onClose={previewDocument ? closeDocumentPreview : closeEditModal}
         title="Edit Client"
         description="Update client and business details."
         size="lg"
@@ -1960,7 +2081,6 @@ export default function ClientManagement({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {documentTypes.map((documentType) => {
                 const currentDocument = editDocumentMap.get(String(documentType.id));
-                const currentDocumentUrl = toClientDocumentUrl(currentDocument?.filepath);
 
                 return (
                   <div
@@ -1970,16 +2090,21 @@ export default function ClientManagement({
                     <label className="mb-1 block text-xs font-medium text-slate-600">
                       {formatDocumentTypeLabel(documentType.name)}
                     </label>
-                    {currentDocument && currentDocumentUrl ? (
-                      <a
-                        href={currentDocumentUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mb-2 block break-all text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
+                    {currentDocument?.filepath ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewDocument({
+                            title: formatDocumentTypeLabel(documentType.name),
+                            filename: currentDocument.filename || "",
+                            filepath: currentDocument.filepath,
+                          })
+                        }
+                        className="mb-2 block break-all text-left text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
                         title={currentDocument.filename || formatDocumentTypeLabel(documentType.name)}
                       >
                         Current: {currentDocument.filename || formatDocumentTypeLabel(documentType.name)}
-                      </a>
+                      </button>
                     ) : (
                       <div className="mb-2 text-xs font-medium text-slate-500">Current: Not uploaded</div>
                     )}
@@ -2010,7 +2135,7 @@ export default function ClientManagement({
 
       <Modal
         open={viewOpen}
-        onClose={closeViewModal}
+        onClose={previewDocument ? closeDocumentPreview : closeViewModal}
         title="Client Information"
         description="Client profile and business details."
         size="lg"
@@ -2104,7 +2229,6 @@ export default function ClientManagement({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {documentTypes.map((documentType) => {
                 const uploadedDocument = viewDocumentMap.get(String(documentType.id));
-                const documentUrl = toClientDocumentUrl(uploadedDocument?.filepath);
 
                 return (
                   <div
@@ -2114,16 +2238,21 @@ export default function ClientManagement({
                     <div className="mb-1 text-xs font-medium text-slate-600">
                       {formatDocumentTypeLabel(documentType.name)}
                     </div>
-                    {uploadedDocument && documentUrl ? (
-                      <a
-                        href={documentUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block break-all font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
+                    {uploadedDocument?.filepath ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewDocument({
+                            title: formatDocumentTypeLabel(documentType.name),
+                            filename: uploadedDocument.filename || "",
+                            filepath: uploadedDocument.filepath,
+                          })
+                        }
+                        className="block break-all text-left font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
                         title={uploadedDocument.filename || formatDocumentTypeLabel(documentType.name)}
                       >
                         {uploadedDocument.filename || formatDocumentTypeLabel(documentType.name)}
-                      </a>
+                      </button>
                     ) : (
                       <div className="font-medium text-slate-500">Not uploaded</div>
                     )}
@@ -2145,6 +2274,14 @@ export default function ClientManagement({
         description={`Map location for ${locationBusinessName}.`}
         loadingMessage={`Loading ${locationBusinessName}'s business address...`}
         emptyMessage="No business details are available for this client yet."
+      />
+
+      <DocumentPreviewModal
+        open={Boolean(previewDocument)}
+        onClose={closeDocumentPreview}
+        title={previewDocument?.title || "Document"}
+        filename={previewDocument?.filename || ""}
+        path={previewDocument?.filepath || ""}
       />
     </div>
   );

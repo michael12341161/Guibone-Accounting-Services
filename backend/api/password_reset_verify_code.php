@@ -5,7 +5,9 @@ require_once __DIR__ . '/auth.php';
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
 require_once __DIR__ . '/connection-pdo.php';
+require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
+require_once __DIR__ . '/password_reset_throttle.php';
 
 $raw = file_get_contents('php://input');
 $data = json_decode($raw, true);
@@ -17,11 +19,80 @@ $code  = isset($data['code']) ? trim((string)$data['code']) : '';
 if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
   monitoring_respond(400, ['success' => false, 'message' => 'Valid email is required.']);
 }
-if ($code === '' || !preg_match('/^\d{6}$/', $code)) {
-  monitoring_respond(400, ['success' => false, 'message' => 'Valid 6-digit code is required.']);
-}
 
 try {
+  // The code is six digits, so an unlimited number of guesses is a brute force
+  // away from the account - and a cheap one, because the guesser sets the pace.
+  // The budget is counted against the address in the database rather than in the
+  // session, or signing out would hand back a fresh one. See
+  // password_reset_throttle.php.
+  $blockSecondsRemaining = monitoring_password_reset_block_seconds($conn, $email);
+  if ($blockSecondsRemaining > 0) {
+    monitoring_respond(429, [
+      'success' => false,
+      'message' => 'Too many incorrect verification codes. Please request a new code in '
+        . monitoring_format_lockout_wait($blockSecondsRemaining) . '.',
+      'code_attempts_exhausted' => true,
+      'code_attempts_remaining' => 0,
+      // Not named retry_after: the API client reads that one as a global
+      // rate-limit backoff and would stall unrelated requests behind it.
+      'retry_after_seconds' => $blockSecondsRemaining,
+    ]);
+  }
+
+  if ($code === '' || !preg_match('/^\d{6}$/', $code)) {
+    monitoring_respond(400, ['success' => false, 'message' => 'Valid 6-digit code is required.']);
+  }
+
+  $securitySettings = monitoring_get_security_settings($conn);
+  // The same two knobs the sign-in lockout uses (Settings > Security), so an
+  // administrator tightens guessing in one place. Here they are the number of
+  // wrong codes an address may spend and how long it waits once they are gone.
+  $maxCodeAttempts = max(1, (int)$securitySettings['lockoutAttempts']);
+  $cooldownSeconds = max(1, (int)$securitySettings['lockoutDurationMinutes']) * 60;
+
+  /**
+   * Counts one rejected verification and answers with what is left.
+   *
+   * Every failure path goes through here, including the ones where no code was
+   * ever issued, so that the reply cannot be used to tell a registered address
+   * from an unregistered one.
+   */
+  $rejectVerification = static function () use ($conn, $email, $maxCodeAttempts, $cooldownSeconds): void {
+    $attempt = monitoring_password_reset_register_failed_code(
+      $conn,
+      $email,
+      $maxCodeAttempts,
+      $cooldownSeconds
+    );
+
+    if ($attempt['attempts_remaining'] > 0) {
+      monitoring_respond(400, [
+        'success' => false,
+        'message' => monitoring_password_reset_code_attempts_message($attempt['attempts_remaining']),
+        'code_attempts_remaining' => $attempt['attempts_remaining'],
+        'code_max_attempts' => $maxCodeAttempts,
+      ]);
+    }
+
+    // The challenge goes with the last attempt: a code that has been guessed at
+    // this hard must not stay usable, or the cooldown would only be a pause in
+    // the same run of guesses.
+    unset($_SESSION['pw_reset']);
+
+    monitoring_respond(429, [
+      'success' => false,
+      'message' => monitoring_password_reset_code_lockout_message(
+        $maxCodeAttempts,
+        $attempt['blocked_seconds']
+      ),
+      'code_attempts_exhausted' => true,
+      'code_attempts_remaining' => 0,
+      'code_max_attempts' => $maxCodeAttempts,
+      'retry_after_seconds' => $attempt['blocked_seconds'],
+    ]);
+  };
+
   monitoring_ensure_user_employment_status_column($conn);
   $accountAccess = monitoring_fetch_account_access_status_by_email($conn, $email);
   if (!empty($accountAccess['is_inactive'])) {
@@ -35,18 +106,22 @@ try {
 
   $sess = isset($_SESSION['pw_reset']) && is_array($_SESSION['pw_reset']) ? $_SESSION['pw_reset'] : null;
   if (!$sess || !isset($sess['email'], $sess['code_hash'], $sess['expires_at'])) {
-    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired code.']);
+    $rejectVerification();
   }
   if (!hash_equals((string)$sess['email'], $email)) {
-    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired code.']);
+    $rejectVerification();
   }
   if (time() > (int)$sess['expires_at']) {
     unset($_SESSION['pw_reset']);
-    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired code.']);
+    $rejectVerification();
   }
   if (!password_verify($code, (string)$sess['code_hash'])) {
-    monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired code.']);
+    $rejectVerification();
   }
+
+  // The mailbox has been proved, so nothing counted on the way here should
+  // still be held against this address.
+  monitoring_password_reset_clear_throttle($conn, $email);
 
   // Create a short-lived reset token (returned to client) to authorize password change.
   $token = bin2hex(random_bytes(16));

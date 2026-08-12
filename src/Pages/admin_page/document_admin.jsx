@@ -5,7 +5,9 @@ import { AUTO_REFRESH_INTERVAL_MS, startAutoRefresh } from "../../components/aut
 import { Button } from "../../components/UI/buttons";
 import { Card, CardContent, CardHeader } from "../../components/UI/card";
 import { Modal } from "../../components/UI/modal";
+import { Pagination } from "../../components/UI/pagination";
 import { DataTable } from "../../components/UI/table";
+import { usePagination } from "../../hooks/usePagination";
 import { useModulePermissions } from "../../context/ModulePermissionsContext";
 import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../services/api";
@@ -24,7 +26,13 @@ import {
   resolveDocumentUrl,
 } from "../../utils/document_management";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
-import { showConfirmDialog, useErrorToastState } from "../../utils/feedback";
+import {
+  showConfirmDialog,
+  showErrorToast,
+  showLoadingToast,
+  showSuccessToast,
+  useErrorToastState,
+} from "../../utils/feedback";
 
 const SUPPORTING_DOCUMENT_KEYS = new Set(["dti", "sec", "bir", "philhealth", "pag_ibig", "sss"]);
 const EXPIRING_DOCUMENT_KEYS = new Set(["business_permit", "dti"]);
@@ -131,11 +139,11 @@ export default function DocumentAdminPage() {
   const [loadingWatchlistDocuments, setLoadingWatchlistDocuments] = useState(true);
   const [todayKey, setTodayKey] = useState(() => getCurrentDateKey());
   const [, setError] = useErrorToastState("");
-  const [, setSuccess] = useState("");
   const [selectedClientId, setSelectedClientId] = useState(null);
   const [pendingFiles, setPendingFiles] = useState({});
   const [pendingDurationDays, setPendingDurationDays] = useState({});
   const [uploadingDocumentId, setUploadingDocumentId] = useState(null);
+  const [bulkUploading, setBulkUploading] = useState(false);
   const [viewerSlot, setViewerSlot] = useState(null);
   const [watchlistModalKey, setWatchlistModalKey] = useState("");
   const [watchlistSearch, setWatchlistSearch] = useState("");
@@ -529,6 +537,13 @@ export default function DocumentAdminPage() {
     );
   }, [activeWatchlist?.rows, watchlistSearch]);
 
+  // Reset on both keys: opening a different watchlist and typing in the search
+  // each produce a different list, and either one can leave a stale page number
+  // pointing past the end of it.
+  const watchlistPagination = usePagination(filteredWatchlistRows, {
+    resetKey: `${watchlistModalKey}|${watchlistSearch}`,
+  });
+
   const clientOptions = useMemo(
     () =>
       [...clients]
@@ -545,7 +560,6 @@ export default function DocumentAdminPage() {
     setSelectedClientId(nextClientId || null);
     setPendingFiles({});
     setPendingDurationDays({});
-    setSuccess("");
     setError("");
     navigate(
       {
@@ -691,6 +705,43 @@ export default function DocumentAdminPage() {
     }));
   };
 
+  // The picker only appears for document types that have a term to choose, so
+  // the stored value, then the type's own default, then nothing.
+  const resolvePendingDurationDays = (slot) =>
+    String(
+      pendingDurationDays[slot.id] || slot.durationDays || slot.validityRule?.defaultDurationDays || ""
+    ).trim();
+
+  const clearPendingSelection = (documentTypeIds) => {
+    const clearedIds = new Set((documentTypeIds || []).map((id) => String(id)));
+    const withoutCleared = (current) => {
+      const next = { ...current };
+      clearedIds.forEach((id) => {
+        delete next[id];
+      });
+      return next;
+    };
+
+    setPendingFiles(withoutCleared);
+    setPendingDurationDays(withoutCleared);
+  };
+
+  // Every document with a file waiting on it. Drives the batch bar, so the
+  // count on the button is the same list the request is built from.
+  const pendingUploads = useMemo(
+    () =>
+      managedDocumentSlots
+        .filter((slot) => pendingFiles[slot.id])
+        .map((slot) => ({ slot, file: pendingFiles[slot.id] })),
+    [managedDocumentSlots, pendingFiles]
+  );
+
+  const uploadRecipientNote = selectedClient?.email
+    ? `They will get one notification and one email at ${selectedClient.email}.`
+    : "They will get a notification, but no email - this client has no email address on file.";
+
+  const isUploading = Boolean(uploadingDocumentId) || bulkUploading;
+
   const uploadDocument = async (slot) => {
     const documentLabel = slot?.label || "Document";
 
@@ -707,7 +758,9 @@ export default function DocumentAdminPage() {
 
     const confirmation = await showConfirmDialog({
       title: `${slot.isUploaded ? "Replace" : "Upload"} ${documentLabel}?`,
-      text: `This will ${slot.isUploaded ? "replace" : "upload"} ${file.name} for ${fullName(selectedClient)}.`,
+      text: `This will ${slot.isUploaded ? "replace" : "upload"} ${file.name} for ${fullName(
+        selectedClient
+      )}. ${uploadRecipientNote}`,
       confirmButtonText: slot.isUploaded ? "Replace" : "Upload",
     });
 
@@ -717,7 +770,6 @@ export default function DocumentAdminPage() {
 
     try {
       setError("");
-      setSuccess("");
       setUploadingDocumentId(String(slot.id));
 
       const formData = new FormData();
@@ -725,9 +777,7 @@ export default function DocumentAdminPage() {
       formData.append("document_type_id", String(slot.id));
       formData.append("file", file);
 
-      const selectedDurationDays = String(
-        pendingDurationDays[slot.id] || slot.durationDays || slot.validityRule?.defaultDurationDays || ""
-      ).trim();
+      const selectedDurationDays = resolvePendingDurationDays(slot);
       if (selectedDurationDays) {
         formData.append("duration_days", selectedDurationDays);
       }
@@ -740,20 +790,27 @@ export default function DocumentAdminPage() {
         throw new Error(response?.data?.message || "Upload failed.");
       }
 
-      setPendingFiles((current) => {
-        const next = { ...current };
-        delete next[slot.id];
-        return next;
+      clearPendingSelection([slot.id]);
+      const notified = Boolean(response?.data?.notified);
+      const emailSent = Boolean(response?.data?.email?.sent);
+      showSuccessToast({
+        title:
+          response?.data?.message ||
+          `${documentLabel} ${slot.isUploaded ? "replaced" : "uploaded"} successfully for ${fullName(selectedClient)}.`,
+        description: notified
+          ? emailSent
+            ? "The client was notified and emailed."
+            : "The client was notified in the app."
+          : emailSent
+            ? "The client was emailed."
+            : "",
       });
-      setPendingDurationDays((current) => {
-        const next = { ...current };
-        delete next[slot.id];
-        return next;
-      });
-      setSuccess(
-        response?.data?.message ||
-          `${documentLabel} ${slot.isUploaded ? "replaced" : "uploaded"} successfully for ${fullName(selectedClient)}.`
-      );
+
+      // The document is stored either way, so a mail that did not go out is
+      // reported on its own rather than reading as a failed upload.
+      if (!emailSent && response?.data?.email?.message) {
+        setError(response.data.email.message);
+      }
 
       await Promise.all([
         loadClientDocuments(selectedClient.id, { silent: true }),
@@ -767,12 +824,112 @@ export default function DocumentAdminPage() {
     }
   };
 
+  /**
+   * Sends every selected document in one request.
+   *
+   * One request rather than a loop of single uploads: the batch is stored in a
+   * single transaction, so it cannot half-succeed, and the client gets one
+   * notification and one email naming all of it instead of seven of each.
+   */
+  const uploadSelectedDocuments = async () => {
+    if (!selectedClient?.id || !pendingUploads.length) {
+      return;
+    }
+
+    const labels = pendingUploads.map(({ slot }) => slot.label || "Document");
+    const replacingCount = pendingUploads.filter(({ slot }) => slot.isUploaded).length;
+    const countLabel = `${pendingUploads.length} ${pendingUploads.length === 1 ? "document" : "documents"}`;
+
+    const confirmation = await showConfirmDialog({
+      title: `Upload ${countLabel}?`,
+      text: `${labels.join(", ")} will be saved for ${fullName(selectedClient)}.${
+        replacingCount ? ` ${replacingCount} of them will replace a file already on record.` : ""
+      } ${uploadRecipientNote}`,
+      confirmButtonText: `Upload ${countLabel}`,
+    });
+
+    if (!confirmation?.isConfirmed) {
+      return;
+    }
+
+    // Held open for the whole request and swapped in place for the result, so a
+    // batch of large files never runs with nothing on screen saying it started.
+    const progressToastId = showLoadingToast({
+      title: `Uploading ${countLabel}...`,
+      description: `Sending to ${fullName(selectedClient)}`,
+      id: "document-batch-upload",
+    });
+
+    try {
+      setError("");
+      setBulkUploading(true);
+
+      const formData = new FormData();
+      formData.append("client_id", String(selectedClient.id));
+      pendingUploads.forEach(({ slot, file }) => {
+        formData.append("files[]", file);
+        formData.append("document_type_ids[]", String(slot.id));
+        // Appended for every file, empty included: the server pairs the three
+        // arrays up by position, and a skipped entry would shift the rest.
+        formData.append("duration_days[]", resolvePendingDurationDays(slot));
+      });
+
+      const response = await api.post("client_upload_document.php", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      if (!response?.data?.success) {
+        throw new Error(response?.data?.message || "Upload failed.");
+      }
+
+      clearPendingSelection(pendingUploads.map(({ slot }) => slot.id));
+
+      const notified = Boolean(response?.data?.notified);
+      const emailSent = Boolean(response?.data?.email?.sent);
+      showSuccessToast({
+        title: response?.data?.message || `${countLabel} saved for ${fullName(selectedClient)}.`,
+        description: notified
+          ? emailSent
+            ? "The client was notified and emailed once for all of them."
+            : "The client was notified in the app."
+          : emailSent
+            ? "The client was emailed."
+            : "",
+        id: progressToastId,
+      });
+
+      // The documents are stored either way, so a mail that did not go out is
+      // reported on its own instead of reading as a failed upload.
+      if (!emailSent && response?.data?.email?.message) {
+        setError(response.data.email.message);
+      }
+
+      await Promise.all([
+        loadClientDocuments(selectedClient.id, { silent: true }),
+        loadClients({ silent: true }),
+        loadWatchlistDocuments({ silent: true }),
+      ]);
+    } catch (requestError) {
+      // Nothing was stored - the server keeps a batch all-or-nothing - so the
+      // files stay selected and the upload can simply be tried again.
+      showErrorToast({
+        title:
+          requestError?.response?.data?.message ||
+          requestError?.message ||
+          `Unable to upload the selected ${pendingUploads.length === 1 ? "document" : "documents"}.`,
+        id: progressToastId,
+      });
+    } finally {
+      setBulkUploading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader
           title="Business Document Management"
-          description="Manage Business Permit, DTI, SEC, BIR, PhilHealth, Pag-IBIG, and SSS files here. Only the Business Permit marks the client business as registered."
+          description="Manage Business Permit, DTI, SEC, BIR, PhilHealth, Pag-IBIG, and SSS files here. Only the Business Permit marks the client business as registered. Every upload notifies the client in the app and emails them a copy of the details."
         />
         <CardContent className="space-y-4">
           {isViewOnlyMode ? (
@@ -901,7 +1058,58 @@ export default function DocumentAdminPage() {
               Business document types are not configured yet.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="space-y-4">
+              {canUploadDocuments ? (
+                <div
+                  className={`flex flex-col gap-3 rounded-xl border px-4 py-3 lg:flex-row lg:items-center lg:justify-between ${
+                    pendingUploads.length
+                      ? "border-emerald-200 bg-emerald-50"
+                      : "border-dashed border-slate-300 bg-slate-50"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900">
+                      {pendingUploads.length
+                        ? `${pendingUploads.length} ${pendingUploads.length === 1 ? "document" : "documents"} ready to send`
+                        : "Send several documents at once"}
+                    </div>
+                    <div className="mt-1 text-xs leading-5 text-slate-600">
+                      {pendingUploads.length
+                        ? pendingUploads.map(({ slot }) => slot.label || "Document").join(", ")
+                        : "Choose files on as many documents below as you need, then send them together in one upload."}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {pendingUploads.length ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={isUploading}
+                        onClick={() => clearPendingSelection(pendingUploads.map(({ slot }) => slot.id))}
+                      >
+                        Clear selection
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="success"
+                      size="sm"
+                      disabled={!pendingUploads.length || isUploading}
+                      onClick={() => {
+                        void uploadSelectedDocuments();
+                      }}
+                    >
+                      <Upload className="h-4 w-4" />
+                      {bulkUploading
+                        ? "Uploading..."
+                        : `Upload ${pendingUploads.length || ""} ${
+                            pendingUploads.length === 1 ? "document" : "documents"
+                          }`.replace(/\s+/g, " ")}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {managedDocumentSlots.map((slot) => {
                 const badgeClass = getDocumentStatusBadgeClass(slot.status);
                 const badgeLabel = slot.status;
@@ -1002,7 +1210,7 @@ export default function DocumentAdminPage() {
                           <Button
                             variant="success"
                             size="sm"
-                            disabled={!pendingFiles[slot.id] || Boolean(uploadingDocumentId)}
+                            disabled={!pendingFiles[slot.id] || isUploading}
                             onClick={() => {
                               void uploadDocument(slot);
                             }}
@@ -1022,6 +1230,7 @@ export default function DocumentAdminPage() {
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
         </CardContent>
@@ -1060,7 +1269,7 @@ export default function DocumentAdminPage() {
             <div>
               <DataTable
                 columns={watchlistColumns}
-                rows={filteredWatchlistRows}
+                rows={watchlistPagination.pageItems}
                 keyField="id"
                 compact
                 stickyHeader
@@ -1080,6 +1289,19 @@ export default function DocumentAdminPage() {
                     ? "watchlist-selected-row"
                     : ""
                 }
+              />
+
+              <Pagination
+                page={watchlistPagination.page}
+                totalPages={watchlistPagination.totalPages}
+                total={watchlistPagination.total}
+                rangeStart={watchlistPagination.rangeStart}
+                rangeEnd={watchlistPagination.rangeEnd}
+                canPrev={watchlistPagination.canPrev}
+                canNext={watchlistPagination.canNext}
+                onPrev={watchlistPagination.goToPrev}
+                onNext={watchlistPagination.goToNext}
+                itemLabel="businesses"
               />
             </div>
           </div>

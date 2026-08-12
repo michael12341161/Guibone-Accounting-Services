@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
+require_once __DIR__ . '/mail_helpers.php';
 require_once __DIR__ . '/management_catalog_settings_helper.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/field_validation_helpers.php';
@@ -146,6 +147,11 @@ function sendUserAccountCreatedEmail(PDO $conn, string $recipientEmail, array $o
         $mail->Password = $smtpPass;
         $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtpPort;
+        $mail->Timeout = 15;
+
+        // This one carries the temporary password, so it landing in spam locks
+        // the new account holder out of the system they were just given.
+        monitoring_mail_harden_deliverability($mail, $smtpUser, $supportEmail);
 
         $mail->setFrom($smtpUser, $companyName);
         if ($supportEmail !== '') {

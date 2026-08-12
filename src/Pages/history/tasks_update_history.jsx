@@ -11,6 +11,10 @@ import { formatStepDateTime, parseStepCompletionTimestamps } from "../../utils/t
 import { useErrorToastState } from "../../utils/feedback";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import ArchiveTasksCompleted from "../shared/ArchiveTasksCompleted";
+// This page's own copy of cleanDescription was byte-identical to the
+// work-update one and had already drifted behind it, leaking [PartnerId] and
+// [PartnerName] into the description column. Imported rather than re-copied.
+import { cleanDescription } from "../shared/work_update_helpers";
 
 const STEP_LINE_RE = /^\s*Step\s+(\d+)(?:\s*\((Owner|Accountant|Secretary)\))?\s*:\s*(.*)$/i;
 const ARCHIVED_TAG_RE = /^\s*\[Archived\]\s*(?:1|true|yes)?\s*$/i;
@@ -177,18 +181,6 @@ const getTaskCompletedOnLabel = (task) => {
   });
 
   return latestRaw ? formatStepDateTime(latestRaw) : "";
-};
-
-const cleanDescription = (desc) => {
-  let value = String(desc || "");
-
-  value = value.replace(/^\s*\[(Progress|Priority|Deadline|Done|StepDone|StepPending|Archived|SecretaryArchived|CreatedAt|Appointment_ID)\]\s*.*$/gim, "");
-  value = value.replace(/^\s*\[(StepCompletedAt|StepRemark|StepRemarkAt|StepReadAt|StepContinueAt|StepActivity)\s+\d+\]\s*.*$/gim, "");
-  value = value.replace(/\s*\[Done\]\s*/gi, " ");
-  value = value.replace(/^\s*Step\s*\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*[:-]\s*.*$/gim, "");
-  value = value.replace(/\bStep\s*\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*[:-]\s*.*?(?=\bStep\s*\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*[:-]|$)/gis, "");
-
-  return value.trim();
 };
 
 const priorityMeta = (priorityRaw) => {

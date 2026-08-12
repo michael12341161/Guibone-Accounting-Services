@@ -80,6 +80,16 @@ if (!function_exists('monitoring_security_setting_definitions')) {
                         : 'Lockout Duration must be greater than 0.';
                 },
             ],
+            'lockoutBlockThreshold' => [
+                'db_key' => 'lockout_block_threshold',
+                'default' => 2,
+                'type' => 'int',
+                'validator' => static function (int $value): ?string {
+                    return $value >= 0
+                        ? null
+                        : 'Block Account After Lockout Durations must be 0 or greater.';
+                },
+            ],
             'loginVerificationEnabled' => [
                 'db_key' => 'login_verification_enabled',
                 'default' => true,
@@ -235,30 +245,50 @@ if (!function_exists('monitoring_ensure_settings_table')) {
 
 if (!function_exists('monitoring_ensure_user_security_columns')) {
     function monitoring_ensure_user_security_columns(PDO $conn): void {
-        if (
-            function_exists('monitoring_schema_column_exists')
-            && !monitoring_schema_column_exists($conn, 'user', 'Force_password_reset')
-        ) {
+        // Added after the original schema shipped, so each one is created on
+        // demand rather than requiring a hand-run migration. Order matters:
+        // Account_blocked is positioned after Lockout_count.
+        $addedColumns = [
+            'Force_password_reset' => 'ADD COLUMN `Force_password_reset` TINYINT(1) NOT NULL DEFAULT 0 AFTER `Locked_until`',
+            'Lockout_count' => 'ADD COLUMN `Lockout_count` INT(11) NOT NULL DEFAULT 0 AFTER `Force_password_reset`',
+            'Account_blocked' => 'ADD COLUMN `Account_blocked` TINYINT(1) NOT NULL DEFAULT 0 AFTER `Lockout_count`',
+        ];
+
+        $schemaChanged = false;
+        foreach ($addedColumns as $columnName => $columnDefinition) {
+            if (
+                !function_exists('monitoring_schema_column_exists')
+                || monitoring_schema_column_exists($conn, 'user', $columnName)
+            ) {
+                continue;
+            }
+
             try {
-                $conn->exec(
-                    'ALTER TABLE `user`
-                     ADD COLUMN `Force_password_reset` TINYINT(1) NOT NULL DEFAULT 0 AFTER `Locked_until`'
-                );
-                // The schema map is cached across requests, so the column just
-                // added would otherwise stay invisible until the cache expired -
-                // and the requirement check right below would fail on a schema
-                // that is in fact correct.
-                if (function_exists('monitoring_schema_forget')) {
-                    monitoring_schema_forget($conn);
-                }
+                $conn->exec('ALTER TABLE `user` ' . $columnDefinition);
+                $schemaChanged = true;
             } catch (Throwable $__) {
             }
+        }
+
+        // The schema map is cached across requests, so a column just added
+        // would otherwise stay invisible until the cache expired - and the
+        // requirement check right below would fail on a schema that is in fact
+        // correct.
+        if ($schemaChanged && function_exists('monitoring_schema_forget')) {
+            monitoring_schema_forget($conn);
         }
 
         monitoring_require_schema_columns(
             $conn,
             'user',
-            ['Password_changed_at', 'Failed_login_attempts', 'Locked_until', 'Force_password_reset'],
+            [
+                'Password_changed_at',
+                'Failed_login_attempts',
+                'Locked_until',
+                'Force_password_reset',
+                'Lockout_count',
+                'Account_blocked',
+            ],
             'authentication security'
         );
 
@@ -682,10 +712,6 @@ if (!function_exists('monitoring_system_configuration_definitions')) {
                 'db_key' => 'system_company_name',
                 'type' => 'string',
             ],
-            'appBaseUrl' => [
-                'db_key' => 'app_base_url',
-                'type' => 'string',
-            ],
             'allowClientSelfSignup' => [
                 'db_key' => 'allow_client_self_signup',
                 'type' => 'bool',
@@ -794,7 +820,6 @@ if (!function_exists('monitoring_default_system_configuration')) {
 
         return [
             'companyName' => $companyName !== '' ? $companyName : 'Guibone Accounting Services (GAS)',
-            'appBaseUrl' => monitoring_default_frontend_base_url(),
             'allowClientSelfSignup' => true,
             'allowClientAppointments' => true,
             'allowClientConsultations' => true,
@@ -871,12 +896,6 @@ if (!function_exists('monitoring_validate_system_configuration')) {
             $errors['companyName'] = 'Company name is required.';
         } elseif (monitoring_setting_length($settings['companyName']) > 150) {
             $errors['companyName'] = 'Company name must be 150 characters or fewer.';
-        }
-
-        if ($settings['appBaseUrl'] !== '' && !filter_var($settings['appBaseUrl'], FILTER_VALIDATE_URL)) {
-            $errors['appBaseUrl'] = 'Frontend URL must be a valid URL.';
-        } elseif (monitoring_setting_length($settings['appBaseUrl']) > 255) {
-            $errors['appBaseUrl'] = 'Frontend URL must be 255 characters or fewer.';
         }
 
         if ($settings['supportEmail'] !== '' && !filter_var($settings['supportEmail'], FILTER_VALIDATE_EMAIL)) {
@@ -1207,13 +1226,12 @@ if (!function_exists('monitoring_send_client_status_emails_enabled')) {
 }
 
 if (!function_exists('monitoring_resolve_frontend_base_url')) {
+    /**
+     * There is no longer a Frontend URL setting to override this: the address is
+     * taken from APP_BASE_URL/FRONTEND_URL in the API config when present, and
+     * otherwise detected from the request itself.
+     */
     function monitoring_resolve_frontend_base_url(PDO $conn): string {
-        $settings = monitoring_get_system_configuration($conn);
-        $configuredBaseUrl = trim((string)($settings['appBaseUrl'] ?? ''));
-        if ($configuredBaseUrl !== '' && filter_var($configuredBaseUrl, FILTER_VALIDATE_URL)) {
-            return rtrim($configuredBaseUrl, '/');
-        }
-
         return monitoring_default_frontend_base_url();
     }
 }

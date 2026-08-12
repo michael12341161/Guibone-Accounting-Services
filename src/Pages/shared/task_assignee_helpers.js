@@ -44,6 +44,22 @@ export function isProcessingService(value) {
   return normalizeServiceMatchKey(value) === "processing";
 }
 
+/**
+ * Whether a secretary can be assigned this service without a partner accountant.
+ *
+ * Processing is the counter work a secretary can finish alone - permits and
+ * renewals that need no accountant specialization, which is the same reason
+ * every accountant qualifies as a partner for it. So there the partner is an
+ * option: solo, or with a partner. Every other service still requires one,
+ * because the secretary cannot sign off on specialized work.
+ *
+ * Mirrored server-side by monitoring_secretary_may_work_solo() - the rule has to
+ * hold in both places or the form and the API disagree about the same task.
+ */
+export function isPartnerAccountantOptional(serviceName) {
+  return isProcessingService(serviceName);
+}
+
 export function getUserSpecializationIds(user) {
   const values = Array.isArray(user?.employee_specialization_type_ids)
     ? user.employee_specialization_type_ids

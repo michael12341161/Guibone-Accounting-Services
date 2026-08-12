@@ -35,6 +35,18 @@ function ErrorIcon() {
   );
 }
 
+function ClockIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="mt-0.5 h-3.5 w-3.5 flex-none">
+      <path
+        fillRule="evenodd"
+        d="M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5Zm.75 4.5a.75.75 0 0 0-1.5 0V12c0 .284.16.543.415.67l3.25 1.625a.75.75 0 0 0 .67-1.342l-2.835-1.417V6.75Z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
 export default function LoginForm({
   username,
   password,
@@ -45,10 +57,13 @@ export default function LoginForm({
   showVerification = true,
   loginError,
   captchaError,
+  lockoutCountdown = "",
   loading,
   usernameRef,
+  usernameError = "",
   onSubmit,
   onUsernameChange,
+  onUsernameBlur,
   onPasswordChange,
   onTogglePassword,
   onRememberMeChange,
@@ -78,6 +93,8 @@ export default function LoginForm({
           type="email"
           value={username}
           onChange={onUsernameChange}
+          onBlur={onUsernameBlur}
+          error={usernameError}
           placeholder="Enter your email"
           autoComplete="username"
           autoCapitalize="none"
@@ -152,9 +169,32 @@ export default function LoginForm({
           </div>
         ) : null}
 
-        <AuthButton type="submit" fullWidth loading={loading} loadingText="Signing in..." className="py-2.5">
-          <span>Login</span>
-          <ArrowRightIcon />
+        {/* A lockout clears on its own, so it gets a running clock instead of a
+            plain error - the user can see exactly how long the wait is. */}
+        {lockoutCountdown ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          >
+            <ClockIcon />
+            <p>
+              Too many failed attempts. Try again in{" "}
+              <span className="font-semibold tabular-nums">{lockoutCountdown}</span>.
+            </p>
+          </div>
+        ) : null}
+
+        <AuthButton
+          type="submit"
+          fullWidth
+          loading={loading}
+          disabled={Boolean(lockoutCountdown)}
+          loadingText="Signing in..."
+          className="py-2.5"
+        >
+          <span>{lockoutCountdown ? `Locked - ${lockoutCountdown}` : "Login"}</span>
+          {lockoutCountdown ? null : <ArrowRightIcon />}
         </AuthButton>
 
         <div className="flex items-center gap-2">

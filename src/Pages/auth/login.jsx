@@ -13,6 +13,7 @@ import LoginVisualPanel from "../../components/login_UI/login_visual_panel";
 import { useTheme } from "../../context/ThemeContext";
 import { captureAuditContext } from "../../utils/audit";
 import { createCaptcha } from "../../utils/captcha";
+import { validateEmail } from "../../utils/field_validation";
 import { showInfoToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import { clearRememberedEmail, readRememberedEmail, saveRememberedEmail } from "../../utils/remembered_login";
 
@@ -29,6 +30,25 @@ function isPasswordResetRequiredResponse(responseData) {
   return Boolean(responseData?.password_reset_required);
 }
 
+/**
+ * Seconds left on a temporary lockout, or 0 when the refusal was something else.
+ * A permanent block never counts down, so it deliberately returns 0.
+ */
+function readLockoutSeconds(responseData) {
+  if (responseData?.account_blocked) {
+    return 0;
+  }
+
+  const seconds = Number(responseData?.lockout_seconds_remaining);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 0;
+}
+
+function formatLockoutCountdown(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
 export default function LoginPage() {
   const [username, setUsername] = useState(() => readRememberedEmail());
   const [password, setPassword] = useState("");
@@ -40,6 +60,9 @@ export default function LoginPage() {
   const [sum, setSum] = useState("");
   const [loginError, setLoginError] = useErrorToastState("");
   const [captchaError, setCaptchaError] = useErrorToastState("");
+  // Field-level, so it renders under the Email box rather than as a toast: it is
+  // a typo to fix in place, not an outcome of a login attempt.
+  const [usernameError, setUsernameError] = useState("");
   const [loading, setLoading] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotRequired, setForgotRequired] = useState(false);
@@ -47,6 +70,10 @@ export default function LoginPage() {
   const [forgotDefaultEmail, setForgotDefaultEmail] = useState("");
   const [forgotPasswordExpiryDaysOverride, setForgotPasswordExpiryDaysOverride] = useState(null);
   const [securitySettings, setSecuritySettings] = useState(DEFAULT_SECURITY_SETTINGS);
+  // Seconds left on a temporary lockout. Driven by the server's own count
+  // rather than the returned timestamp, because the lock is written and judged
+  // by the server clock and this browser's may not agree with it.
+  const [lockoutSecondsLeft, setLockoutSecondsLeft] = useState(0);
 
   const clearErrorTimerRef = useRef(null);
   const usernameRef = useRef(null);
@@ -56,6 +83,7 @@ export default function LoginPage() {
   const { isDarkMode } = useTheme();
   const isAuthenticated = !!(user && (user.username || user.id));
   const isLoginVerificationEnabled = !!securitySettings.loginVerificationEnabled;
+  const isLockedOut = lockoutSecondsLeft > 0;
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -87,6 +115,18 @@ export default function LoginPage() {
   useEffect(() => {
     void captureAuditContext();
   }, []);
+
+  useEffect(() => {
+    if (!isLockedOut) {
+      return undefined;
+    }
+
+    const timer = window.setInterval(() => {
+      setLockoutSecondsLeft((current) => (current > 1 ? current - 1 : 0));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isLockedOut]);
 
   useEffect(() => {
     if (!isAuthReady) {
@@ -157,9 +197,17 @@ export default function LoginPage() {
     );
   }, [location.hash, location.pathname, location.search, location.state?.flashMessage, location.state?.flashType, navigate]);
 
-  const clearLoginErrorSoon = () => {
+  const clearLoginErrorSoon = ({ persist = false } = {}) => {
     if (clearErrorTimerRef.current) {
       clearTimeout(clearErrorTimerRef.current);
+      clearErrorTimerRef.current = null;
+    }
+
+    // A blocked account is not something the user can retry past, and the
+    // message tells them who to contact - it has to stay on screen long enough
+    // to read and act on.
+    if (persist) {
+      return;
     }
 
     clearErrorTimerRef.current = setTimeout(() => {
@@ -176,9 +224,21 @@ export default function LoginPage() {
 
   const handleUsernameChange = (event) => {
     setUsername(event.target.value);
+    // Clears while typing and comes back on blur, so the message is not sitting
+    // there complaining about an address halfway through being typed.
+    if (usernameError) {
+      setUsernameError("");
+    }
     if (loginError) {
       setLoginError("");
     }
+  };
+
+  // Fires when focus moves on - tabbing or clicking into the password box - so
+  // "michael" is caught there rather than after a round trip that can only say
+  // the credentials were wrong.
+  const handleUsernameBlur = () => {
+    setUsernameError(validateEmail(username, { required: false, label: "Email" }));
   };
 
   const handlePasswordChange = (event) => {
@@ -215,8 +275,43 @@ export default function LoginPage() {
     setForgotOpen(true);
   };
 
+  const handleFailedLoginResponse = (responseData, fallbackMessage) => {
+    const secondsLeft = readLockoutSeconds(responseData);
+    setLockoutSecondsLeft(secondsLeft);
+
+    // While a lockout is counting down the banner already carries the message,
+    // so repeating it as an error would only duplicate what is on screen.
+    setLoginError(secondsLeft > 0 ? "" : responseData?.message || fallbackMessage);
+
+    if (isPasswordResetRequiredResponse(responseData)) {
+      openForgotPasswordModal(responseData, { required: true });
+    } else if (isExpiredPasswordResponse(responseData)) {
+      openForgotPasswordModal(responseData);
+    }
+
+    setPassword("");
+    if (isLoginVerificationEnabled) {
+      regenerateCaptcha();
+    }
+    clearLoginErrorSoon({ persist: Boolean(responseData?.account_locked) });
+  };
+
   const onSubmit = async (event) => {
     event.preventDefault();
+
+    if (isLockedOut) {
+      return;
+    }
+
+    // Checked again here, because blur never fires if the form is submitted
+    // straight from the password field with Enter.
+    const emailError = validateEmail(username, { required: true, label: "Email" });
+    if (emailError) {
+      setUsernameError(emailError);
+      usernameRef.current?.focus();
+      return;
+    }
+    setUsernameError("");
 
     if (isLoginVerificationEnabled && parseInt(sum, 10) !== captcha.a + captcha.b) {
       setCaptchaError("Incorrect answer to the math question.");
@@ -258,35 +353,10 @@ export default function LoginPage() {
         navigate(getHomePathForRole(nextUser), { replace: true });
       } else {
         const responseData = res.data || {};
-        setLoginError(responseData?.message || "Incorrect email or password");
-
-        if (isPasswordResetRequiredResponse(responseData)) {
-          openForgotPasswordModal(responseData, { required: true });
-        } else if (isExpiredPasswordResponse(responseData)) {
-          openForgotPasswordModal(responseData);
-        }
-
-        setPassword("");
-        if (isLoginVerificationEnabled) {
-          regenerateCaptcha();
-        }
-        clearLoginErrorSoon();
+        handleFailedLoginResponse(responseData, "Incorrect email or password");
       }
     } catch (err) {
-      const responseData = err?.response?.data || {};
-      setLoginError(responseData?.message || "Login failed");
-
-      if (isPasswordResetRequiredResponse(responseData)) {
-        openForgotPasswordModal(responseData, { required: true });
-      } else if (isExpiredPasswordResponse(responseData)) {
-        openForgotPasswordModal(responseData);
-      }
-
-      setPassword("");
-      if (isLoginVerificationEnabled) {
-        regenerateCaptcha();
-      }
-      clearLoginErrorSoon();
+      handleFailedLoginResponse(err?.response?.data || {}, "Login failed");
     } finally {
       setLoading(false);
     }
@@ -361,10 +431,13 @@ export default function LoginPage() {
               showVerification={isLoginVerificationEnabled}
               loginError={loginError}
               captchaError={captchaError}
+              lockoutCountdown={isLockedOut ? formatLockoutCountdown(lockoutSecondsLeft) : ""}
               loading={loading}
               usernameRef={usernameRef}
+              usernameError={usernameError}
               onSubmit={onSubmit}
               onUsernameChange={handleUsernameChange}
+              onUsernameBlur={handleUsernameBlur}
               onPasswordChange={handlePasswordChange}
               onTogglePassword={() => setShowPassword((value) => !value)}
               onRememberMeChange={handleRememberMeChange}

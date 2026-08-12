@@ -9,6 +9,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { api, resolveBackendAssetUrl } from "../services/api";
 import { useErrorToastState } from "../utils/feedback";
+import { formatRelativeDateTime } from "../utils/helpers";
 import { hasModuleAccess } from "../utils/module_permissions";
 import { cn } from "../lib/utils";
 
@@ -16,6 +17,10 @@ const POLL_INTERVAL_MS = AUTO_REFRESH_INTERVAL_MS;
 const CHAT_REQUEST_TIMEOUT_MS = 12000;
 const CHAT_USERS_CACHE_TTL_MS = 5000;
 const CHAT_CONVERSATION_PAGE_SIZE = 80;
+// Must stay in sync with CHAT_MESSAGE_MAX_LENGTH in backend/api/chat.php.
+const MESSAGE_MAX_LENGTH = 160;
+// Only worth showing once the limit is close enough to matter.
+const MESSAGE_COUNTER_VISIBLE_FROM = MESSAGE_MAX_LENGTH - 40;
 const DEFAULT_BUTTON_CLASS = "";
 const DEFAULT_PANEL_CLASS = "absolute right-0 top-[3em] z-50 w-[19rem] max-w-[92vw]";
 const PASSIVE_CHAT_REQUEST_CONFIG = Object.freeze({
@@ -71,14 +76,24 @@ function parseApiDate(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function formatMessageTime(value) {
+// The age for anything sent today ("just now", "1 min ago", "3 hrs ago") and the
+// plain date ("Aug 6") once it is older. The exact clock time stays on the
+// bubble's hover title.
+function formatMessageTime(value, now = Date.now()) {
+  const date = parseApiDate(value);
+  if (!date) return "";
+
+  return formatRelativeDateTime(date, now, "", { omitCurrentYear: true });
+}
+
+function formatMessageExactTime(value) {
   const date = parseApiDate(value);
   if (!date) return "";
 
   return new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date).toLowerCase();
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
 }
 
 function getDisplayName(user) {
@@ -306,6 +321,10 @@ function BubbleChatSurface({
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useErrorToastState("");
+  // One clock for every bubble, so "just now" ages into "1 min ago" without
+  // waiting for a new message to arrive. Only ticks while the conversation is
+  // actually rendered.
+  const [now, setNow] = useState(() => Date.now());
   const messagesRef = useRef(null);
   const shouldStickToBottomRef = useRef(true);
   const selectedPartnerIdRef = useRef(normalizedInitialPartnerId);
@@ -491,6 +510,15 @@ function BubbleChatSurface({
   }, [loadConversation, selectedPartnerId, showConversationPanel]);
 
   useEffect(() => {
+    if (!showConversationPanel || !selectedPartnerId) {
+      return undefined;
+    }
+
+    const intervalId = window.setInterval(() => setNow(Date.now()), 30 * 1000);
+    return () => window.clearInterval(intervalId);
+  }, [showConversationPanel, selectedPartnerId]);
+
+  useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
       if (shouldStickToBottomRef.current) {
         scrollToBottom("auto");
@@ -515,6 +543,14 @@ function BubbleChatSurface({
   async function sendMessage() {
     const trimmedDraft = draft.trim();
     if (!trimmedDraft || !selectedPartnerId || sending) {
+      return;
+    }
+
+    // The input caps typing, but trimming happens after - so a draft padded to
+    // the limit with spaces would still be short enough to send. This guards
+    // the case the input cannot: text arriving some other way.
+    if (trimmedDraft.length > MESSAGE_MAX_LENGTH) {
+      setError(`Message must be ${MESSAGE_MAX_LENGTH} characters or fewer.`);
       return;
     }
 
@@ -872,8 +908,9 @@ function BubbleChatSurface({
                           "mt-1 text-[11px] font-medium",
                           message.is_own ? "text-white/70" : "text-slate-400"
                         )}
+                        title={formatMessageExactTime(message.created_at)}
                       >
-                        {formatMessageTime(message.created_at)}
+                        {formatMessageTime(message.created_at, now)}
                       </div>
                     </div>
                   </div>
@@ -926,10 +963,11 @@ function BubbleChatSurface({
                   <input
                     type="text"
                     value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
+                    onChange={(event) => setDraft(event.target.value.slice(0, MESSAGE_MAX_LENGTH))}
                     onKeyDown={handleComposerKeyDown}
+                    maxLength={MESSAGE_MAX_LENGTH}
                     className={cn(
-                      "flex-1 bg-transparent px-2 text-sm outline-none",
+                      "min-w-0 flex-1 bg-transparent px-2 text-sm outline-none",
                       isDarkMode
                         ? "text-white caret-sky-400 placeholder:text-slate-400"
                         : "text-slate-700 caret-sky-600 placeholder:text-slate-400"
@@ -937,6 +975,25 @@ function BubbleChatSurface({
                     placeholder={`Message ${getShortName(selectedPartner)}...`}
                     aria-label={`Message ${getDisplayName(selectedPartner)}`}
                   />
+                  {/* Appears only near the cap so the composer stays clean while
+                      there is plenty of room left. */}
+                  {draft.length >= MESSAGE_COUNTER_VISIBLE_FROM ? (
+                    <span
+                      aria-live="polite"
+                      className={cn(
+                        "shrink-0 text-[11px] font-semibold tabular-nums",
+                        draft.length >= MESSAGE_MAX_LENGTH
+                          ? isDarkMode
+                            ? "text-rose-300"
+                            : "text-rose-600"
+                          : isDarkMode
+                            ? "text-slate-400"
+                            : "text-slate-500"
+                      )}
+                    >
+                      {draft.length}/{MESSAGE_MAX_LENGTH}
+                    </span>
+                  ) : null}
                   <button
                     type="submit"
                     disabled={sending || !draft.trim()}

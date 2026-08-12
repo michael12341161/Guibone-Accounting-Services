@@ -32,7 +32,8 @@ npm start
 - Frontend: <http://localhost:3000>
 - API: <http://localhost/Monitoring/monitoring/backend/api>
 
-Full instructions, deployment checklist and troubleshooting: **[docs/SETUP.md](docs/SETUP.md)**
+Full instructions and troubleshooting: **[docs/SETUP.md](docs/SETUP.md)**
+Putting it on a live domain: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**
 
 ---
 
@@ -40,7 +41,8 @@ Full instructions, deployment checklist and troubleshooting: **[docs/SETUP.md](d
 
 | Document | Contents |
 |---|---|
-| [docs/SETUP.md](docs/SETUP.md) | Install, configure, run, deploy, troubleshoot |
+| [docs/SETUP.md](docs/SETUP.md) | Install, configure, run, troubleshoot |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Going live: what it costs, step by step, how to verify |
 | [docs/API.md](docs/API.md) | 64 endpoints, auth gates, request pipeline, helper libraries |
 | [docs/DATABASE.md](docs/DATABASE.md) | 27 tables, ERD, all 52 foreign keys, normalization notes |
 | [docs/RBAC.md](docs/RBAC.md) | 19 modules × 41 actions × 4 roles, permission matrix |

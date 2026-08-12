@@ -3,6 +3,16 @@ import NotificationItem from "./NotificationItem";
 import { buildDisplayNotifications } from "../../utils/notification_display";
 
 export default function NotificationList({ notifications, onMarkRead }) {
+  // One clock for every row, so "just now" ages into "1 min ago" while the
+  // panel stays open. The list only mounts while the dropdown is open, so the
+  // interval stops as soon as it closes.
+  const [now, setNow] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const list = Array.isArray(notifications) ? notifications : [];
   const sorted = list.slice().sort((a, b) => {
     const aRead = a?.is_read ?? a?.isRead ?? a?.read;
@@ -42,6 +52,7 @@ export default function NotificationList({ notifications, onMarkRead }) {
           }
           notification={notification}
           onMarkRead={onMarkRead}
+          now={now}
         />
       ))}
     </ul>

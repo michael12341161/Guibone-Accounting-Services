@@ -32,6 +32,7 @@ erDiagram
     client ||--o{ consultation : "Client_ID"
     client ||--o{ payment : "Client_ID"
     client ||--o{ documents : "Client_ID"
+    client ||--o{ client_reports : "Client_ID"
     client ||--o{ certificates : "Client_ID"
     client ||--o{ client_services : "Client_ID"
     civil_status_type ||--o{ client : "civil_status_type_ID"
@@ -77,6 +78,7 @@ erDiagram
 | `certificates` | 17 | `certificates_ID` | Issued certificates linked to a client and service |
 | `civil_status_type` | 2 | `civil_status_type_ID` | Lookup: single, married, … |
 | `client` | 20 | `Client_ID` | Client profile, 1:1 with a `user` login |
+| `client_reports` | 13 | `Client_report_ID` | Audit and tax report PDFs uploaded for a client |
 | `client_services` | 9 | `Client_services_ID` | **The task table** — a service engaged by a client |
 | `consultation` | 7 | `Consultation_ID` | Consultation slot bookings |
 | `documents` | 10 | `Documents_ID` | Uploaded client and appointment files |
@@ -188,6 +190,8 @@ All 52 constraints, grouped by child table.
 | `client` | `civil_status_type_ID` | `civil_status_type` | SET NULL |
 | `client` | `User_id` | `user` | SET NULL |
 | `client` | `action_by` | `user` | SET NULL |
+| `client_reports` | `Client_ID` | `client` | CASCADE |
+| `client_reports` | `uploaded_by` | `user` | SET NULL |
 | `client_services` | `Client_ID` | `client` | SET NULL |
 | `client_services` | `Services_type_Id` | `services_type` | SET NULL |
 | `client_services` | `User_ID` | `user` | SET NULL |

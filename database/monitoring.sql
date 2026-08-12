@@ -286,6 +286,28 @@ INSERT INTO `client` (`Client_ID`, `User_id`, `First_name`, `Middle_name`, `Last
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `client_reports`
+--
+
+CREATE TABLE `client_reports` (
+  `Client_report_ID` int(11) NOT NULL,
+  `Client_ID` int(11) NOT NULL,
+  `report_type` varchar(20) NOT NULL COMMENT 'audit | tax',
+  `tax_type` varchar(20) NOT NULL DEFAULT '' COMMENT 'vat | non_vat; empty for audit reports',
+  `title` varchar(191) NOT NULL DEFAULT '',
+  `notes` text DEFAULT NULL,
+  `filename` varchar(255) NOT NULL,
+  `filepath` varchar(255) NOT NULL,
+  `file_size` int(11) NOT NULL DEFAULT 0,
+  `uploaded_by` int(11) DEFAULT NULL COMMENT 'user.User_id of the admin or secretary who uploaded it',
+  `email_status` varchar(20) NOT NULL DEFAULT 'pending' COMMENT 'pending | sent | failed | skipped',
+  `email_message` varchar(255) NOT NULL DEFAULT '',
+  `uploaded_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `client_services`
 --
 
@@ -455,6 +477,22 @@ CREATE TABLE `notifications` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `password_reset_throttle`
+--
+
+CREATE TABLE `password_reset_throttle` (
+  `Password_reset_throttle_ID` int(11) NOT NULL,
+  `email_hash` char(64) NOT NULL COMMENT 'sha256 of the lowercased address, never the address itself',
+  `failed_attempts` int(11) NOT NULL DEFAULT 0 COMMENT 'Wrong verification codes entered since the current code was sent',
+  `blocked_until` datetime DEFAULT NULL COMMENT 'No code may be sent or verified for this address until it passes',
+  `send_count` int(11) NOT NULL DEFAULT 0 COMMENT 'Codes sent inside the current window',
+  `send_window_started_at` datetime DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `payment`
 --
 
@@ -579,7 +617,10 @@ INSERT INTO `permissions` (`permission_id`, `module_key`, `action_key`, `permiss
 (115, 'messaging', 'contact-admin', 'messaging.contact-admin', 1),
 (116, 'messaging', 'contact-secretary', 'messaging.contact-secretary', 1),
 (117, 'messaging', 'contact-accountant', 'messaging.contact-accountant', 1),
-(118, 'messaging', 'contact-client', 'messaging.contact-client', 1);
+(118, 'messaging', 'contact-client', 'messaging.contact-client', 1),
+(119, 'client-reports', '', 'client-reports', 1),
+(120, 'client-reports', 'upload', 'client-reports.upload', 1),
+(121, 'client-reports', 'view-only', 'client-reports.view-only', 1);
 
 -- --------------------------------------------------------
 
@@ -865,7 +906,19 @@ INSERT INTO `role_permissions` (`role_permissions_ID`, `Role_id`, `permission_id
 (465, 1, 118, 1),
 (466, 2, 118, 1),
 (467, 3, 118, 1),
-(468, 4, 118, 0);
+(468, 4, 118, 0),
+(469, 1, 119, 1),
+(470, 2, 119, 1),
+(471, 3, 119, 0),
+(472, 4, 119, 0),
+(473, 1, 120, 1),
+(474, 2, 120, 1),
+(475, 3, 120, 0),
+(476, 4, 120, 0),
+(477, 1, 121, 1),
+(478, 2, 121, 1),
+(479, 3, 121, 0),
+(480, 4, 121, 0);
 
 -- --------------------------------------------------------
 
@@ -913,8 +966,8 @@ INSERT INTO `settings` (`Settings_ID`, `setting_key`, `setting_value`) VALUES
 (4, 'lockout_attempts', '5'),
 (5, 'lockout_duration_minutes', '15'),
 (6, 'login_verification_enabled', '0'),
+(7, 'lockout_block_threshold', '2'),
 (771, 'system_company_name', 'Guibone Accounting Services (GAS)'),
-(772, 'app_base_url', 'http://localhost/Monitoring/monitoring'),
 (773, 'send_client_status_emails', '0'),
 (774, 'smtp_host', 'smtp.gmail.com'),
 (775, 'smtp_port', '587'),
@@ -1024,6 +1077,8 @@ CREATE TABLE `user` (
   `Failed_login_attempts` int(11) NOT NULL DEFAULT 0,
   `Locked_until` datetime DEFAULT NULL,
   `Force_password_reset` tinyint(1) NOT NULL DEFAULT 0,
+  `Lockout_count` int(11) NOT NULL DEFAULT 0 COMMENT 'How many times the lockout_duration_minutes lockout has been applied to this account since the last successful login or unblock.',
+  `Account_blocked` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Set once Lockout_count goes past the lockout_block_threshold setting. Never clears on its own - only an administrator can unblock.',
   `Role_id` int(11) DEFAULT NULL,
   `Employment_status_id` int(11) DEFAULT NULL,
   `Email` varchar(150) DEFAULT NULL,
@@ -1181,6 +1236,15 @@ ALTER TABLE `client`
   ADD KEY `idx_client_status_registered` (`Status_id`,`Registered_at`);
 
 --
+-- Indexes for table `client_reports`
+--
+ALTER TABLE `client_reports`
+  ADD PRIMARY KEY (`Client_report_ID`),
+  ADD KEY `client_reports_client_idx` (`Client_ID`),
+  ADD KEY `client_reports_uploaded_idx` (`uploaded_at`),
+  ADD KEY `client_reports_uploaded_by_idx` (`uploaded_by`);
+
+--
 -- Indexes for table `client_services`
 --
 ALTER TABLE `client_services`
@@ -1263,6 +1327,14 @@ ALTER TABLE `notifications`
   ADD KEY `idx_notifications_user_read` (`user_id`,`is_read`),
   ADD KEY `idx_notifications_user_created` (`user_id`,`created_at`,`notifications_ID`),
   ADD KEY `idx_notifications_user_unread_created` (`user_id`,`is_read`,`created_at`);
+
+--
+-- Indexes for table `password_reset_throttle`
+--
+ALTER TABLE `password_reset_throttle`
+  ADD PRIMARY KEY (`Password_reset_throttle_ID`),
+  ADD UNIQUE KEY `password_reset_throttle_email_idx` (`email_hash`),
+  ADD KEY `password_reset_throttle_updated_idx` (`updated_at`);
 
 --
 -- Indexes for table `payment`
@@ -1421,6 +1493,12 @@ ALTER TABLE `client`
   MODIFY `Client_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=22;
 
 --
+-- AUTO_INCREMENT for table `client_reports`
+--
+ALTER TABLE `client_reports`
+  MODIFY `Client_report_ID` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `client_services`
 --
 ALTER TABLE `client_services`
@@ -1463,6 +1541,12 @@ ALTER TABLE `notifications`
   MODIFY `notifications_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=95;
 
 --
+-- AUTO_INCREMENT for table `password_reset_throttle`
+--
+ALTER TABLE `password_reset_throttle`
+  MODIFY `Password_reset_throttle_ID` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `payment`
 --
 ALTER TABLE `payment`
@@ -1478,7 +1562,7 @@ ALTER TABLE `payment_type`
 -- AUTO_INCREMENT for table `permissions`
 --
 ALTER TABLE `permissions`
-  MODIFY `permission_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=119;
+  MODIFY `permission_id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=122;
 
 --
 -- AUTO_INCREMENT for table `role`
@@ -1490,7 +1574,7 @@ ALTER TABLE `role`
 -- AUTO_INCREMENT for table `role_permissions`
 --
 ALTER TABLE `role_permissions`
-  MODIFY `role_permissions_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=469;
+  MODIFY `role_permissions_ID` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=481;
 
 --
 -- AUTO_INCREMENT for table `services_type`
@@ -1584,6 +1668,13 @@ ALTER TABLE `client`
   ADD CONSTRAINT `client_ibfk_2` FOREIGN KEY (`civil_status_type_ID`) REFERENCES `civil_status_type` (`civil_status_type_ID`) ON DELETE SET NULL ON UPDATE CASCADE,
   ADD CONSTRAINT `client_ibfk_3` FOREIGN KEY (`User_id`) REFERENCES `user` (`User_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   ADD CONSTRAINT `client_ibfk_4` FOREIGN KEY (`action_by`) REFERENCES `user` (`User_id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+--
+-- Constraints for table `client_reports`
+--
+ALTER TABLE `client_reports`
+  ADD CONSTRAINT `client_reports_client_fk` FOREIGN KEY (`Client_ID`) REFERENCES `client` (`Client_ID`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `client_reports_uploaded_by_fk` FOREIGN KEY (`uploaded_by`) REFERENCES `user` (`User_id`) ON DELETE SET NULL ON UPDATE CASCADE;
 
 --
 -- Constraints for table `client_services`

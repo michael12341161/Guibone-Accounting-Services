@@ -49,6 +49,10 @@ backend/data/rate_limit/
 backend/uploads/*
 !backend/uploads/.htaccess
 
+# Production database credentials and ALLOWED_ORIGINS, set per environment via
+# SetEnv. Created on the server from backend/.htaccess.example, which IS tracked.
+backend/.htaccess
+
 # backend runtime state — rewritten by the app on ordinary requests, so it shows
 # up as a change in every diff while carrying no reviewable information. Both
 # paths are recreated automatically (monitor_throttle.php and chat.php mkdir
@@ -62,3 +66,11 @@ backend/data/monitor_throttle/
 # whenever it is missing or past its TTL, and keyed by database name - so a
 # committed copy would only ever be another machine's schema, going stale.
 backend/data/schema_cache/
+# Geolocation answers for the IPs seen in audit logs, cached so a login does not
+# re-ask a third party about an address it already resolved. Derived data with a
+# TTL, and a record of who signed in from where - not something to commit.
+backend/data/ip_geolocation/
+# Rate-limit blocks and sign-ins against unknown accounts, counted between admin
+# alerts. Cleared every time the alert monitor drains them, and it holds the
+# addresses and emails abuse arrived from - transient, and not ours to commit.
+backend/data/security_events/

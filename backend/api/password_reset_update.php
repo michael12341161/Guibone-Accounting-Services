@@ -134,6 +134,25 @@ try {
     monitoring_respond(400, ['success' => false, 'message' => 'Invalid or expired reset token.']);
   }
 
+  // A completed reset signs the user in, so a blocked account must be refused
+  // here as well - otherwise resetting the password would walk straight around
+  // the block that only an administrator is meant to lift.
+  $blockedStmt = $conn->prepare(
+    'SELECT Account_blocked FROM user WHERE LOWER(Email) = LOWER(:e) LIMIT 1'
+  );
+  $blockedStmt->execute([':e' => $email]);
+  if (!empty($blockedStmt->fetchColumn())) {
+    unset($_SESSION['pw_reset']);
+    monitoring_respond(403, [
+      'success' => false,
+      'message' => monitoring_blocked_account_message(
+        $conn,
+        (int)($securitySettings['lockoutBlockThreshold'] ?? 0)
+      ),
+      'account_blocked' => true,
+    ]);
+  }
+
   $accountAccess = monitoring_fetch_account_access_status_by_email($conn, $email);
   if (!empty($accountAccess['blocked_message'])) {
     unset($_SESSION['pw_reset']);

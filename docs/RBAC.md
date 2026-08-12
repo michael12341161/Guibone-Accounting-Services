@@ -63,6 +63,9 @@ Custom roles created in the `role` table get the synthesised key `role_<id>` and
 | **Documents** `documents` | ✓ | ✓ | ✗ | ✗ |
 | └ Can Upload `upload` | ✓ | ✓ | ✗ | ✗ |
 | └ View Only `view-only` | ✓ | ✓ | ✗ | ✗ |
+| **Client Reports** `client-reports` | ✓ | ✓ | ✗ | ✗ |
+| └ Can Upload `upload` | ✓ | ✓ | ✗ | ✗ |
+| └ View Only `view-only` | ✓ | ✓ | ✗ | ✗ |
 | **Certificate** `certificate` 🔓 | ✓ | ✗ | ✗ | ✗ |
 | └ Edit `edit` | ✓ | ✗ | ✗ | ✗ |
 | └ Remove `remove` | ✓ | ✗ | ✗ | ✗ |

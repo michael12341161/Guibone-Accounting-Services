@@ -4,6 +4,7 @@ monitoring_enforce_rate_limit();
 
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/service_type_helpers.php';
+require_once __DIR__ . '/mail_helpers.php';
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
@@ -1557,24 +1558,9 @@ if (!function_exists('monitoring_certificate_build_html')) {
 if (!function_exists('monitoring_certificate_smtp_settings')) {
     function monitoring_certificate_smtp_settings(PDO $conn): array
     {
-        $smtp = monitoring_get_system_smtp_settings($conn);
-
-        if ((trim((string)($smtp['user'] ?? '')) === '' || trim((string)($smtp['pass'] ?? '')) === '') && file_exists(__DIR__ . '/smtp_config.php')) {
-            $localConfig = require __DIR__ . '/smtp_config.php';
-            if (is_array($localConfig)) {
-                $smtp['user'] = trim((string)($smtp['user'] ?? '')) !== '' ? $smtp['user'] : trim((string)($localConfig['SMTP_USER'] ?? ''));
-                $smtp['pass'] = trim((string)($smtp['pass'] ?? '')) !== '' ? $smtp['pass'] : trim((string)($localConfig['SMTP_PASS'] ?? ''));
-                $smtp['host'] = trim((string)($smtp['host'] ?? '')) !== '' ? $smtp['host'] : trim((string)($localConfig['SMTP_HOST'] ?? 'smtp.gmail.com'));
-                $smtp['port'] = !empty($smtp['port']) ? (int)$smtp['port'] : (int)($localConfig['SMTP_PORT'] ?? 587);
-            }
-        }
-
-        return [
-            'user' => trim((string)($smtp['user'] ?? '')),
-            'pass' => trim((string)($smtp['pass'] ?? '')),
-            'host' => trim((string)($smtp['host'] ?? 'smtp.gmail.com')) ?: 'smtp.gmail.com',
-            'port' => (int)($smtp['port'] ?? 587) ?: 587,
-        ];
+        // Was a byte-identical copy of the shared resolver; kept as a named
+        // alias so existing call sites read the same.
+        return monitoring_mail_smtp_settings($conn);
     }
 }
 
@@ -1723,6 +1709,11 @@ if (!function_exists('monitoring_certificate_send_email')) {
             $mail->Password = $smtp['pass'];
             $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
             $mail->Port = $smtp['port'];
+            // Carries a rendered certificate, so a little longer than the
+            // others - but not PHPMailer's 300s default.
+            $mail->Timeout = 30;
+
+            monitoring_mail_harden_deliverability($mail, $smtp['user'], $supportEmail);
 
             $mail->setFrom($smtp['user'], $companyName);
             if ($supportEmail !== '') {

@@ -1,5 +1,6 @@
 import { joinPersonName } from "../../utils/person_name";
 import { getClientId } from "../../utils/client_identity";
+import { isTaskMetaLine } from "./task_step_helpers";
 
 // Helpers shared by the admin "Accountant Task" page and the secretary "Task
 // Management" page. The two pages were 92% identical; these functions were
@@ -63,8 +64,9 @@ export function isAccountantUser(user) {
 
 // Shared by the admin "Accountant Task" and secretary "Task Management" pages
 // only. `cleanDescription` is identical in these two files but DIFFERENT in the
-// work-update trio, which strips a different set of meta lines - so it belongs
-// here, scoped to this pair, and not in task_step_helpers.js.
+// work-update trio, which joins its surviving lines differently - so the
+// function belongs here, scoped to this pair. WHICH tags count as metadata is
+// shared: see TASK_META_LINE_TAGS in task_step_helpers.js.
 
 export const cleanDescription = (desc) => {
   const d = String(desc || "");
@@ -73,17 +75,7 @@ export const cleanDescription = (desc) => {
     .filter((line) => {
       const l = line.trim();
       if (!l) return false;
-      if (/^\[Progress\]\s*\d{0,3}\s*$/i.test(l)) return false;
-      if (/^\[Priority\]\s*/i.test(l)) return false;
-      if (/^\[Deadline\]\s*/i.test(l)) return false;
-      if (/^\[CreatedAt\]\s*/i.test(l)) return false;
-      if (/^\[Appointment_ID\]\s*/i.test(l)) return false;
-      if (/^\[Done\]\s*$/i.test(l)) return false;
-      if (/^\[Declined reason\]\s*/i.test(l)) return false;
-      if (/^\[(?:SecretaryArchived|Archived)\]\s*/i.test(l)) return false;
-      if (/^\[StepDone\]\s*/i.test(l)) return false;
-      if (/^\[StepPending\]\s*/i.test(l)) return false;
-      if (/^\[(?:StepCompletedAt|StepRemark|StepRemarkAt|StepReadAt|StepContinueAt|StepActivity)\s+\d+\]\s*/i.test(l)) return false;
+      if (isTaskMetaLine(l)) return false;
       if (/^Step\s+\d+(?:\s*\((?:Owner|Accountant|Secretary)\))?\s*:/i.test(l)) return false;
       return true;
     })

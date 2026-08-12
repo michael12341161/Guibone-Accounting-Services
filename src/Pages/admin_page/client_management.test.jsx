@@ -22,6 +22,10 @@ import "@testing-library/jest-dom";
 jest.mock("../../services/api", () => ({
   api: { get: jest.fn(), post: jest.fn() },
   requestModuleAccess: jest.fn(),
+  // utils/document_management re-exports this as resolveDocumentUrl, which the
+  // document preview calls. Without it here the mock is missing a real export
+  // and the page throws on render.
+  resolveBackendAssetUrl: (path) => `/backend/api/file_view.php?path=${encodeURIComponent(path || "")}`,
 }));
 
 jest.mock("../../components/auto/autoRefreshConfig", () => ({

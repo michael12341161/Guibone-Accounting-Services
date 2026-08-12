@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { appLogo } from "../../assets/branding";
@@ -36,22 +36,6 @@ import { useTheme } from "../../context/ThemeContext";
 import { showInfoToast, useErrorToastState } from "../../utils/feedback";
 
 import { EyeIcon, EyeOffIcon } from "../../components/UI/icons";
-
-/**
- * Loaded on demand, because this component pulls in `leaflet` and
- * `react-leaflet` - and this module is reached from the login page, which
- * statically imports `SignUpModal`, which statically imports this file. That
- * chain put a map library in front of every sign-in.
- *
- * Making the *modal* lazy would have been the obvious fix and the wrong one: it
- * stays mounted while closed on purpose, so the address index can be warmed
- * during idle time. Deferring only the map keeps that and still drops leaflet
- * out of the login path - the selector already renders on step 2 alone, so
- * nothing downloads it until someone actually gets there.
- */
-const BusinessAddressMapSelector = lazy(() =>
-  import("../../components/business/BusinessAddressMapSelector")
-);
 
 const FALLBACK_BUSINESS_TYPES = [
   { id: 1, name: "Sole Proprietor" },
@@ -337,21 +321,114 @@ function SelectField({ label, name, value, onChange, options, placeholder, requi
 }
 
 function DocumentUploadField({ document, selectedFile, onFileChange, required = false, compact = false }) {
+  const inputRef = useRef(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const label = formatDocumentTypeLabel(document.name);
+
+  /**
+   * The step panels unmount when the user walks back to Personal or Business,
+   * and a remounted `<input type="file">` always comes back empty - a file
+   * input's `value` cannot be restored from markup. The File itself survives in
+   * `documentFiles`, so push it back into the control through a DataTransfer
+   * list. Without this the field reads "No file chosen" on return and, worse,
+   * `required` blocks submit on a document that was already attached, so the
+   * user has to pick the same photo again.
+   */
+  const syncNativeInput = useCallback((file) => {
+    const input = inputRef.current;
+    if (!input) return;
+
+    if (!file) {
+      input.value = "";
+      return;
+    }
+
+    if (input.files?.[0] === file) return;
+    if (typeof DataTransfer === "undefined") return;
+
+    try {
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+    } catch (_) {
+      // Browsers that refuse an assignable `files` still keep the attachment in
+      // state, and the summary below reports it.
+    }
+  }, []);
+
+  useEffect(() => {
+    syncNativeInput(selectedFile || null);
+  }, [selectedFile, syncNativeInput]);
+
+  useEffect(() => {
+    if (
+      !selectedFile ||
+      !String(selectedFile.type || "").startsWith("image/") ||
+      typeof URL === "undefined" ||
+      typeof URL.createObjectURL !== "function"
+    ) {
+      setPreviewUrl("");
+      return undefined;
+    }
+
+    const objectUrl = URL.createObjectURL(selectedFile);
+    setPreviewUrl(objectUrl);
+
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [selectedFile]);
+
+  const handleInputChange = (event) => {
+    const file = event.target.files?.[0] || null;
+
+    // A dismissed picker must not drop what is already attached - "Remove" is
+    // the only way to clear a field.
+    if (!file && selectedFile) {
+      syncNativeInput(selectedFile);
+      return;
+    }
+
+    onFileChange(document.id, file);
+  };
+
   return (
     <div className={`${compact ? "rounded-md p-3" : "rounded-lg p-4"} flex h-full min-w-0 flex-col border border-slate-200 bg-white shadow-sm`}>
       <label className={compact ? "mb-1 block text-[11px] font-medium text-slate-700" : "mb-2 block text-sm font-medium text-slate-700"} htmlFor={`document-${document.id}`}>
-        {formatDocumentTypeLabel(document.name)}
+        {label}
         {required ? <span className="ml-1 text-rose-500">*</span> : <span className={compact ? "ml-2 text-[10px] font-medium text-slate-400" : "ml-2 text-xs font-medium text-slate-400"}>Optional</span>}
       </label>
       <input
+        ref={inputRef}
         id={`document-${document.id}`}
         type="file"
         accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.gif,.webp"
-        onChange={(event) => onFileChange(document.id, event.target.files?.[0] || null)}
-        required={required}
+        onChange={handleInputChange}
+        required={required && !selectedFile}
         className={`${compact ? "px-2.5 py-2 text-[11px] file:px-2.5 file:py-1.5 file:text-[10px]" : "px-3 py-2.5 text-sm file:px-3 file:py-2 file:text-xs"} block w-full min-w-0 rounded-md border border-slate-300 bg-white text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-emerald-100 file:font-semibold file:text-emerald-700`}
       />
-      <p className={`${compact ? "mt-2 text-[11px]" : "mt-3 text-xs"} truncate text-slate-500`}>{selectedFile?.name || "No file selected"}</p>
+      {selectedFile ? (
+        <div className={`${compact ? "mt-2 gap-2" : "mt-3 gap-3"} flex items-center`}>
+          {previewUrl ? (
+            <img
+              src={previewUrl}
+              alt={`${label} preview`}
+              className={`${compact ? "h-9 w-9" : "h-11 w-11"} shrink-0 rounded-md border border-slate-200 object-cover`}
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <p className={`${compact ? "text-[11px]" : "text-xs"} truncate font-medium text-slate-700`}>{selectedFile.name}</p>
+            <p className={compact ? "text-[10px] text-emerald-600" : "text-[11px] text-emerald-600"}>Attached — kept when you switch steps</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onFileChange(document.id, null)}
+            className={`${compact ? "px-2 py-1 text-[10px]" : "px-2.5 py-1 text-[11px]"} shrink-0 rounded-md border border-slate-300 bg-white font-semibold text-slate-600 transition hover:border-rose-300 hover:text-rose-600`}
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <p className={`${compact ? "mt-2 text-[11px]" : "mt-3 text-xs"} truncate text-slate-500`}>No file selected</p>
+      )}
     </div>
   );
 }
@@ -706,6 +783,53 @@ export default function SignUpPage({ embedded = false, onClose }) {
     }));
   }, []);
 
+  // Second instance of the same hook that drives step 1, so the business address
+  // is picked from the same dataset and stores the same province/city/barangay
+  // codes. The names are resolved back out at submit time, below.
+  const {
+    provinceOptions: businessProvinceOptions,
+    cityOptions: businessCityOptions,
+    barangayOptions: businessBarangayOptions,
+    selectedProvince: selectedBusinessProvince,
+    selectedCity: selectedBusinessCity,
+    selectedBarangay: selectedBusinessBarangay,
+    postalCode: businessPostalCode,
+    handleProvinceChange: handleBusinessProvinceChange,
+    handleCityChange: handleBusinessCityChange,
+    handleBarangayChange: handleBusinessBarangayChange,
+    isCityDisabled: isBusinessCityDisabled,
+    isBarangayDisabled: isBusinessBarangayDisabled,
+  } = useAddress({
+    value: businessAddressValue,
+    onChange: handleBusinessLocationChange,
+  });
+  const businessProvinceName = useMemo(
+    () =>
+      selectedBusinessProvince?.name ||
+      selectedBusinessProvince?.province_name ||
+      form.business.business_province ||
+      "",
+    [form.business.business_province, selectedBusinessProvince]
+  );
+  const businessMunicipalityName = useMemo(
+    () =>
+      selectedBusinessCity?.name || selectedBusinessCity?.city_name || form.business.business_city || "",
+    [form.business.business_city, selectedBusinessCity]
+  );
+  const businessBarangayName = useMemo(
+    () =>
+      selectedBusinessBarangay?.name ||
+      selectedBusinessBarangay?.brgy_name ||
+      form.business.business_barangay ||
+      "",
+    [form.business.business_barangay, selectedBusinessBarangay]
+  );
+  const businessPostalHelperText = form.business.business_city
+    ? businessPostalCode
+      ? "Auto-filled based on the selected province and city."
+      : "Postal code unavailable for the selected city."
+    : "Auto-filled once a province and city are selected.";
+
   const handleAddressChange = useCallback((event) => {
     const { name, value } = event.target;
     clearFieldError(name);
@@ -996,10 +1120,10 @@ export default function SignUpPage({ embedded = false, onClose }) {
         barangay: barangayName,
         postalCode,
       }, {
-        province: form.business.business_province,
-        municipality: form.business.business_city,
-        barangay: form.business.business_barangay,
-        postalCode: form.business.business_postal_code,
+        province: businessProvinceName,
+        municipality: businessMunicipalityName,
+        barangay: businessBarangayName,
+        postalCode: businessPostalCode,
       });
       const res = await api.post("client_create.php", payload);
 
@@ -1441,19 +1565,56 @@ export default function SignUpPage({ embedded = false, onClose }) {
                     compact={embedded}
                   />
                   <div className={nestedSectionClassName}>
-                    <Suspense
-                      fallback={
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-6 text-center text-xs text-slate-500">
-                          Loading map…
-                        </div>
-                      }
-                    >
-                      <BusinessAddressMapSelector
-                        value={businessAddressValue}
-                        onChange={handleBusinessLocationChange}
+                    <div>
+                      <h3 className={embedded ? "text-[11px] font-semibold text-slate-800" : "text-sm font-semibold text-slate-800"}>Business Address Details</h3>
+                      <p className={embedded ? "mt-0.5 text-[10px] text-slate-500" : "mt-1 text-xs text-slate-500"}>
+                        Select from the dropdowns.
+                      </p>
+                    </div>
+                    <div className={gridClassName}>
+                      <InputField
+                        label="Business Street Address / House No."
+                        name="business_address"
+                        value={form.business.business_address}
+                        onChange={handleBusinessChange}
+                        maxLength={255}
+                        placeholder="House no., street, subdivision"
+                        containerClassName="md:col-span-2"
                         compact={embedded}
                       />
-                    </Suspense>
+                      <AddressFields
+                        provinceValue={form.business.business_province}
+                        cityValue={form.business.business_city}
+                        barangayValue={form.business.business_barangay}
+                        provinces={businessProvinceOptions}
+                        cities={businessCityOptions}
+                        barangays={businessBarangayOptions}
+                        onProvinceChange={handleBusinessProvinceChange}
+                        onCityChange={handleBusinessCityChange}
+                        onBarangayChange={handleBusinessBarangayChange}
+                        cityDisabled={isBusinessCityDisabled}
+                        barangayDisabled={isBusinessBarangayDisabled}
+                        compact={embedded}
+                      />
+                      <InputField
+                        label="Postal Code / ZIP Code"
+                        name="business_postal_code"
+                        value={businessPostalCode}
+                        readOnly
+                        helperText={businessPostalHelperText}
+                        containerClassName="md:col-span-1"
+                        compact={embedded}
+                      />
+                      <InputField
+                        label="Country"
+                        name="business_country"
+                        value={form.business.business_country}
+                        readOnly
+                        helperText="Currently limited to Philippine addresses."
+                        containerClassName="md:col-span-2"
+                        compact={embedded}
+                      />
+                    </div>
                   </div>
                 </div>
               </SectionPanel>

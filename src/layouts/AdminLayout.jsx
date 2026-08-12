@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileText,
   FilePenLine,
+  FileUp,
   ListTodo,
   PlusSquare,
   KeyRound,
@@ -111,6 +112,14 @@ export const adminNavItems = [
         accessKey: "business-status",
       },
     ],
+  },
+  {
+    key: "client-reports",
+    label: "Client Reports",
+    to: "/admin/client-reports",
+    icon: <FileUp {...sidebarIconProps} />,
+    sectionLabel: "Client Reports",
+    accessKey: "client-reports",
   },
   {
     key: "certificate-menu",

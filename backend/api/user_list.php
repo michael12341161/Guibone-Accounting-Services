@@ -37,7 +37,6 @@ function publicSecuritySettings(array $settings): array {
 function publicSystemConfiguration(array $settings): array {
     $publicKeys = [
         'companyName',
-        'appBaseUrl',
         'allowClientSelfSignup',
         'allowClientAppointments',
         'allowClientConsultations',
@@ -566,6 +565,75 @@ try {
         monitoring_respond(200, [
             'success' => true,
             'settings' => $canViewFullSettings ? $settings : publicSecuritySettings($settings),
+        ]);
+    }
+
+    // Accounts currently locked out by the failed-attempt rule, for the Blocked
+    // Accounts table in Security Settings. Admin-only: it exposes who is locked
+    // out and how many times they missed.
+    if ($scope === 'locked_accounts') {
+        $sessionUser = $sessionUser ?? monitoring_require_auth();
+        monitoring_require_roles([MONITORING_ROLE_ADMIN], $sessionUser);
+        monitoring_ensure_user_security_columns($conn);
+
+        $lockedStmt = $conn->prepare(
+            'SELECT u.User_id AS id,
+                    u.Username AS username,
+                    u.Email AS email,
+                    u.Failed_login_attempts AS failed_attempts,
+                    u.Locked_until AS locked_until,
+                    u.Lockout_count AS lockout_count,
+                    u.Account_blocked AS account_blocked,
+                    r.Role_name AS role_name,
+                    CASE WHEN u.Role_id = 4 THEN c.First_name ELSE u.first_name END AS first_name,
+                    CASE WHEN u.Role_id = 4 THEN c.Middle_name ELSE u.middle_name END AS middle_name,
+                    CASE WHEN u.Role_id = 4 THEN c.Last_name  ELSE u.last_name  END AS last_name
+               FROM user u
+               LEFT JOIN role r ON r.Role_id = u.Role_id
+               LEFT JOIN client c ON c.User_id = u.User_id
+              WHERE u.Account_blocked = 1
+                 OR (u.Locked_until IS NOT NULL AND u.Locked_until > :now)
+           ORDER BY u.Account_blocked DESC, u.Locked_until DESC'
+        );
+        // Compared against PHP\'s clock, not the server\'s NOW(). login.php both
+        // writes Locked_until with date() and tests it with time(), so a lock is
+        // live or expired according to PHP, and this asks the question the same
+        // way it was answered.
+        //
+        // The two clocks now agree - backend/timezone.php puts PHP and the
+        // database session on the business timezone - so NOW() would give the
+        // same answer here. This is kept because it does not depend on that
+        // holding: a host that rejects the SET time_zone, or a future change to
+        // either clock, would put the lockout table back to always-empty
+        // without anything else failing first.
+        $lockedStmt->execute([':now' => date('Y-m-d H:i:s')]);
+        $rows = $lockedStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $accounts = array_map(static function (array $row): array {
+            $isBlocked = !empty($row['account_blocked']);
+
+            return [
+                'id' => (int)($row['id'] ?? 0),
+                'username' => $row['username'] ?? null,
+                'email' => $row['email'] ?? null,
+                'role_name' => $row['role_name'] ?? null,
+                'full_name' => buildPersonName(
+                    $row['first_name'] ?? null,
+                    $row['middle_name'] ?? null,
+                    $row['last_name'] ?? null
+                ),
+                'failed_attempts' => (int)($row['failed_attempts'] ?? 0),
+                'lockout_count' => (int)($row['lockout_count'] ?? 0),
+                // A block has no expiry, so the table shows it as permanent
+                // rather than as a lock that will lift on its own.
+                'is_blocked' => $isBlocked,
+                'locked_until' => $isBlocked ? null : ($row['locked_until'] ?? null),
+            ];
+        }, $rows);
+
+        monitoring_respond(200, [
+            'success' => true,
+            'accounts' => $accounts,
         ]);
     }
 

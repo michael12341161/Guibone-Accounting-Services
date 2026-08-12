@@ -10,6 +10,7 @@ require_once __DIR__ . '/certificate_helpers.php';
 require_once __DIR__ . '/task_deadline_monitor.php';
 require_once __DIR__ . '/person_name_helpers.php';
 require_once __DIR__ . '/task_record_helpers.php';
+require_once __DIR__ . '/task_completion_email_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -259,10 +260,20 @@ try {
     $incompleteId = resolveStatusId($conn, 'TASK', 'Incomplete', 20);
 
     $currentDescription = (string)$task['description'];
+    // Captured before anything below mutates it. The completion email keys off
+    // the transition into Completed, not off the task merely being Completed -
+    // otherwise every later save on a finished task re-mails the client.
+    $wasCompletedBeforeUpdate = normalizeTaskStatus(
+        (string)($task['status_name'] ?? ''),
+        (string)$task['description']
+    ) === 'Completed';
     $currentStatusId = isset($task['status_id']) ? (int)$task['status_id'] : $notStartedId;
     $currentClientId = isset($task['client_id']) ? (int)$task['client_id'] : 0;
     $currentServiceId = isset($task['service_id']) ? (int)$task['service_id'] : 0;
     $currentServiceName = isset($task['service_name']) ? trim((string)$task['service_name']) : '';
+    // fetchTask returns both spellings: service_name is the derived display
+    // label, raw_service_name the services_type.Name the label was built from.
+    $currentServiceRawName = isset($task['raw_service_name']) ? trim((string)$task['raw_service_name']) : '';
     $currentAssigneeId = isset($task['accountant_id']) ? (int)$task['accountant_id'] : 0;
     $currentPartnerId = resolveTaskPartnerId($currentDescription);
     $conn->beginTransaction();
@@ -297,18 +308,42 @@ try {
         $nextPartnerId = 0;
     }
 
+    // Resolved ahead of the partner rule below, which turns on the service the
+    // task ends up with rather than the one it arrived with. Every failure path
+    // between here and the commit rolls back, so writing first is safe.
+    if ($hasService) {
+        $serviceName = trim((string)$data['service']);
+        $service = monitoring_find_service_type($conn, $serviceName, isset($data['service_id']) ? (int)$data['service_id'] : 0, false);
+        if ($service === null) {
+            $conn->rollBack();
+            monitoring_respond(422, ['success' => false, 'message' => 'Invalid service. Select a service from the list.']);
+        }
+        $newServiceId = (int)$service['id'];
+
+        $updTaskService = $conn->prepare('UPDATE client_services SET Services_type_Id = :sid WHERE Client_services_ID = :id');
+        $updTaskService->execute([':sid' => $newServiceId, ':id' => $taskId]);
+        $currentServiceId = $newServiceId;
+        $currentServiceName = (string)$service['label'];
+        $currentServiceRawName = (string)$service['name'];
+    }
+
     if ($nextAssigneeUser !== null && isTaskSecretaryUser($nextAssigneeUser)) {
-        if ($nextPartnerId <= 0) {
+        // On Processing the partner is optional - the secretary may work solo.
+        if ($nextPartnerId <= 0 && !monitoring_secretary_may_work_solo($currentServiceRawName, $currentServiceName)) {
             $conn->rollBack();
             monitoring_respond(422, ['success' => false, 'message' => 'Please select an accountant partner when assigning the task to a secretary.']);
         }
-        if ($nextPartnerId === $nextAssigneeId) {
-            $conn->rollBack();
-            monitoring_respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
-        }
-        if ($nextPartnerUser === null || !isTaskAccountantUser($nextPartnerUser)) {
-            $conn->rollBack();
-            monitoring_respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
+        // A partner that was supplied is still validated either way; "optional"
+        // means it may be absent, not that a bad one gets through.
+        if ($nextPartnerId > 0) {
+            if ($nextPartnerId === $nextAssigneeId) {
+                $conn->rollBack();
+                monitoring_respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
+            }
+            if ($nextPartnerUser === null || !isTaskAccountantUser($nextPartnerUser)) {
+                $conn->rollBack();
+                monitoring_respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
+            }
         }
     } else {
         $nextPartnerId = 0;
@@ -330,21 +365,6 @@ try {
         $updClient = $conn->prepare('UPDATE client_services SET Client_ID = :cid WHERE Client_services_ID = :id');
         $updClient->execute([':cid' => $newClientId, ':id' => $taskId]);
         $currentClientId = $newClientId;
-    }
-
-    if ($hasService) {
-        $serviceName = trim((string)$data['service']);
-        $service = monitoring_find_service_type($conn, $serviceName, isset($data['service_id']) ? (int)$data['service_id'] : 0, false);
-        if ($service === null) {
-            $conn->rollBack();
-            monitoring_respond(422, ['success' => false, 'message' => 'Invalid service. Select a service from the list.']);
-        }
-        $newServiceId = (int)$service['id'];
-
-        $updTaskService = $conn->prepare('UPDATE client_services SET Services_type_Id = :sid WHERE Client_services_ID = :id');
-        $updTaskService->execute([':sid' => $newServiceId, ':id' => $taskId]);
-        $currentServiceId = $newServiceId;
-        $currentServiceName = (string)$service['label'];
     }
 
     if ($hasDeadline) {
@@ -430,6 +450,9 @@ try {
             $updTaskService->execute([':sid' => $serviceIdFromStatus, ':id' => $taskId]);
             $currentServiceId = $serviceIdFromStatus;
             $currentServiceName = (string)$serviceFromStatus['label'];
+            // Kept in step with the label so the two never describe different
+            // services - nothing below reads it yet, but a stale pair is a trap.
+            $currentServiceRawName = (string)$serviceFromStatus['name'];
         }
     } else {
         $hasDoneTag = preg_match('/^\s*\[Done\]\s*$/mi', $currentDescription) === 1;
@@ -507,6 +530,7 @@ try {
     $partnerIdOut = resolveTaskPartnerId($descriptionOut);
     $partnerNameOut = readMetaLine($descriptionOut, 'PartnerName');
     $certificateResult = null;
+    $completionEmailResult = null;
     if ($statusOut === 'Completed') {
         try {
             $certificateResult = monitoring_certificate_issue_for_client_service($conn, $taskId, $sessionUser);
@@ -517,6 +541,23 @@ try {
                 'status' => 'failed',
                 'message' => 'The service was completed, but certificate generation failed.',
             ];
+        }
+
+        // Only on the transition into Completed, and only when the certificate
+        // mail did not already tell the client the same thing - that one opens
+        // with "your service has been completed" and carries the certificate,
+        // so sending both would be two emails about one event.
+        if (!$wasCompletedBeforeUpdate && empty($certificateResult['sent'])) {
+            try {
+                $completionEmailResult = monitoring_send_task_completion_email($conn, $taskId);
+            } catch (Throwable $__) {
+                $completionEmailResult = [
+                    'attempted' => true,
+                    'sent' => false,
+                    'status' => 'failed',
+                    'message' => 'The task was completed, but the email could not be sent.',
+                ];
+            }
         }
     }
     if ($partnerIdOut > 0) {
@@ -552,6 +593,7 @@ try {
             'partner_name' => $partnerNameOut !== '' ? $partnerNameOut : null,
         ],
         'certificate' => $certificateResult,
+        'completion_email' => $completionEmailResult,
     ]);
 } catch (Throwable $e) {
     if (isset($conn) && $conn instanceof PDO && $conn->inTransaction()) {

@@ -315,6 +315,28 @@ export const FEATURE_SECTIONS = [
         ],
       },
       {
+        key: "client-reports",
+        label: "Client Reports",
+        description: "Upload audit and tax report PDFs for a client, and review what was already sent.",
+        defaultAccess: { admin: true, secretary: true, accountant: false, client: false },
+        actions: [
+          {
+            key: "upload",
+            label: "Can Upload",
+            description:
+              "Allow the role to upload an audit or tax report for a client, which notifies and emails the client.",
+            defaultAccess: { admin: true, secretary: true, accountant: false, client: false },
+          },
+          {
+            key: "view-only",
+            label: "View Only",
+            description:
+              "Allow the role to open the Client Reports page and review uploaded reports without uploading new ones.",
+            defaultAccess: { admin: true, secretary: true, accountant: false, client: false },
+          },
+        ],
+      },
+      {
         key: "certificate",
         label: "Certificate",
         description: "Allow the role to open and review certificate templates.",

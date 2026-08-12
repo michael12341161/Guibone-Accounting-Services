@@ -35,6 +35,9 @@ const PaymentPage = lazy(() => import("../Pages/client_page/payment"));
 const PaymentHistoryPage = lazy(() => import("../Pages/client_page/payment_history"));
 const AdminClientPaymentPage = lazy(() => import("../Pages/admin_page/client_payment"));
 const ClientCertificatePage = lazy(() => import("../Pages/client_page/client_certificate"));
+const ClientReportsPage = lazy(() => import("../Pages/client_page/client_reports"));
+// Staff-side board for uploading audit and tax reports; shared by admin and secretary.
+const ClientReportPage = lazy(() => import("../Pages/shared/client_report_page"));
 // One implementation for both roles; the differences are a `scope` prop.
 const AppointmentManagementPage = lazy(() => import("../Pages/shared/appointment_management_page"));
 const SchedulingManagementSecretary = lazy(() => import("../Pages/secretary_page/scheduling_management_secretary"));
@@ -181,6 +184,7 @@ function createCustomWorkspaceChildren() {
     { path: "client-management", element: withModuleAccess("client-management", <ClientManagement />) },
     { path: "client-management/inactive-users", element: withModuleAccess("client-management", <InactiveClients />) },
     { path: "documents", element: withModuleAccess("documents", <DocumentAdminPage />) },
+    { path: "client-reports", element: withModuleAccess("client-reports", <ClientReportPage scope="admin" />) },
     { path: "certificate", element: withModuleAccess("certificate", <CertificatePage />) },
     { path: "certificate/edit", element: withModuleAccess("edit-certificate", <EditCertificate />) },
     { path: "business-status", element: withModuleAccess("business-status", <ClientBusinessStatusPage />) },
@@ -221,6 +225,7 @@ const privateRouteGroups = [
       { path: "client-management", element: withModuleAccess("client-management", <ClientManagement />) },
       { path: "client-management/inactive-users", element: withModuleAccess("client-management", <InactiveClients />) },
       { path: "documents", element: withModuleAccess("documents", <DocumentAdminPage />) },
+      { path: "client-reports", element: withModuleAccess("client-reports", <ClientReportPage scope="admin" />) },
       { path: "certificate", element: withModuleAccess("certificate", <CertificatePage />) },
       { path: "certificate/edit", element: withModuleAccess("edit-certificate", <EditCertificate />) },
       { path: "business-status", element: withModuleAccess("business-status", <ClientBusinessStatusPage />) },
@@ -262,6 +267,7 @@ const privateRouteGroups = [
       },
       { path: "new-client-management", element: withModuleAccess("new-client-management", <NewClientManagement />) },
       { path: "documents", element: withModuleAccess("documents", <DocumentAdminPage />) },
+      { path: "client-reports", element: withModuleAccess("client-reports", <ClientReportPage scope="secretary" />) },
       { path: "certificate", element: withModuleAccess("certificate", <CertificatePage />) },
       { path: "certificate/edit", element: withModuleAccess("edit-certificate", <EditCertificate />) },
       { path: "business-status", element: withModuleAccess("business-status", <ClientBusinessStatusPage />) },
@@ -336,6 +342,7 @@ const privateRouteGroups = [
       { path: "work-progress/history", element: <ClientHistory /> },
       { path: "certificate", element: <ClientCertificatePage /> },
       { path: "documents", element: <ClientDocumentsPage /> },
+      { path: "reports", element: <ClientReportsPage /> },
       { path: "calendar", element: withModuleAccess("calendar", <Calendar />) },
       { path: "messaging", element: withModuleAccess("messaging", <MessagingPage />) },
     ],

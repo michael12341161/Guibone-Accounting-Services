@@ -10,8 +10,6 @@ import { AnimatePresence, motion } from "framer-motion";
  * opens the form. But a static import is not a warm-up: it makes the sign-up page
  * and the 3.5 MB address dataset part of the login chunk itself, so every visitor
  * downloaded and parsed all 42,029 barangays before the sign-in form could paint.
- * That is the same chain the `lazy()` on BusinessAddressMapSelector in sign_up.jsx
- * already addressed for leaflet - this is the rest of it.
  *
  * The modal still mounts while closed and the warm-up still happens on idle, so
  * the behaviour the eager mount exists for is unchanged. What moves is when the

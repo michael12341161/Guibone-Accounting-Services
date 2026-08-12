@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Award, Building2, CalendarCheck, CalendarDays, FileText, KeyRound, LayoutDashboard, ListChecks, LogOut, MessageCircleMore, ReceiptText, UserRound } from "lucide-react";
+import { Award, Building2, CalendarCheck, CalendarDays, FileSpreadsheet, FileText, KeyRound, LayoutDashboard, ListChecks, LogOut, MessageCircleMore, ReceiptText, UserRound } from "lucide-react";
 import { appLogo } from "../assets/branding";
 import { DashboardShell } from "../components/layout/dashboard_shell";
 import { LayoutHeaderActions } from "../components/layout/layout_header_actions";
@@ -78,6 +78,13 @@ export const clientNavItems = [
     to: "/client/certificate",
     icon: <Award {...sidebarIconProps} />,
     sectionLabel: "My Certificate",
+  },
+  {
+    key: "client-reports",
+    label: "My Reports",
+    to: "/client/reports",
+    icon: <FileSpreadsheet {...sidebarIconProps} />,
+    sectionLabel: "Audit & Tax Reports",
   },
   {
     key: "calendar",

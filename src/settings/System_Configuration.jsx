@@ -18,6 +18,7 @@ import {
   exportDatabaseTable,
   fetchAuditLogs,
   fetchBackupDataOverview,
+  fetchLockedAccounts,
   fetchSecuritySettings,
   fetchSystemConfiguration,
   MONITORING_SCHEDULED_BACKUP_EVENT,
@@ -27,9 +28,10 @@ import {
   saveSecuritySettings,
   saveSystemConfiguration,
   sendSystemTestEmail,
+  unlockUserAccount,
 } from "../services/api";
 import { formatDateTime } from "../utils/helpers";
-import { showDangerConfirmDialog, showErrorToast, showSuccessToast, useErrorToastState } from "../utils/feedback";
+import { showConfirmDialog, showDangerConfirmDialog, showErrorToast, showSuccessToast, useErrorToastState } from "../utils/feedback";
 
 const AUDIT_LOGS_PER_PAGE = 10;
 
@@ -49,6 +51,7 @@ function validateSecuritySettings(values) {
   const sessionTimeoutMinutes = parseSecurityNumber(values.sessionTimeoutMinutes);
   const lockoutAttempts = parseSecurityNumber(values.lockoutAttempts);
   const lockoutDurationMinutes = parseSecurityNumber(values.lockoutDurationMinutes);
+  const lockoutBlockThreshold = parseSecurityNumber(values.lockoutBlockThreshold);
 
   if (maxPasswordLength === null || maxPasswordLength < 6 || maxPasswordLength > 256) {
     errors.maxPasswordLength = "Enter a whole number from 6 to 256.";
@@ -70,6 +73,10 @@ function validateSecuritySettings(values) {
     errors.lockoutDurationMinutes = "Enter a whole number greater than 0.";
   }
 
+  if (lockoutBlockThreshold === null || lockoutBlockThreshold < 0) {
+    errors.lockoutBlockThreshold = "Enter 0 or any positive whole number.";
+  }
+
   return errors;
 }
 
@@ -82,20 +89,13 @@ function buildSecurityPayload(values) {
     lockoutAttempts: parseSecurityNumber(values.lockoutAttempts) ?? DEFAULT_SECURITY_SETTINGS.lockoutAttempts,
     lockoutDurationMinutes:
       parseSecurityNumber(values.lockoutDurationMinutes) ?? DEFAULT_SECURITY_SETTINGS.lockoutDurationMinutes,
+    lockoutBlockThreshold:
+      parseSecurityNumber(values.lockoutBlockThreshold) ?? DEFAULT_SECURITY_SETTINGS.lockoutBlockThreshold,
     loginVerificationEnabled:
       typeof values.loginVerificationEnabled === "boolean"
         ? values.loginVerificationEnabled
         : DEFAULT_SECURITY_SETTINGS.loginVerificationEnabled,
   };
-}
-
-function isValidUrlValue(value) {
-  try {
-    new URL(value);
-    return true;
-  } catch (_) {
-    return false;
-  }
 }
 
 function isValidEmailValue(value) {
@@ -105,7 +105,6 @@ function isValidEmailValue(value) {
 function validateSystemConfiguration(values) {
   const errors = {};
   const companyName = String(values.companyName ?? "").trim();
-  const appBaseUrl = String(values.appBaseUrl ?? "").trim();
   const supportEmail = String(values.supportEmail ?? "").trim();
   const systemNotice = String(values.systemNotice ?? "").trim();
   const taskReminderIntervalHours = parseSecurityNumber(values.taskReminderIntervalHours);
@@ -125,12 +124,6 @@ function validateSystemConfiguration(values) {
     errors.companyName = "Company name is required.";
   } else if (companyName.length > 150) {
     errors.companyName = "Company name must be 150 characters or fewer.";
-  }
-
-  if (appBaseUrl && !isValidUrlValue(appBaseUrl)) {
-    errors.appBaseUrl = "Enter a valid URL like http://localhost:3000.";
-  } else if (appBaseUrl.length > 255) {
-    errors.appBaseUrl = "Frontend URL must be 255 characters or fewer.";
   }
 
   if (supportEmail && !isValidEmailValue(supportEmail)) {
@@ -229,7 +222,6 @@ function validateSystemConfiguration(values) {
 function buildSystemPayload(values) {
   return {
     companyName: String(values.companyName ?? "").trim() || DEFAULT_SYSTEM_CONFIGURATION.companyName,
-    appBaseUrl: String(values.appBaseUrl ?? "").trim(),
     allowClientSelfSignup: !!values.allowClientSelfSignup,
     allowClientAppointments: !!values.allowClientAppointments,
     allowClientConsultations: !!values.allowClientConsultations,
@@ -415,26 +407,6 @@ function SystemConfigurationSection({
                   <p className="mt-1 text-xs text-slate-500">Shown as the sender name in outgoing emails.</p>
                   {systemErrors.companyName ? (
                     <p className="mt-1 text-xs text-rose-600">{systemErrors.companyName}</p>
-                  ) : null}
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-slate-700">Frontend URL</label>
-                  <input
-                    type="url"
-                    value={system.appBaseUrl}
-                    onChange={updateSystemText("appBaseUrl")}
-                    className={`mt-2 w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none focus:ring-4 ${systemErrors.appBaseUrl
-                      ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/15"
-                      : "border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/15"
-                      }`}
-                    placeholder="http://localhost:3000"
-                  />
-                  <p className="mt-1 text-xs text-slate-500">
-                    Used for the login button inside approval emails. Leave blank to auto-detect.
-                  </p>
-                  {systemErrors.appBaseUrl ? (
-                    <p className="mt-1 text-xs text-rose-600">{systemErrors.appBaseUrl}</p>
                   ) : null}
                 </div>
 
@@ -769,6 +741,10 @@ export default function AdminSettings() {
   const [securityLoading, setSecurityLoading] = React.useState(false);
   const [securitySaving, setSecuritySaving] = React.useState(false);
   const [, setSecurityStatus] = React.useState({ type: "", text: "" });
+  const [lockedAccounts, setLockedAccounts] = React.useState([]);
+  const [lockedAccountsLoading, setLockedAccountsLoading] = React.useState(false);
+  const [unlockingUserId, setUnlockingUserId] = React.useState(null);
+  const [lockedAccountsRefreshKey, setLockedAccountsRefreshKey] = React.useState(0);
   const [system, setSystem] = React.useState(DEFAULT_SYSTEM_CONFIGURATION);
   const [savedSystem, setSavedSystem] = React.useState(DEFAULT_SYSTEM_CONFIGURATION);
   const [systemErrors, setSystemErrors] = React.useState({});
@@ -862,6 +838,82 @@ export default function AdminSettings() {
       controller.abort();
     };
   }, [showSecurity]);
+
+  React.useEffect(() => {
+    if (!showSecurity) {
+      return undefined;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+
+    const loadLockedAccounts = async () => {
+      setLockedAccountsLoading(true);
+
+      try {
+        const response = await fetchLockedAccounts({ signal: controller.signal });
+        if (!active) return;
+        setLockedAccounts(response?.data?.accounts || []);
+      } catch (error) {
+        if (!active) return;
+        // A failure here must not read as "nobody is blocked", so the table is
+        // left as it was and the reason is surfaced.
+        showErrorToast({
+          title: "Unable to load blocked accounts",
+          description:
+            error?.response?.data?.message || "The blocked account list could not be loaded.",
+        });
+      } finally {
+        if (active) {
+          setLockedAccountsLoading(false);
+        }
+      }
+    };
+
+    loadLockedAccounts();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [showSecurity, lockedAccountsRefreshKey]);
+
+  const handleUnlockAccount = async (account) => {
+    const userId = Number(account?.id || 0);
+    if (!userId) return;
+
+    const label = account?.full_name || account?.username || account?.email || "this account";
+    const confirmation = await showConfirmDialog({
+      title: "Unblock account?",
+      text: `${label} will be able to sign in again immediately, and both the failed attempt and lockout duration counts reset to zero.`,
+      confirmButtonText: "Unblock",
+    });
+
+    if (!confirmation.isConfirmed) {
+      return;
+    }
+
+    setUnlockingUserId(userId);
+
+    try {
+      const response = await unlockUserAccount(userId);
+      // Drop the row straight away rather than waiting for the refetch, so the
+      // table cannot briefly show an account that is no longer blocked.
+      setLockedAccounts((current) => current.filter((entry) => Number(entry?.id) !== userId));
+      setLockedAccountsRefreshKey((current) => current + 1);
+      showSuccessToast({
+        title: "Account unblocked",
+        description: response?.data?.message || `${label} can sign in again.`,
+      });
+    } catch (error) {
+      showErrorToast({
+        title: "Unable to unblock account",
+        description: error?.response?.data?.message || "The account could not be unblocked.",
+      });
+    } finally {
+      setUnlockingUserId(null);
+    }
+  };
 
   React.useEffect(() => {
     if (!showBackup) {
@@ -1804,6 +1856,11 @@ export default function AdminSettings() {
     updateLoginVerificationToggle,
     handleSaveSecurity,
     securitySaving,
+    lockedAccounts,
+    lockedAccountsLoading,
+    unlockingUserId,
+    handleUnlockAccount,
+    refreshLockedAccounts: () => setLockedAccountsRefreshKey((current) => current + 1),
     backupLoading,
     backupSummary,
     backupCreating,

@@ -1,5 +1,16 @@
 <?php
 
+// Every endpoint requires this file before anything else, which makes it the
+// one place that reaches all of them - so it is where PHP's clock is set to the
+// business timezone. See backend/timezone.php.
+require_once __DIR__ . '/timezone.php';
+
+// Long-lived, per-browser id used to give each of a user's devices its own
+// counter. Deliberately not a security token: it only splits an already
+// authenticated user's own budget, never grants anything.
+const MONITORING_RATE_LIMIT_DEVICE_COOKIE = 'monitoring_device_id';
+const MONITORING_RATE_LIMIT_DEVICE_COOKIE_LIFETIME = 31536000; // 1 year
+
 function monitoring_rate_limit_positive_int($value, int $fallback, int $minimum = 1): int
 {
     $integer = filter_var($value, FILTER_VALIDATE_INT);
@@ -468,14 +479,98 @@ function monitoring_rate_limit_session_is_admin(): bool
     return $identity['role_id'] === $adminRoleId;
 }
 
-function monitoring_rate_limit_subject(string $ip): string
+/**
+ * Endpoints that must stay keyed to the account or the IP alone.
+ *
+ * The device id lives in a cookie the caller controls, so anywhere the limit is
+ * the brake on guessing - credentials, registration, the public contact form -
+ * honouring it would let an abuser reset their own budget by clearing cookies.
+ */
+function monitoring_rate_limit_endpoint_allows_device_scope(string $endpoint): bool
+{
+    static $identityScopedEndpoints = [
+        'login',
+        'client_create',
+        'contact_form',
+        'password_reset_send_code',
+        'password_reset_verify_code',
+        'password_reset_update',
+    ];
+
+    $base = pathinfo(strtolower(trim($endpoint)), PATHINFO_FILENAME);
+
+    return $base !== '' && !in_array($base, $identityScopedEndpoints, true);
+}
+
+/**
+ * The per-browser id, or '' when one cannot be used.
+ *
+ * Only ever minted for a client that has already proved it stores and returns
+ * cookies. A caller that drops cookies would otherwise present a fresh id on
+ * every request and land in a brand new bucket each time, which is no limit at
+ * all - those fall back to the account/IP subject instead.
+ */
+function monitoring_rate_limit_device_id(): string
+{
+    static $resolved = null;
+
+    if ($resolved !== null) {
+        return $resolved;
+    }
+
+    $resolved = '';
+
+    $existing = trim((string)($_COOKIE[MONITORING_RATE_LIMIT_DEVICE_COOKIE] ?? ''));
+    if (preg_match('/^[a-f0-9]{32}$/', $existing)) {
+        $resolved = $existing;
+        return $resolved;
+    }
+
+    if (!monitoring_rate_limit_has_session_cookie() || headers_sent() || PHP_SAPI === 'cli') {
+        return $resolved;
+    }
+
+    try {
+        $deviceId = bin2hex(random_bytes(16));
+    } catch (Throwable $e) {
+        error_log('Rate limiter device id fallback to account scope: ' . $e->getMessage());
+        return $resolved;
+    }
+
+    @setcookie(MONITORING_RATE_LIMIT_DEVICE_COOKIE, $deviceId, [
+        'expires' => time() + MONITORING_RATE_LIMIT_DEVICE_COOKIE_LIFETIME,
+        'path' => '/',
+        'domain' => '',
+        'secure' => monitoring_rate_limit_is_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+
+    // Mirrored so the rest of this request sees the same id it just issued.
+    $_COOKIE[MONITORING_RATE_LIMIT_DEVICE_COOKIE] = $deviceId;
+    $resolved = $deviceId;
+
+    return $resolved;
+}
+
+function monitoring_rate_limit_subject(string $ip, string $endpoint = ''): string
 {
     $userSubject = monitoring_rate_limit_user_subject();
-    if ($userSubject !== '') {
+    if ($userSubject === '') {
+        // Anonymous traffic stays on the IP so the shared-IP brake on login,
+        // signup and the contact form is exactly what it was before.
+        return 'ip:' . $ip;
+    }
+
+    if (!monitoring_rate_limit_endpoint_allows_device_scope($endpoint)) {
         return $userSubject;
     }
 
-    return 'ip:' . $ip;
+    // One signed-in user's devices no longer share a budget, so a runaway tab
+    // on the phone cannot lock the same person out on their laptop.
+    $deviceId = monitoring_rate_limit_device_id();
+
+    return $deviceId !== '' ? $userSubject . ':device:' . $deviceId : $userSubject;
 }
 
 function monitoring_rate_limit_request_activity_mode(): string
@@ -924,7 +1019,7 @@ function monitoring_enforce_rate_limit(?string $endpoint = null): void
     $message = $settings['message'] !== '' ? $settings['message'] : 'Too many requests.';
     $failOpen = !empty($settings['fail_open']);
     $clientIp = monitoring_rate_limit_client_ip();
-    $subject = monitoring_rate_limit_subject($clientIp);
+    $subject = monitoring_rate_limit_subject($clientIp, $currentEndpoint);
     $key = monitoring_rate_limit_key($bucketKey, $subject);
     $storageDriver = strtolower(trim((string)($config['storage'] ?? 'file')));
 
@@ -987,6 +1082,28 @@ function monitoring_enforce_rate_limit(?string $endpoint = null): void
 
     if ($currentCount <= $maxRequests) {
         return;
+    }
+
+    // Counted for the administrator alert, never inserted here: this file runs
+    // before connection-pdo.php and is the brake on abusive traffic, so it must
+    // not turn a blocked request into database work. security_event_spool.php
+    // only folds the event into a small file; an authenticated request drains it
+    // later. Required lazily so the ordinary allowed request never loads it.
+    try {
+        require_once __DIR__ . '/security_event_spool.php';
+        $spoolSubject = $clientIp !== '' ? $clientIp : 'unknown address';
+        // The session is already resolved for the limit key, so naming the
+        // account costs nothing here and answers "who" rather than only "where"
+        // - the common case is a signed-in dashboard polling too hard, not an
+        // anonymous attacker.
+        $spoolIdentity = monitoring_rate_limit_session_identity();
+        $spoolLabel = $spoolIdentity['id'] > 0
+            ? $spoolSubject . ' (user #' . $spoolIdentity['id'] . ')'
+            : $spoolSubject;
+
+        monitoring_security_spool_record('rate_limit', $spoolSubject, $spoolLabel);
+    } catch (Throwable $spoolError) {
+        error_log('Rate limit alert not recorded: ' . $spoolError->getMessage());
     }
 
     header('Retry-After: ' . $ttl);

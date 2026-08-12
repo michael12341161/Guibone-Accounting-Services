@@ -42,6 +42,11 @@ export default function PartnerAccountantPicker({
   serviceName = "",
   disabled = false,
   filterByService = true,
+  // When the service lets the secretary work alone, the list gains a "no
+  // partner" row - otherwise there is no way back to solo once one is picked.
+  optional = false,
+  soloLabel = "Work solo (no partner accountant)",
+  soloDescription = "The secretary handles this task alone.",
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -97,20 +102,28 @@ export default function PartnerAccountantPicker({
   const selectedSpecialization = getAccountantSpecialization(selectedAccountant);
   const buttonLabel = selectedAccountant
     ? getAccountantDisplayName(selectedAccountant, value)
-    : "Select accountant partner";
+    : optional
+      ? soloLabel
+      : "Select accountant partner";
   const buttonMeta = selectedAccountant
     ? selectedSpecialization || "Accountant"
-    : filterByService && serviceName
-      ? `Choose a partner accountant for ${serviceName}.`
-      : "Choose an accountant partner from the list.";
+    : optional
+      ? "Optional - add a partner accountant, or leave this as is."
+      : filterByService && serviceName
+        ? `Choose a partner accountant for ${serviceName}.`
+        : "Choose an accountant partner from the list.";
   const hasSearch = Boolean(String(search || "").trim());
-  const emptyMessage = filterByService && serviceName
-    ? hasSearch
+  const emptyMessage = hasSearch
+    ? filterByService && serviceName
       ? `No accountant partners match your search for ${serviceName}.`
-      : `No accountant partners are available for ${serviceName}.`
-    : hasSearch
-      ? "No accountant partners match your search."
-      : "No accountant partners are available right now.";
+      : "No accountant partners match your search."
+    : optional
+      // Not a problem when the secretary can work alone, so it is phrased as a
+      // fact rather than as the blocker it is on every other service.
+      ? "No accountant partners are available - the secretary can still work solo."
+      : filterByService && serviceName
+        ? `No accountant partners are available for ${serviceName}.`
+        : "No accountant partners are available right now.";
 
   return (
     <>
@@ -139,7 +152,7 @@ export default function PartnerAccountantPicker({
           </span>
 
           <span className="min-w-0">
-            <span className={`block truncate font-medium ${value ? "text-slate-800" : "text-slate-500"}`}>
+            <span className={`block truncate font-medium ${value || optional ? "text-slate-800" : "text-slate-500"}`}>
               {buttonLabel}
             </span>
             <span className="block truncate text-xs text-slate-500">{buttonMeta}</span>
@@ -189,6 +202,32 @@ export default function PartnerAccountantPicker({
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-10 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-300 focus:bg-white focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
+
+          {optional ? (
+            <button
+              type="button"
+              onClick={() => {
+                onChange?.("");
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                value
+                  ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  : "border-indigo-200 bg-indigo-50 text-indigo-900"
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium">{soloLabel}</div>
+                <div className="truncate text-xs text-slate-500">{soloDescription}</div>
+              </div>
+
+              {!value ? (
+                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-indigo-600 px-2 text-[11px] font-semibold text-white">
+                  Selected
+                </span>
+              ) : null}
+            </button>
+          ) : null}
 
           <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
             {visibleAccountants.length > 0 ? (

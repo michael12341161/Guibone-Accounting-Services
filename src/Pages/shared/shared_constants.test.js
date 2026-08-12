@@ -16,6 +16,7 @@ import {
 } from "./client_management_helpers";
 import { cleanDescription as cleanTaskDescription } from "./task_helpers";
 import { cleanDescription as cleanWorkUpdateDescription } from "./work_update_helpers";
+import { TASK_META_LINE_TAGS } from "./task_step_helpers";
 
 // Constants and the two cleanDescription variants that were extracted last.
 // The two variants are deliberately NOT shared - see the assertions at the
@@ -126,6 +127,40 @@ describe("cleanDescription — work-update variant", () => {
   it("handles empty input", () => {
     expect(cleanWorkUpdateDescription("")).toBe("");
     expect(cleanWorkUpdateDescription(null)).toBe("");
+  });
+});
+
+describe("partner meta lines never reach the screen", () => {
+  // The bug this pins: [PartnerId]/[PartnerName] arrived with the
+  // partner-accountant feature and were added to one of four strip lists, so
+  // three screens rendered "[PartnerId] 36 [PartnerName] Roberth Namoc" as if it
+  // were the task description. Both variants now read one shared tag list.
+  const withPartnerMeta = "Prepare the BIR filing\n[PartnerId] 36\n[PartnerName] Roberth Namoc";
+
+  it("is stripped by the task-management variant", () => {
+    expect(cleanTaskDescription(withPartnerMeta)).toBe("Prepare the BIR filing");
+  });
+
+  it("is stripped by the work-update variant", () => {
+    const out = cleanWorkUpdateDescription(withPartnerMeta);
+    expect(out).toBe("Prepare the BIR filing");
+    expect(out).not.toContain("PartnerId");
+    expect(out).not.toContain("Roberth Namoc");
+  });
+
+  it("covers every tag the app writes, in both variants", () => {
+    TASK_META_LINE_TAGS.forEach((tag) => {
+      const input = `Visible text\n[${tag}] some value`;
+      expect(cleanTaskDescription(input)).toBe("Visible text");
+      expect(cleanWorkUpdateDescription(input)).toBe("Visible text");
+    });
+  });
+
+  it("leaves an ordinary bracketed line alone", () => {
+    // Only known tags are metadata - a client note in brackets is still text.
+    const input = "[Note] call the client back";
+    expect(cleanTaskDescription(input)).toBe(input);
+    expect(cleanWorkUpdateDescription(input)).toBe(input);
   });
 });
 

@@ -27,6 +27,30 @@ function formatDaysLabel(days) {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
 
+function formatCountdownLabel(totalSeconds) {
+  const seconds = Math.max(0, Number(totalSeconds) || 0);
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Wording for the wrong-code budget, before and after the first failure. */
+function describeCodeAttempts(attemptsRemaining, maxAttempts) {
+  if (attemptsRemaining === null || attemptsRemaining === undefined) {
+    return maxAttempts
+      ? `You can enter this code up to ${maxAttempts} times before you have to request a new one.`
+      : "";
+  }
+
+  if (attemptsRemaining <= 0) {
+    return "No attempts left for this code. Request a new one to continue.";
+  }
+
+  const attemptsLabel = `${attemptsRemaining} attempt${attemptsRemaining === 1 ? "" : "s"} left`;
+  return maxAttempts
+    ? `${attemptsLabel} of ${maxAttempts} before you have to request a new code.`
+    : `${attemptsLabel} before you have to request a new code.`;
+}
+
 function ForgotPasswordProgress({ steps = [], activeStepIndex = 0, progressPercent = 25 }) {
   const safeSteps = Array.isArray(steps) && steps.length ? steps : [];
   const boundedIndex = Math.max(0, Math.min(activeStepIndex, safeSteps.length - 1));
@@ -97,6 +121,9 @@ export default function ForgotPasswordForm({
   passwordExpiryDays,
   codeExpiryMinutes,
   resetWindowMinutes,
+  codeAttemptsRemaining = null,
+  codeMaxAttempts = null,
+  codeCooldownSeconds = 0,
   loading,
   onEmailChange,
   onCodeChange,
@@ -113,6 +140,11 @@ export default function ForgotPasswordForm({
   const shouldShowPasswordRequirements = newPassword.length > 0;
   const passwordCardActive =
     passwordFocused || confirmFocused || Boolean(newPassword) || Boolean(confirmPassword);
+  const cooldownSeconds = Math.max(0, Number(codeCooldownSeconds) || 0);
+  const cooldownActive = cooldownSeconds > 0;
+  const attemptsMessage = describeCodeAttempts(codeAttemptsRemaining, codeMaxAttempts);
+  const attemptsRunningOut =
+    typeof codeAttemptsRemaining === "number" && codeAttemptsRemaining <= 1;
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -156,12 +188,21 @@ export default function ForgotPasswordForm({
             required
           />
 
-          <Button type="submit" size="sm" fullWidth disabled={loading}>
+          {cooldownActive ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-700">
+              Too many password reset attempts. You can request a new code in{" "}
+              {formatCountdownLabel(cooldownSeconds)}.
+            </p>
+          ) : null}
+
+          <Button type="submit" size="sm" fullWidth disabled={loading || cooldownActive}>
             {loading ? (
               <>
                 <SpinnerIcon />
                 <span>Sending...</span>
               </>
+            ) : cooldownActive ? (
+              `Try again in ${formatCountdownLabel(cooldownSeconds)}`
             ) : (
               "Send Code"
             )}
@@ -189,11 +230,32 @@ export default function ForgotPasswordForm({
             </p>
           ) : null}
 
+          {attemptsMessage ? (
+            <p
+              className={
+                attemptsRunningOut
+                  ? "text-[11px] font-semibold text-rose-600"
+                  : "text-[11px] text-slate-500"
+              }
+              aria-live="polite"
+            >
+              {attemptsMessage}
+            </p>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-2">
-            <Button type="button" size="sm" variant="secondary" onClick={onSendCode} disabled={loading}>
-              Resend
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={onSendCode}
+              disabled={loading || cooldownActive}
+            >
+              {cooldownActive ? formatCountdownLabel(cooldownSeconds) : "Resend"}
             </Button>
 
+            {/* Only Resend waits out the cooldown. The wait is on issuing codes,
+                so a code already in the user's inbox stays usable. */}
             <Button type="submit" size="sm" disabled={loading}>
               {loading ? (
                 <>

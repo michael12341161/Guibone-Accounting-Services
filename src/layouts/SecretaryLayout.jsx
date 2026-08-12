@@ -8,6 +8,7 @@ import {
   ClipboardList,
   FilePenLine,
   FileText,
+  FileUp,
   ListTodo,
   KeyRound,
   LayoutDashboard,
@@ -105,6 +106,14 @@ export const secretaryNavItems = [
         accessKey: "business-status",
       },
     ],
+  },
+  {
+    key: "client-reports",
+    label: "Client Reports",
+    to: "/secretary/client-reports",
+    icon: <FileUp {...sidebarIconProps} />,
+    sectionLabel: "Client Reports",
+    accessKey: "client-reports",
   },
   {
     key: "certificate-menu",

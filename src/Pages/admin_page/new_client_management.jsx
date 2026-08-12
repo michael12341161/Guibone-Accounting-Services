@@ -5,8 +5,9 @@ import { Button, IconButton } from "../../components/UI/buttons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/UI/card";
 import { DataTable } from "../../components/UI/table";
 import { Modal } from "../../components/UI/modal";
+import DocumentPreviewModal from "../../components/documents/DocumentPreviewModal";
 import { getClientFullName as fullName } from "../../utils/person_name";
-import { useErrorToastState } from "../../utils/feedback";
+import { showInfoToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import { formatDate } from "../../utils/helpers";
 
 const PAGE_SIZE = 10;
@@ -95,13 +96,6 @@ function formatActionBy(entry) {
   return actionId > 0 ? `User #${actionId}` : "-";
 }
 
-function documentUrl(path) {
-  const normalized = String(path || "").trim().replace(/^\/+/, "");
-  if (!normalized) return "";
-  const base = String(api.defaults.baseURL || "").replace(/api\/?$/, "");
-  return `${base}${normalized}`;
-}
-
 function matchesSearch(client, search) {
   const needle = String(search || "").trim().toLowerCase();
   if (!needle) return true;
@@ -131,6 +125,9 @@ export default function NewClientManagement() {
   const [viewClient, setViewClient] = useState(null);
   const [viewBusiness, setViewBusiness] = useState(null);
   const [viewDocuments, setViewDocuments] = useState([]);
+  const [previewDocument, setPreviewDocument] = useState(null);
+  const [approveModalOpen, setApproveModalOpen] = useState(false);
+  const [approveTargetClient, setApproveTargetClient] = useState(null);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectTargetClient, setRejectTargetClient] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -273,9 +270,24 @@ export default function NewClientManagement() {
           : prev
       );
 
-      setSuccess(
-        res?.data?.message || `Client ${fullName(client) || client.email || `#${client.id}`} marked as ${nextStatus}.`
-      );
+      const clientLabel = fullName(client) || client.email || `#${client.id}`;
+      const emailNotification = res?.data?.email_notification || {};
+
+      showSuccessToast({
+        title: `Client ${clientLabel} marked as ${nextStatus}.`,
+        description: emailNotification.sent ? `${nextStatus} email sent to ${client.email || "the client"}.` : "",
+      });
+
+      // The status change succeeded even when the mail did not, so the reason is
+      // raised on its own rather than reading as a failed approval. Without this
+      // the server's explanation - a disabled setting, missing SMTP, no address
+      // on file - was written to state nothing rendered, and the admin was left
+      // assuming the client had been emailed.
+      if (!emailNotification.sent && emailNotification.message) {
+        showInfoToast({ title: emailNotification.message, duration: 6000 });
+      }
+
+      setSuccess(res?.data?.message || `Client ${clientLabel} marked as ${nextStatus}.`);
       return true;
     } catch (requestError) {
       const message = requestError?.response?.data?.message || requestError?.message || "Unable to update client status.";
@@ -320,6 +332,37 @@ export default function NewClientManagement() {
     setViewClient(null);
     setViewBusiness(null);
     setViewDocuments([]);
+    setPreviewDocument(null);
+  };
+
+  const closeDocumentPreview = () => setPreviewDocument(null);
+
+  // Approving creates the account and emails the client, and there is no undo
+  // beyond deactivating them afterwards. Rejection has always had a modal
+  // because it needs a reason typed in; this gives the approve side the same
+  // deliberate stop instead of acting on a single stray click in the table.
+  const openApproveModal = (client) => {
+    if (!client?.id) return;
+    setApproveTargetClient(client);
+    setApproveModalOpen(true);
+  };
+
+  const closeApproveModal = () => {
+    const approveBusy =
+      actionState.clientId === approveTargetClient?.id && actionState.status === "Approved";
+    if (approveBusy) return;
+    setApproveModalOpen(false);
+    setApproveTargetClient(null);
+  };
+
+  const submitApproveClient = async () => {
+    if (!approveTargetClient?.id) return;
+
+    const didUpdate = await updateClientApproval(approveTargetClient, "Approved");
+    if (didUpdate) {
+      setApproveModalOpen(false);
+      setApproveTargetClient(null);
+    }
   };
 
   const openRejectModal = (client) => {
@@ -427,7 +470,7 @@ export default function NewClientManagement() {
                 disabled={isBusy || !canApproveClient(currentStatus)}
                 onClick={(event) => {
                   event.stopPropagation();
-                  updateClientApproval(row, "Approved");
+                  openApproveModal(row);
                 }}
               >
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -479,6 +522,7 @@ export default function NewClientManagement() {
     [actionState, startIndex]
   );
 
+  const approveBusy = actionState.clientId === approveTargetClient?.id && actionState.status === "Approved";
   const rejectBusy = actionState.clientId === rejectTargetClient?.id && actionState.status === "Rejected";
   const rejectReasonTrimmed = String(rejectionReason || "").trim();
 
@@ -588,6 +632,48 @@ export default function NewClientManagement() {
       </Card>
 
       <Modal
+        open={approveModalOpen}
+        onClose={closeApproveModal}
+        title="Approve Client Registration"
+        description="Confirm this registration before the account is activated."
+        size="sm"
+        closeOnOverlayClick={!approveBusy}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeApproveModal} disabled={approveBusy}>
+              Cancel
+            </Button>
+            <Button
+              variant="success"
+              onClick={submitApproveClient}
+              disabled={!approveTargetClient?.id || approveBusy}
+            >
+              {approveBusy ? "Approving..." : "Approve Client"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {approveTargetClient ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              Approving{" "}
+              <span className="font-semibold text-slate-900">
+                {fullName(approveTargetClient) || approveTargetClient.email}
+              </span>
+              {approveTargetClient.email ? (
+                <div className="mt-1 break-all text-xs text-slate-500">{approveTargetClient.email}</div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            The client account becomes active and they will be able to sign in. Check the submitted
+            documents first - use View to review them if you have not already.
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
         open={rejectModalOpen}
         onClose={closeRejectModal}
         title="Reject Client Registration"
@@ -635,7 +721,9 @@ export default function NewClientManagement() {
 
       <Modal
         open={viewOpen}
-        onClose={closeViewModal}
+        // Both modals listen for Escape on `window`, so while the preview is up
+        // this key press has to close only the preview - not the record behind it.
+        onClose={previewDocument ? closeDocumentPreview : closeViewModal}
         title="Client Details"
         description="Review the full registration details before approving or rejecting the account."
         size="lg"
@@ -652,7 +740,7 @@ export default function NewClientManagement() {
                 </Button>
                 <Button
                   variant="success"
-                  onClick={() => updateClientApproval(viewClient, "Approved")}
+                  onClick={() => openApproveModal(viewClient)}
                   disabled={actionState.clientId === viewClient.id || !canApproveClient(resolveApprovalStatus(viewClient))}
                 >
                   Approve
@@ -769,26 +857,22 @@ export default function NewClientManagement() {
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">Loading documents...</div>
               ) : viewDocuments.length ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {viewDocuments.map((document) => {
-                    const href = documentUrl(document?.filepath);
-                    return (
-                      <div key={document.id} className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-                        <div className="text-xs text-slate-500">{document?.document_type_name || "Document"}</div>
-                        {href ? (
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 block break-all text-sm font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
-                          >
-                            {document?.filename || "Open document"}
-                          </a>
-                        ) : (
-                          <div className="mt-1 text-sm font-medium text-slate-700">{document?.filename || "Unavailable"}</div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {viewDocuments.map((document) => (
+                    <div key={document.id} className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+                      <div className="text-xs text-slate-500">{document?.document_type_name || "Document"}</div>
+                      {document?.filepath ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDocument(document)}
+                          className="mt-1 block break-all text-left text-sm font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
+                        >
+                          {document?.filename || "Open document"}
+                        </button>
+                      ) : (
+                        <div className="mt-1 text-sm font-medium text-slate-700">{document?.filename || "Unavailable"}</div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
@@ -799,6 +883,14 @@ export default function NewClientManagement() {
           </div>
         ) : null}
       </Modal>
+
+      <DocumentPreviewModal
+        open={Boolean(previewDocument)}
+        onClose={closeDocumentPreview}
+        title={previewDocument?.document_type_name || "Document"}
+        filename={previewDocument?.filename || ""}
+        path={previewDocument?.filepath || ""}
+      />
     </div>
   );
 }

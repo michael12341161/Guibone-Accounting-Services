@@ -1,0 +1,74 @@
+# Backend environment configuration - TEMPLATE, not active.
+#
+# Copy to backend/.htaccess ON THE SERVER and fill in the real values:
+#
+#     cp backend/.htaccess.example backend/.htaccess
+#
+# It is deliberately shipped inactive so a local XAMPP install keeps using the
+# built-in defaults (localhost / root / no password / dbmonitoring) and nothing
+# changes on your machine. backend/.htaccess is gitignored, so the credentials
+# you put in it are never committed and are never overwritten by a deploy -
+# unlike the web-root .htaccess, which every `npm run build` regenerates.
+#
+# Why here and not in PHP: the backend has no dotenv loader. It reads
+# getenv('DB_NAME') and friends directly, so these have to be real environment
+# variables. See connection-pdo.php.
+
+# ---------------------------------------------------------------------------
+# Database  (defaults: localhost / root / "" / dbmonitoring)
+# ---------------------------------------------------------------------------
+# On shared hosting the user and database are usually prefixed with your cPanel
+# account name, e.g. guibone_monitoring.
+SetEnv DB_HOST localhost
+SetEnv DB_NAME your_database_name
+SetEnv DB_USER your_database_user
+SetEnv DB_PASS your_database_password
+
+# ---------------------------------------------------------------------------
+# Timezone  (optional, defaults to Asia/Manila)
+# ---------------------------------------------------------------------------
+# Sets PHP's clock and the database session together, so `current_timestamp()`
+# columns, bare date() calls and the explicit Asia/Manila calculations all agree
+# regardless of what the host's clock is set to - most run UTC.
+#
+# Leave it unset unless the business genuinely moves timezone. An unrecognised
+# value is ignored with a line in the error log rather than taking the site
+# down. See backend/timezone.php.
+#SetEnv APP_TIMEZONE Asia/Manila
+
+# ---------------------------------------------------------------------------
+# Allowed origins  (REQUIRED in production)
+# ---------------------------------------------------------------------------
+# Left unset, the API accepts any localhost origin - a development convenience
+# that must not survive a deploy. Comma-separated, no trailing slash, and the
+# scheme matters: https://example.com and http://example.com are different
+# origins. Include the www host only if the site is actually reachable on it.
+SetEnv ALLOWED_ORIGINS https://yourdomain.com
+
+# ---------------------------------------------------------------------------
+# Rate limiting  (optional)
+# ---------------------------------------------------------------------------
+# Defaults are 100 requests/60s general and 10/60s on login. Behind a proxy or
+# a shared office connection every logged-out visitor lands in one IP bucket,
+# so the login limit is a total across them - raise it if staff are locked out.
+# SetEnv RATE_LIMIT_MAX_REQUESTS 200
+# SetEnv RATE_LIMIT_LOGIN_MAX_REQUESTS 30
+# SetEnv RATE_LIMIT_STORAGE file
+
+# ---------------------------------------------------------------------------
+# Verify SetEnv actually reached PHP
+# ---------------------------------------------------------------------------
+# This is the step to not skip. SetEnv reaches getenv() under mod_php and
+# LiteSpeed, but NOT under PHP-FPM, where the value lands in $_SERVER while
+# getenv() stays empty - so the app silently falls back to root/no-password and
+# cannot find your database.
+#
+# Drop this next to the API, load it once in a browser, then DELETE it:
+#
+#     <?php var_dump(getenv('DB_NAME'), $_SERVER['DB_NAME'] ?? null);
+#
+# Both filled  -> you are on mod_php or LiteSpeed; you are done.
+# Only $_SERVER -> you are on PHP-FPM. Set the variables through your host's
+#                 control panel instead (cPanel has an environment-variable
+#                 editor under MultiPHP INI Editor or Setup Node/PHP App), or
+#                 ask support to add them to your FPM pool.

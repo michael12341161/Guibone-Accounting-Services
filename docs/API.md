@@ -121,6 +121,8 @@ Method column reflects what the script actually branches on; `GET` means no meth
 | `client_upload_document.php` | POST | `roles` |
 | `client_document_watchlist.php` | GET | `roles` |
 | `client_form_options.php` | GET | schema check only |
+| `client_report_list.php` | GET | `auth`, `role_or_module_access` |
+| `client_report_upload.php` | POST | `auth`, `role_or_module_access` |
 
 ### Appointments
 

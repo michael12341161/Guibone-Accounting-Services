@@ -1,0 +1,99 @@
+# Apache rules for the built app.
+#
+# This file lives in public/ so `npm run build` copies it to build/.htaccess
+# automatically. Deploy it alongside index.html at the web root; it has no
+# effect on local development, where the CRA dev server serves the app and
+# Apache only ever sees /backend/.
+#
+# It does NOT hold database credentials. Every build overwrites this file, so
+# anything secret would be lost on the next deploy - see backend/.htaccess.example.
+
+# ---------------------------------------------------------------------------
+# 1. Force HTTPS  (leave commented until your certificate is active)
+# ---------------------------------------------------------------------------
+# Turning this on before the certificate is issued makes the site unreachable:
+# every request redirects to an https:// URL that cannot be served yet. Install
+# the certificate first, confirm https:// loads, then uncomment these four lines.
+#
+# The second condition covers hosts that terminate TLS at a load balancer and
+# forward plain HTTP to Apache - without it those setups redirect forever.
+#
+# <IfModule mod_rewrite.c>
+#   RewriteEngine On
+#   RewriteCond %{HTTPS} !=on
+#   RewriteCond %{HTTP:X-Forwarded-Proto} !https
+#   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# </IfModule>
+
+# ---------------------------------------------------------------------------
+# 2. Single-page-app routing
+# ---------------------------------------------------------------------------
+# React Router owns every path under the domain, but Apache does not know that.
+# Opening /admin/client-reports directly - or refreshing on it, or following a
+# shared link - makes Apache look for a folder of that name and return 404.
+# These rules hand any request that is not a real file to index.html, and let
+# the router take it from there.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Deployed in a subfolder instead of at the domain root? Change this to match,
+  # e.g. RewriteBase /monitoring/ - and set "homepage" in package.json to the
+  # same path before building, or the JS and CSS will 404.
+  RewriteBase /
+
+  # The PHP API and the uploads directory are served by Apache as they are.
+  # This must stay the first rule: without it every API call would be answered
+  # with the React index.html, and the app would report the backend as down.
+  RewriteRule ^backend/ - [L]
+
+  # Anything that exists on disk - JS, CSS, images, manifest - is served as-is.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Everything else is a client-side route.
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+# ---------------------------------------------------------------------------
+# 3. Caching
+# ---------------------------------------------------------------------------
+# CRA fingerprints every asset filename (main.8f3a1c2d.js), so those files can
+# be cached indefinitely - a new build produces a new name. index.html must
+# never be cached, or browsers keep loading the previous build's asset names
+# after a deploy and the app breaks until a hard refresh.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css                  "access plus 1 year"
+  ExpiresByType application/javascript    "access plus 1 year"
+  ExpiresByType image/png                 "access plus 1 year"
+  ExpiresByType image/jpeg                "access plus 1 year"
+  ExpiresByType image/svg+xml             "access plus 1 year"
+  ExpiresByType image/webp                "access plus 1 year"
+  ExpiresByType font/woff2                "access plus 1 year"
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(js|css|png|jpg|jpeg|gif|svg|webp|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+
+  <FilesMatch "^(index\.html|asset-manifest\.json|manifest\.json|site\.webmanifest)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+</IfModule>
+
+# ---------------------------------------------------------------------------
+# 4. Baseline security headers
+# ---------------------------------------------------------------------------
+# Deliberately no Content-Security-Policy here: this app inlines styles and
+# loads map tiles, and a wrong CSP fails as a blank page. Add one deliberately,
+# in report-only mode first, rather than by copying a template.
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Directory listings stay off even where the host enables them by default.
+Options -Indexes

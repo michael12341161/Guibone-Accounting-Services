@@ -23,8 +23,10 @@ import {
   isOtherPurposeSelected,
   MAX_OTHER_PURPOSE_LENGTH,
   normalizePurposeSelection,
+  OTHER_PURPOSE_VALUE,
 } from "../../utils/appointmentPurposes";
 import { joinPersonName, normalizeNameForComparison } from "../../utils/person_name";
+import { getTodayDateValue } from "../../utils/helpers";
 import { showErrorToast, showSuccessToast, useErrorToastState } from "../../utils/feedback";
 import {
   DEFAULT_CONSULTATION_TIME_SLOTS,
@@ -293,6 +295,37 @@ function toTimeLabel(value) {
   return toConsultationTimeLabel(value);
 }
 
+// Office hours, matching the 8:00 AM - 5:00 PM window advertised on the landing
+// page and the window the default consultation slots are generated from.
+const WORKING_HOURS_START = "08:00";
+const WORKING_HOURS_END = "17:00";
+const WORKING_HOURS_LABEL = `${toTimeLabel(WORKING_HOURS_START)} - ${toTimeLabel(WORKING_HOURS_END)}`;
+
+function getEndOfYearDateValue() {
+  return `${String(new Date().getFullYear()).padStart(4, "0")}-12-31`;
+}
+
+function toMinutesOfDay(value) {
+  const parts = String(value || "").match(/^(\d{2}):(\d{2})/);
+  if (!parts) return null;
+
+  const hours = Number(parts[1]);
+  const minutes = Number(parts[2]);
+  if (hours > 23 || minutes > 59) return null;
+
+  return hours * 60 + minutes;
+}
+
+function isWithinWorkingHours(value) {
+  const minutes = toMinutesOfDay(value);
+  if (minutes === null) return false;
+
+  return (
+    minutes >= toMinutesOfDay(WORKING_HOURS_START) &&
+    minutes <= toMinutesOfDay(WORKING_HOURS_END)
+  );
+}
+
 function toDateTimeSortValue(dateValue, timeValue) {
   const date = String(dateValue || "").slice(0, 10);
   if (!date) return 0;
@@ -514,6 +547,11 @@ export default function ClientAppointment() {
     notes: "",
   });
   const [selectedFiles, setSelectedFiles] = useState([]);
+  // Deliberately recomputed on every render rather than memoised: a portal left
+  // open across midnight - or across New Year's Eve - would otherwise keep
+  // offering a bound that has already passed.
+  const todayDateValue = getTodayDateValue();
+  const lastBookableDateValue = getEndOfYearDateValue();
   const isConsultationSelected = useMemo(
     () => isConsultationService(form.service),
     [form.service]
@@ -534,6 +572,30 @@ export default function ClientAppointment() {
     () => isOtherPurposeSelected(selectedPurposes),
     [selectedPurposes]
   );
+  // "Others" is deliberately outside the select-all set. It is the free-text
+  // option, so ticking it leaves the form invalid until the client writes a
+  // description they never asked to give.
+  const bulkSelectablePurposes = useMemo(
+    () =>
+      purposeOptions
+        .map((option) => option.value)
+        .filter((value) => value !== OTHER_PURPOSE_VALUE),
+    [purposeOptions]
+  );
+  const allRecommendedPurposesSelected =
+    bulkSelectablePurposes.length > 0 &&
+    bulkSelectablePurposes.every((value) => selectedPurposes.includes(value));
+  const someRecommendedPurposesSelected =
+    !allRecommendedPurposesSelected &&
+    bulkSelectablePurposes.some((value) => selectedPurposes.includes(value));
+  const selectedProcessingDocuments = useMemo(
+    () => normalizeProcessingDocumentSelection(form.processing_documents),
+    [form.processing_documents]
+  );
+  const allProcessingDocumentsSelected =
+    selectedProcessingDocuments.length === PROCESSING_DOCUMENT_OPTIONS.length;
+  const someProcessingDocumentsSelected =
+    selectedProcessingDocuments.length > 0 && !allProcessingDocumentsSelected;
   const appointmentsEnabled = portalConfig.allowClientAppointments !== false;
   const consultationsEnabled = portalConfig.allowClientConsultations !== false;
   const supportEmail = String(portalConfig.supportEmail || "").trim();
@@ -688,9 +750,12 @@ export default function ClientAppointment() {
     setServiceAccess(normalizedAccess);
     setServices(resolvedServices);
     setForm((current) => {
+      // Same rule as the effect below: fall back to "Select service", never to
+      // the first option. This runs when the service list arrives, so seeding a
+      // choice here would overwrite the placeholder moments after it appeared.
       const nextService = nextAvailableServiceOptions.includes(current.service)
         ? current.service
-        : nextAvailableServiceOptions[0] || "";
+        : "";
       const nextConsultationService = consultationServices.includes(
         current.consultation_service
       )
@@ -743,9 +808,12 @@ export default function ClientAppointment() {
 
   useEffect(() => {
     setForm((current) => {
+      // Falls back to "Select service" rather than to the first option. Landing
+      // on a pre-picked service is how someone books Auditing while meaning to
+      // book Processing - the choice has to be made, not merely left alone.
       const nextService = availableServiceOptions.includes(current.service)
         ? current.service
-        : availableServiceOptions[0] || "";
+        : "";
       const nextConsultationService = consultationServiceOptions.includes(
         current.consultation_service
       )
@@ -936,6 +1004,27 @@ export default function ClientAppointment() {
     });
   };
 
+  const onToggleAllPurposes = () => {
+    setForm((current) => {
+      const currentSelection = normalizePurposeSelection(current.purposes, purposeOptions);
+      const alreadySelectedAll = bulkSelectablePurposes.every((value) =>
+        currentSelection.includes(value)
+      );
+
+      return {
+        ...current,
+        // Unticking clears the recommended ones only. A ticked "Others" and the
+        // text typed under it are the client's own words, not ours to discard.
+        purposes: normalizePurposeSelection(
+          alreadySelectedAll
+            ? currentSelection.filter((value) => value === OTHER_PURPOSE_VALUE)
+            : [...currentSelection, ...bulkSelectablePurposes],
+          purposeOptions
+        ),
+      };
+    });
+  };
+
   const onOtherPurposeChange = (e) => {
     const { value } = e.target;
 
@@ -962,6 +1051,24 @@ export default function ClientAppointment() {
         processing_documents: normalizeProcessingDocumentSelection(
           Array.from(nextSelection)
         ),
+      };
+    });
+  };
+
+  const onToggleAllProcessingDocuments = () => {
+    setForm((current) => {
+      // Read from `current` rather than the rendered flag: the box is one
+      // control doing both jobs, so ticking it selects every document and
+      // unticking it clears them - without that there is no one-click way back.
+      const alreadySelectedAll =
+        normalizeProcessingDocumentSelection(current.processing_documents).length ===
+        PROCESSING_DOCUMENT_OPTIONS.length;
+
+      return {
+        ...current,
+        processing_documents: alreadySelectedAll
+          ? []
+          : PROCESSING_DOCUMENT_OPTIONS.map((option) => option.value),
       };
     });
   };
@@ -1071,7 +1178,17 @@ export default function ClientAppointment() {
           ? ["Processing"]
           : []
     );
-    setForm((current) => applyNotesDefaultToForm(current));
+    setForm((current) =>
+      applyNotesDefaultToForm(current, {
+        // Open on today so the picker always starts in the current year. A date
+        // the client already picked this session is kept, unless it has since
+        // fallen out of the bookable window.
+        date:
+          current.date >= todayDateValue && current.date <= lastBookableDateValue
+            ? current.date
+            : todayDateValue,
+      })
+    );
     setIsCreateOpen(true);
   };
 
@@ -1440,8 +1557,34 @@ export default function ClientAppointment() {
       return;
     }
 
+    // The `min`/`max` on the inputs only cover the native pickers - a typed or
+    // pasted value still has to be rejected here.
+    if (form.date < todayDateValue) {
+      setError("Please choose today or a later date. Past dates cannot be booked.");
+      return;
+    }
+
+    if (form.date > lastBookableDateValue) {
+      setError(
+        `Please choose a date on or before ${lastBookableDateValue}. Bookings beyond this year are not accepted yet.`
+      );
+      return;
+    }
+
+    if (!isConsultationSelected && !isWithinWorkingHours(form.time)) {
+      setError(`Please choose a time within office hours (${WORKING_HOURS_LABEL}).`);
+      return;
+    }
+
     if (isProcessingSelected && form.processing_documents.length === 0) {
       setError("Please select at least one document to process.");
+      return;
+    }
+
+    // Only services that actually have a checklist can require a tick - the
+    // others fall back to the free-text notes box and have nothing to select.
+    if (purposeOptions.length > 0 && selectedPurposes.length === 0) {
+      setError("Please select at least one purpose for this request.");
       return;
     }
 
@@ -1574,7 +1717,7 @@ export default function ClientAppointment() {
         }
         notesCustomizedRef.current = false;
         setForm((f) => applyNotesDefaultToForm(f, {
-          date: "",
+          date: getTodayDateValue(),
           time: "",
           processing_documents: [],
           purposes: [],
@@ -1739,13 +1882,13 @@ export default function ClientAppointment() {
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                 required
               >
-                {availableServiceOptions.length === 0 ? (
-                  <option value="">
-                    {loadingServices
+                <option value="">
+                  {availableServiceOptions.length === 0
+                    ? loadingServices
                       ? "Loading available services..."
-                      : "No services available"}
-                  </option>
-                ) : null}
+                      : "No services available"
+                    : "Select service"}
+                </option>
                 {availableServiceOptions.map((serviceName) => (
                   <option key={serviceName} value={serviceName}>
                     {serviceName}
@@ -1774,7 +1917,9 @@ export default function ClientAppointment() {
                   ? serviceRestrictionMessage
                   : availableServiceOptions.length === 0
                     ? "No services are available right now. Please try again in a moment."
-                    : "Choose the service you want to book."}
+                    : !form.service
+                      ? "Select the service you want to book to continue."
+                      : "Choose the service you want to book."}
               </p>
             </div>
 
@@ -1812,35 +1957,65 @@ export default function ClientAppointment() {
 
             {isProcessingSelected ? (
               <div className="md:col-span-3">
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Documents To Process
-                </label>
-                <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
-                  {PROCESSING_DOCUMENT_OPTIONS.map((option) => {
-                    const checked = form.processing_documents.includes(option.value);
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Documents To Process
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    {selectedProcessingDocuments.length} of {PROCESSING_DOCUMENT_OPTIONS.length} selected
+                  </span>
+                </div>
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <label
+                    className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
+                      allProcessingDocumentsSelected
+                        ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allProcessingDocumentsSelected}
+                      // A half-ticked box says "some, not all" - without it this
+                      // reads as empty while documents are in fact selected.
+                      ref={(node) => {
+                        if (node) {
+                          node.indeterminate = someProcessingDocumentsSelected;
+                        }
+                      }}
+                      onChange={onToggleAllProcessingDocuments}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="font-semibold">All documents</span>
+                  </label>
 
-                    return (
-                      <label
-                        key={option.value}
-                        className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
-                          checked
-                            ? "border-indigo-300 bg-indigo-50 text-indigo-900"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => onToggleProcessingDocument(option.value)}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <span className="font-medium">{option.label}</span>
-                      </label>
-                    );
-                  })}
+                  <div className="mt-2 grid grid-cols-1 gap-2 border-t border-slate-200 pt-2 sm:grid-cols-2">
+                    {PROCESSING_DOCUMENT_OPTIONS.map((option) => {
+                      const checked = selectedProcessingDocuments.includes(option.value);
+
+                      return (
+                        <label
+                          key={option.value}
+                          className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
+                            checked
+                              ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => onToggleProcessingDocument(option.value)}
+                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <span className="font-medium">{option.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Select all documents you want us to process for this appointment.
+                  Tick All documents to select every one at once, or pick them individually.
                 </p>
               </div>
             ) : null}
@@ -1872,8 +2047,15 @@ export default function ClientAppointment() {
                 name="date"
                 value={form.date}
                 onChange={onChange}
+                min={todayDateValue}
+                max={lastBookableDateValue}
+                required
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Book from today up to {lastBookableDateValue.slice(0, 4)}-12-31. Past dates are not
+                accepted.
+              </p>
             </div>
 
             <div>
@@ -1904,13 +2086,21 @@ export default function ClientAppointment() {
                   </p>
                 </>
               ) : (
-                <input
-                  type="time"
-                  name="time"
-                  value={form.time}
-                  onChange={onChange}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+                <>
+                  <input
+                    type="time"
+                    name="time"
+                    value={form.time}
+                    onChange={onChange}
+                    min={WORKING_HOURS_START}
+                    max={WORKING_HOURS_END}
+                    required
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Office hours only: {WORKING_HOURS_LABEL}.
+                  </p>
+                </>
               )}
             </div>
           </div>
@@ -1918,37 +2108,80 @@ export default function ClientAppointment() {
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Notes / Purpose
+              {purposeOptions.length > 0 ? <span className="ml-1 text-rose-500">*</span> : null}
             </label>
 
             {purposeOptions.length > 0 ? (
               <div>
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Recommended purposes
-                  {form.service ? ` for ${form.service}` : ""}
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Recommended purposes
+                    {form.service ? ` for ${form.service}` : ""}
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    {selectedPurposes.length} of {purposeOptions.length} selected
+                  </span>
                 </div>
-                <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
-                  {purposeOptions.map((option) => {
-                    const checked = selectedPurposes.includes(option.value);
+                <div
+                  className={`rounded-md border bg-slate-50 p-3 ${
+                    selectedPurposes.length > 0 ? "border-slate-200" : "border-rose-200"
+                  }`}
+                >
+                  {bulkSelectablePurposes.length > 1 ? (
+                    <label
+                      className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
+                        allRecommendedPurposesSelected
+                          ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={allRecommendedPurposesSelected}
+                        // A half-ticked box says "some, not all" - without it
+                        // this reads as empty while purposes are in fact ticked.
+                        ref={(node) => {
+                          if (node) {
+                            node.indeterminate = someRecommendedPurposesSelected;
+                          }
+                        }}
+                        onChange={onToggleAllPurposes}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span className="font-semibold">All recommended purposes</span>
+                    </label>
+                  ) : null}
 
-                    return (
-                      <label
-                        key={option.value}
-                        className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
-                          checked
-                            ? "border-indigo-300 bg-indigo-50 text-indigo-900"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => onTogglePurpose(option.value)}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <span className="font-medium">{option.label}</span>
-                      </label>
-                    );
-                  })}
+                  <div
+                    className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${
+                      bulkSelectablePurposes.length > 1
+                        ? "mt-2 border-t border-slate-200 pt-2"
+                        : ""
+                    }`}
+                  >
+                    {purposeOptions.map((option) => {
+                      const checked = selectedPurposes.includes(option.value);
+
+                      return (
+                        <label
+                          key={option.value}
+                          className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm transition ${
+                            checked
+                              ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => onTogglePurpose(option.value)}
+                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <span className="font-medium">{option.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {isOtherPurposeChecked ? (
@@ -1972,12 +2205,16 @@ export default function ClientAppointment() {
                   </div>
                 ) : null}
 
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p
+                  className={`mt-1 text-[11px] ${
+                    selectedPurposes.length > 0 ? "text-slate-500" : "text-rose-600"
+                  }`}
+                >
                   {selectedPurposes.length > 0
                     ? `${selectedPurposes.length} purpose${
                         selectedPurposes.length === 1 ? "" : "s"
                       } selected.`
-                    : "Tick the purposes that apply to this request."}
+                    : "Select at least one purpose that applies to this request."}
                 </p>
               </div>
             ) : (

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../rate_limit.php';
+require_once __DIR__ . '/../timezone.php';
 monitoring_enforce_rate_limit();
     $servername = getenv('DB_HOST') ?: "localhost";
     $dbusername = getenv('DB_USER') ?: "root";
@@ -48,6 +49,21 @@ monitoring_enforce_rate_limit();
         http_response_code(500);
         echo json_encode(['success' => false, 'message' => 'Database connection failed.']);
         exit;
+    }
+
+    // Put the session on the same clock PHP is on, so `current_timestamp()`
+    // columns - uploaded_at, created_at, Registered_at - are written in the
+    // business timezone rather than the host's. Without it a UTC server records
+    // a 9am upload as 01:00, and the frontend, which parses those strings as
+    // local time, shows the client "1:00 am".
+    //
+    // A failure here is logged rather than fatal: an unset session timezone
+    // leaves the server default in place, which is what every previous release
+    // ran on. Losing the timestamps' timezone must not lose the whole site.
+    try {
+        $conn->exec("SET time_zone = '" . monitoring_timezone_sql_offset() . "'");
+    } catch (Throwable $timezoneError) {
+        error_log('Could not set the database session timezone: ' . $timezoneError->getMessage());
     }
 
     if (!function_exists('monitoring_schema_quote_identifier')) {

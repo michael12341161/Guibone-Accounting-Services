@@ -475,14 +475,19 @@ try {
     }
 
     if ($assigneeUser !== null && isTaskSecretaryUser($assigneeUser)) {
-        if ($partnerId <= 0) {
+        // On Processing the partner is optional - the secretary may work solo.
+        if ($partnerId <= 0 && !monitoring_secretary_may_work_solo($serviceName, $serviceLabel)) {
             monitoring_respond(422, ['success' => false, 'message' => 'Please select an accountant partner when assigning the task to a secretary.']);
         }
-        if ($partnerId === $accountantId) {
-            monitoring_respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
-        }
-        if ($partnerUser === null || !isTaskAccountantUser($partnerUser)) {
-            monitoring_respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
+        // A partner that was supplied is still validated either way; "optional"
+        // means it may be absent, not that a bad one gets through.
+        if ($partnerId > 0) {
+            if ($partnerId === $accountantId) {
+                monitoring_respond(422, ['success' => false, 'message' => 'The partner accountant must be different from the main assignee.']);
+            }
+            if ($partnerUser === null || !isTaskAccountantUser($partnerUser)) {
+                monitoring_respond(422, ['success' => false, 'message' => 'Partner must be an accountant.']);
+            }
         }
     } elseif ($assigneeUser !== null && isTaskAccountantUser($assigneeUser) && !taskUserAllowedForService($conn, $assigneeUser, $serviceId)) {
         monitoring_respond(422, ['success' => false, 'message' => 'The selected accountant does not have access to this service.']);

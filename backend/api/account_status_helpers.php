@@ -11,6 +11,125 @@ if (!function_exists('monitoring_get_inactive_account_message')) {
     }
 }
 
+if (!function_exists('monitoring_append_support_contact')) {
+    function monitoring_append_support_contact(?PDO $conn, string $message): string
+    {
+        if ($conn instanceof PDO && function_exists('monitoring_get_system_configuration')) {
+            try {
+                $configuration = monitoring_get_system_configuration($conn);
+                $supportEmail = trim((string)($configuration['supportEmail'] ?? ''));
+                if ($supportEmail !== '') {
+                    $message .= ' You can reach us at ' . $supportEmail . '.';
+                }
+            } catch (Throwable $__) {
+                // A missing or unreadable support address must not stop the
+                // caller from telling the user why they were refused.
+            }
+        }
+
+        return $message;
+    }
+}
+
+if (!function_exists('monitoring_format_lockout_wait')) {
+    function monitoring_format_lockout_wait(int $seconds): string
+    {
+        $seconds = max(1, $seconds);
+        if ($seconds < 60) {
+            return $seconds . ' second' . ($seconds === 1 ? '' : 's');
+        }
+
+        $minutes = (int)ceil($seconds / 60);
+        return $minutes . ' minute' . ($minutes === 1 ? '' : 's');
+    }
+}
+
+if (!function_exists('monitoring_locked_account_message')) {
+    /**
+     * Shown when an account is locked out. This kind of lock always clears by
+     * itself, so the message says how long is left rather than sending the user
+     * to the administrator - only the permanent block below does that.
+     */
+    function monitoring_locked_account_message(
+        ?PDO $conn,
+        int $lockoutAttempts,
+        int $lockoutDurationMinutes = 0,
+        ?int $secondsRemaining = null
+    ): string {
+        $limit = max(1, $lockoutAttempts);
+        $message = sprintf(
+            'Too many failed login attempts (%d allowed). Your account is temporarily locked',
+            $limit
+        );
+
+        if ($secondsRemaining !== null && $secondsRemaining > 0) {
+            return $message . ' and unlocks automatically in ' . monitoring_format_lockout_wait($secondsRemaining) . '.';
+        }
+
+        if ($lockoutDurationMinutes > 0) {
+            return $message . ' and unlocks automatically in '
+                . monitoring_format_lockout_wait($lockoutDurationMinutes * 60) . '.';
+        }
+
+        return $message . ' and unlocks automatically.';
+    }
+}
+
+if (!function_exists('monitoring_blocked_account_message')) {
+    /**
+     * Shown when repeated lockout durations have blocked the account for good.
+     * Unlike a lockout this never clears on its own, so the message says as much
+     * instead of leaving the user waiting for a duration that will never elapse.
+     */
+    function monitoring_blocked_account_message(?PDO $conn, int $lockoutBlockThreshold): string
+    {
+        $limit = max(1, $lockoutBlockThreshold);
+        $message = sprintf(
+            'Your account has been blocked after more than %d lockout %s. It will not unblock automatically - please contact the administrator to restore access.',
+            $limit,
+            $limit === 1 ? 'period' : 'periods'
+        );
+
+        return monitoring_append_support_contact($conn, $message);
+    }
+}
+
+if (!function_exists('monitoring_password_reset_code_attempts_message')) {
+    /**
+     * Shown after a wrong password-reset code while guesses are still left.
+     *
+     * Deliberately the same sentence for every rejected verification - wrong
+     * code, expired code, no code ever issued - so the reply never becomes an
+     * oracle for which addresses are registered. Only the count differs, and it
+     * is counted per browser session rather than per code.
+     */
+    function monitoring_password_reset_code_attempts_message(int $attemptsRemaining): string
+    {
+        $remaining = max(0, $attemptsRemaining);
+
+        return sprintf(
+            'Invalid or expired code. %d attempt%s left before you have to request a new one.',
+            $remaining,
+            $remaining === 1 ? '' : 's'
+        );
+    }
+}
+
+if (!function_exists('monitoring_password_reset_code_lockout_message')) {
+    /**
+     * Shown once the guesses are used up. The code itself is thrown away at that
+     * point, so this says a new one is needed rather than inviting another try.
+     */
+    function monitoring_password_reset_code_lockout_message(int $maxAttempts, int $secondsRemaining): string
+    {
+        return sprintf(
+            'Too many incorrect verification codes (%d allowed). That code is no longer valid - you can request a new one in %s.',
+            max(1, $maxAttempts),
+            monitoring_format_lockout_wait($secondsRemaining)
+        );
+    }
+}
+
 if (!function_exists('monitoring_user_status_connection')) {
     function monitoring_user_status_connection(): ?PDO
     {

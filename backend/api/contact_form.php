@@ -11,6 +11,7 @@ require_once __DIR__ . '/auth.php';
 monitoring_bootstrap_api(['POST', 'OPTIONS'], ['send_json_header' => true]);
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/employee_specialization.php';
+require_once __DIR__ . '/mail_helpers.php';
 
 $input = json_decode(file_get_contents('php://input'), true);
 if (!is_array($input)) {
@@ -76,7 +77,8 @@ try {
     $mail->Password   = $smtpPass;
     $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
     $mail->Port       = $smtpPort;
-    $mail->CharSet    = 'UTF-8';
+    // A visitor waiting on the contact form must not wait on a dead SMTP host.
+    $mail->Timeout    = 15;
 
     // Recipients
     $senderEmail = $smtpUser;
@@ -84,8 +86,14 @@ try {
     $recipientEmail = $supportEmail !== '' ? $supportEmail : $senderEmail;
     $recipientName = $companyName !== '' ? $companyName . ' Support' : 'Guibone Support';
 
+    // Message-ID on the sender's own domain rather than <...@localhost>, UTF-8
+    // quoted-printable, and the automated-mail headers. No unsubscribe route:
+    // this one goes to the office, which cannot opt out of its own enquiries.
+    monitoring_mail_harden_deliverability($mail, $senderEmail, $recipientEmail, false);
+
     $mail->setFrom($senderEmail, $senderName);
     $mail->addAddress($recipientEmail, $recipientName);
+    // The visitor, so a reply reaches them rather than the mailbox that sent it.
     $mail->addReplyTo($email, $name);
 
     // Content

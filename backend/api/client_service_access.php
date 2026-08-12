@@ -130,3 +130,28 @@ function monitoring_service_name_is_processing(?string $serviceName): bool
 {
     return strtolower(trim((string)$serviceName)) === 'processing';
 }
+
+/**
+ * Whether a secretary may be assigned this service without a partner accountant.
+ *
+ * Processing is the counter work a secretary can finish alone - permits and
+ * renewals that need no accountant specialization, which is also why every
+ * accountant qualifies as a partner for it. So there the partner is an option,
+ * not a requirement. Every other service still demands one, because the
+ * secretary cannot sign off on specialized work.
+ *
+ * Takes several spellings of the same service because callers hold different
+ * ones - the raw services_type.Name and the derived display label. They agree
+ * for Processing, but no caller should have to re-resolve the service to find
+ * that out.
+ */
+function monitoring_secretary_may_work_solo(?string ...$serviceNames): bool
+{
+    foreach ($serviceNames as $serviceName) {
+        if (monitoring_service_name_is_processing($serviceName)) {
+            return true;
+        }
+    }
+
+    return false;
+}

@@ -1,8 +1,16 @@
+/**
+ * What the browser can honestly report about itself: device, browser, OS.
+ *
+ * The IP address and the location that goes with it are deliberately absent.
+ * They used to be fetched here from a public geolocation API, which is a
+ * cross-origin request and so worked only for as long as that provider felt
+ * like answering with an Access-Control-Allow-Origin header - through a dev
+ * tunnel or any origin it throttles, the browser blocks the response and the
+ * login page logs a wall of CORS errors. The backend resolves both from the
+ * connection it can actually see (backend/api/audit_logs_helper.php), which is
+ * also the only version of those two fields a client cannot make up.
+ */
 import { UAParser } from "ua-parser-js";
-
-const AUDIT_CONTEXT_CACHE_KEY = "monitoring:audit-context:v3";
-const AUDIT_CONTEXT_CACHE_TTL_MS = 30 * 60 * 1000;
-const IP_LOOKUP_TIMEOUT_MS = 2500;
 
 function normalizeAuditText(value, maxLength) {
   const normalized = String(value ?? "").trim().replace(/\s+/g, " ");
@@ -47,87 +55,16 @@ function buildDeviceLabel(device) {
   return "Desktop";
 }
 
-function buildLocationLabel(payload) {
-  return normalizeAuditText([payload?.city, payload?.region, payload?.country_name].filter(Boolean).join(", "), 255);
-}
-
 function normalizeAuditContext(context) {
   return {
-    ip_address: normalizeAuditText(context?.ip_address, 45),
-    location: normalizeAuditText(context?.location, 255),
     device: normalizeAuditText(context?.device, 100),
     browser: normalizeAuditText(context?.browser, 100),
     os: normalizeAuditText(context?.os, 100),
   };
 }
 
-function hasNetworkContext(context) {
-  return !!(context?.ip_address || context?.location);
-}
-
 function isPromiseLike(value) {
   return !!value && typeof value.then === "function";
-}
-
-function readCachedAuditContext() {
-  try {
-    const raw = sessionStorage.getItem(AUDIT_CONTEXT_CACHE_KEY);
-    if (!raw) {
-      return null;
-    }
-
-    const parsed = JSON.parse(raw);
-    const cachedAt = Number(parsed?.cachedAt ?? 0);
-    if (!Number.isFinite(cachedAt) || Date.now() - cachedAt > AUDIT_CONTEXT_CACHE_TTL_MS) {
-      sessionStorage.removeItem(AUDIT_CONTEXT_CACHE_KEY);
-      return null;
-    }
-
-    return normalizeAuditContext(parsed?.value || {});
-  } catch (_) {
-    return null;
-  }
-}
-
-function writeCachedAuditContext(context) {
-  try {
-    sessionStorage.setItem(
-      AUDIT_CONTEXT_CACHE_KEY,
-      JSON.stringify({
-        cachedAt: Date.now(),
-        value: normalizeAuditContext(context),
-      })
-    );
-  } catch (_) {}
-}
-
-async function fetchLocationContext() {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), IP_LOOKUP_TIMEOUT_MS);
-
-  try {
-    const response = await fetch("https://ipapi.co/json/", {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      return {};
-    }
-
-    const payload = await response.json();
-    return {
-      ip_address: normalizeAuditText(payload?.ip, 45),
-      location: buildLocationLabel(payload),
-    };
-  } catch (_) {
-    return {};
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
 }
 
 async function detectWindowsClientHintsOs() {
@@ -180,24 +117,37 @@ async function resolveOsLabel(parser, result) {
   return buildOsLabel(osResult);
 }
 
+/**
+ * Resolving the OS goes through the client-hints API, which is asynchronous, so
+ * the login page starts this on mount and awaits it again on submit. Memoising
+ * the promise is what makes the second call free: none of these three values
+ * change while the page is open.
+ */
+let pendingAuditContext = null;
+
+async function buildAuditContext() {
+  try {
+    const parser = new UAParser();
+    const result = parser.getResult();
+    const osLabel = await resolveOsLabel(parser, result);
+
+    return normalizeAuditContext({
+      device: buildDeviceLabel(result?.device),
+      browser: buildBrowserLabel(result?.browser),
+      os: osLabel,
+    });
+  } catch (_) {
+    // Never rejects. The login page starts this on mount without awaiting it,
+    // so a rejection here would be an unhandled one - and an audit entry that
+    // cannot name the browser is not a reason to interfere with signing in.
+    return normalizeAuditContext({});
+  }
+}
+
 export async function captureAuditContext() {
-  const parser = new UAParser();
-  const result = parser.getResult();
-  const cached = readCachedAuditContext();
-  const locationPromise = hasNetworkContext(cached) ? Promise.resolve(cached) : fetchLocationContext();
-  const [locationContext, osLabel] = await Promise.all([locationPromise, resolveOsLabel(parser, result)]);
+  if (!pendingAuditContext) {
+    pendingAuditContext = buildAuditContext();
+  }
 
-  const baseContext = normalizeAuditContext({
-    device: buildDeviceLabel(result?.device),
-    browser: buildBrowserLabel(result?.browser),
-    os: osLabel,
-  });
-
-  const nextContext = normalizeAuditContext({
-    ...baseContext,
-    ...locationContext,
-  });
-
-  writeCachedAuditContext(nextContext);
-  return nextContext;
+  return pendingAuditContext;
 }

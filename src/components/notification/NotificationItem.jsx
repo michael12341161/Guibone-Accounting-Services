@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDateTime } from "../../utils/helpers";
+import { formatDateTime, formatRelativeDateTime } from "../../utils/helpers";
 import {
   formatTaskDeadlineNotificationMessage,
   getTaskDeadlineNotificationKind,
@@ -7,6 +7,9 @@ import {
 import { Modal } from "../UI/modal";
 
 const BUSINESS_PERMIT_NOTIFICATION_PREFIX = "business_permit_expired:";
+// Lockouts, blocks, rate-limit bursts and sign-ins against unknown accounts.
+// They share one prefix so the panel can tone them without tracking each type.
+const SECURITY_NOTIFICATION_PREFIX = "security_";
 
 function isReadNotification(notification) {
   const raw = notification?.is_read ?? notification?.isRead ?? notification?.read;
@@ -18,6 +21,11 @@ function isReadNotification(notification) {
 function isBusinessPermitExpiryNotification(notification) {
   const type = String(notification?.type ?? notification?.kind ?? "").trim().toLowerCase();
   return type.startsWith(BUSINESS_PERMIT_NOTIFICATION_PREFIX);
+}
+
+function isSecurityNotification(notification) {
+  const type = String(notification?.type ?? notification?.kind ?? "").trim().toLowerCase();
+  return type.startsWith(SECURITY_NOTIFICATION_PREFIX);
 }
 
 function resolveNotificationIds(notification) {
@@ -36,7 +44,7 @@ function resolveNotificationIds(notification) {
   return [String(raw).trim()];
 }
 
-export default function NotificationItem({ notification, onMarkRead }) {
+export default function NotificationItem({ notification, onMarkRead, now = Date.now() }) {
   const [open, setOpen] = useState(false);
   if (!notification) return null;
 
@@ -45,13 +53,17 @@ export default function NotificationItem({ notification, onMarkRead }) {
     notification?.type ?? notification?.kind
   );
   const createdAtValue = notification.createdAt ?? notification.created_at ?? notification.created;
+  // The row carries the age, the detail modal and the hover title carry the
+  // exact moment - so scanning the list is quick without losing the timestamp.
   const createdAt = createdAtValue ? formatDateTime(createdAtValue) : "";
+  const createdAtRelative = createdAtValue ? formatRelativeDateTime(createdAtValue, now) : "";
   const isRead = isReadNotification(notification);
   const notificationIds = resolveNotificationIds(notification);
   const notificationId = notificationIds[0] ?? null;
   const canMarkRead = notificationIds.length > 0 && !isRead;
   const deadlineKind = getTaskDeadlineNotificationKind(notification?.type ?? notification?.kind);
   const isBusinessPermitNotification = isBusinessPermitExpiryNotification(notification);
+  const isSecurityAlert = isSecurityNotification(notification);
   // Each tone carries its dark counterpart: the panel around these rows switches
   // palette, so a light-only card would sit as a bright block on a dark surface.
   const amberTone = {
@@ -62,17 +74,22 @@ export default function NotificationItem({ notification, onMarkRead }) {
       ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/20"
       : "border-amber-200 bg-white dark:border-amber-900/60 dark:bg-slate-800/60",
   };
+  const roseTone = {
+    iconWrap: isRead
+      ? "bg-rose-100 text-rose-500 dark:bg-rose-950/60 dark:text-rose-500/80"
+      : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+    cardWrap: isRead
+      ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/20"
+      : "border-rose-200 bg-white dark:border-rose-900/60 dark:bg-slate-800/60",
+  };
 
   const tone =
     deadlineKind === "overdue"
-      ? {
-          iconWrap: isRead
-            ? "bg-rose-100 text-rose-500 dark:bg-rose-950/60 dark:text-rose-500/80"
-            : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
-          cardWrap: isRead
-            ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/20"
-            : "border-rose-200 bg-white dark:border-rose-900/60 dark:bg-slate-800/60",
-        }
+      ? roseTone
+      // Ahead of the deadline tones: a security alert carries no deadline kind,
+      // but a locked account should not be able to read as a routine reminder.
+      : isSecurityAlert
+        ? roseTone
       : isBusinessPermitNotification
         ? amberTone
       : deadlineKind === "today" || deadlineKind === "soon"
@@ -105,8 +122,10 @@ export default function NotificationItem({ notification, onMarkRead }) {
         >
           {message}
         </p>
-        {createdAt ? (
-          <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{createdAt}</p>
+        {createdAtRelative ? (
+          <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500" title={createdAt}>
+            {createdAtRelative}
+          </p>
         ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button

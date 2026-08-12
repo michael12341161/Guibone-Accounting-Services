@@ -8,6 +8,7 @@ import {
   Clock3,
   FilePenLine,
   FileText,
+  FileUp,
   ListTodo,
   LayoutDashboard,
   MessageCircleMore,
@@ -46,6 +47,7 @@ export const adminBreadcrumbConfig = {
       icon: FileText,
       parentPath: "/admin/client-management",
     },
+    "/admin/client-reports": { label: "Client Reports", icon: FileUp },
     "/admin/business-status": {
       label: "Business Status",
       icon: Building2,

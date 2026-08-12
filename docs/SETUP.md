@@ -266,10 +266,84 @@ Outputs to `build/`. Point Apache at it, or copy the contents to your web root. 
 
 ---
 
+## Deploying to a live server
+
+The app is a static React build plus a PHP/MySQL API, so it needs no Node
+runtime in production — ordinary **shared cPanel hosting with PHP 8.2+ and
+MySQL 10.4+** runs it. Confirm the host allows `AllowOverride All`:
+`backend/uploads/.htaccess` is the only thing preventing direct download of
+client identity documents, and a host that ignores `.htaccess` silently exposes
+every uploaded file.
+
+### What goes where
+
+```
+public_html/            ← everything inside build/ (index.html, static/, .htaccess)
+public_html/backend/    ← the backend/ directory, unbuilt
+public_html/vendor/     ← composer install output
+```
+
+The web root's `.htaccess` comes from [`public/.htaccess`](../public/.htaccess),
+which `npm run build` copies into `build/`. It does three things: hands unknown
+paths to `index.html` so React Router's deep links survive a refresh, leaves
+`/backend/` alone so the API still answers, and caches fingerprinted assets
+forever while never caching `index.html`.
+
+> Without that rewrite, the site works until someone refreshes on
+> `/admin/client-reports` or opens a shared link — then Apache looks for a folder
+> of that name and returns **404**. The dev server hides this, so it only appears
+> after deploying.
+
+### Steps
+
+1. **Build with the right API path.** `REACT_APP_API_BASE_URL=/backend/api/` is
+   inlined at build time, so set it *before* `npm run build`, not after.
+   Deploying into a subfolder rather than the domain root also needs `homepage`
+   in `package.json` and `RewriteBase` in the `.htaccess` changed to match.
+2. **Upload** `build/` contents, `backend/`, `composer.json`, `composer.lock`.
+3. **`composer install --no-dev`** on the server. `vendor/` is gitignored, and
+   skipping this **silently kills every outbound email** — PHPMailer loads
+   through the Composer autoloader.
+4. **Import the database** through phpMyAdmin: `database/monitoring.sql`.
+5. **Set the backend environment.** Copy
+   [`backend/.htaccess.example`](../backend/.htaccess.example) to
+   `backend/.htaccess` and fill in `DB_*` and `ALLOWED_ORIGINS`. Keeping it in
+   `backend/` rather than the web root matters: every `npm run build` overwrites
+   the web-root `.htaccess`, which would wipe credentials placed there.
+   *Verify `getenv()` actually sees them* — the file explains the PHP-FPM trap,
+   where `SetEnv` reaches `$_SERVER` but not `getenv()`, and the app quietly
+   falls back to `root` with no password.
+6. **Permissions:** `backend/uploads/` and `backend/data/` must be writable.
+   Confirm `backend/data/jwt_secret.php` persists — it signs every login, and
+   losing it logs everyone out.
+7. **Install the SSL certificate**, confirm `https://` loads, *then* uncomment
+   the HTTPS redirect block at the top of the web-root `.htaccess`. Enabling it
+   first makes the site unreachable.
+8. **Email:** set SMTP through System Configuration in the admin UI. Gmail needs
+   an **App Password**, not the account password. Many shared hosts block
+   outbound port 587 — if report and reset emails stop, that is usually why, and
+   the fix is the host's own relay or a provider such as Brevo or Mailgun.
+
+### Verifying the deploy
+
+```bash
+curl -I https://yourdomain.com/admin/client-reports     # 200, not 404
+curl -i  https://yourdomain.com/backend/api/client_list.php   # 401 JSON, not HTML
+curl -I  https://yourdomain.com/backend/uploads/        # 403
+```
+
+The second is the one that catches a broken rewrite: if the API returns HTML
+instead of JSON, `/backend/` is being swallowed by the SPA fallback and the app
+will report the backend and database as unreachable while both are fine.
+
+---
+
 ## Security checklist before deploying
 
 | Item | Why |
 |---|---|
+| Deploy the web-root `.htaccess` from `build/` | Without its rewrite, every deep link and refresh returns 404. Confirm `Options -Indexes` and the rewrite both took by requesting a client-side route directly. |
+| Create `backend/.htaccess` from the `.example` | Holds `DB_*` and `ALLOWED_ORIGINS`. Kept out of the web root so a rebuild cannot overwrite it, and gitignored so credentials are never committed. |
 | Set `ALLOWED_ORIGINS` | Unset, the API allows **any** localhost/127.0.0.1 origin. Fine locally, not in production. |
 | Set `DB_PASS` | The XAMPP default is an empty root password. |
 | Confirm `backend/data/jwt_secret.php` exists and is gitignored | It signs every JWT. |

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/status_helpers.php';
 require_once __DIR__ . '/employee_specialization.php';
+require_once __DIR__ . '/mail_helpers.php';
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 const MONITORING_PAYMENT_DEADLINE_TIMEZONE = 'Asia/Manila';
@@ -1052,7 +1053,6 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
     $recipientName = $clientName !== '' ? $clientName : 'Client';
     $replyToEmail = $supportEmail !== '' ? $supportEmail : '';
     $replyToName = $companyName !== '' ? $companyName . ' Support' : 'Guibone Support';
-    $senderDomain = substr(strrchr($senderEmail, '@') ?: '', 1);
 
     $safeCompanyName = htmlspecialchars($senderName, ENT_QUOTES, 'UTF-8');
     $safeClientName = htmlspecialchars($recipientName, ENT_QUOTES, 'UTF-8');
@@ -1079,24 +1079,26 @@ function monitoring_payment_deadline_send_client_email(PDO $conn, array $context
         // both of these to 300s; a failed send is retried on the next monitor pass.
         $mail->Timeout = MONITORING_PAYMENT_EMAIL_TIMEOUT_SECONDS;
         $mail->getSMTPInstance()->Timelimit = MONITORING_PAYMENT_EMAIL_TIMEOUT_SECONDS;
-        $mail->CharSet = 'UTF-8';
-        $mail->Encoding = \PHPMailer\PHPMailer\PHPMailer::ENCODING_QUOTED_PRINTABLE;
         $mail->WordWrap = 78;
         $mail->Priority = 3;
-        if ($senderDomain !== '') {
-            $mail->Hostname = $senderDomain;
-        }
 
+        // This used to hand-roll the anti-spam settings: CharSet, encoding,
+        // Hostname, Auto-Submitted and X-Auto-Response-Suppress were all set
+        // here. They now come from the shared helper, which does the same and
+        // adds the two this copy was missing - a Message-ID on the sender's own
+        // domain instead of <...@localhost>, and List-Unsubscribe. Setting them
+        // in both places would have put two of each header on every message,
+        // which filters score against on its own.
+        monitoring_mail_harden_deliverability($mail, $senderEmail, $replyToEmail);
+
+        // Also sets the envelope sender, so the Return-Path stays aligned.
         $mail->setFrom($senderEmail, $senderName);
-        $mail->Sender = $senderEmail;
         if ($replyToEmail !== '') {
             $mail->addReplyTo($replyToEmail, $replyToName);
         }
         $mail->addAddress($email, $recipientName);
         $mail->Subject = monitoring_payment_deadline_email_subject($companyName, $statusName);
         $mail->isHTML(true);
-        $mail->addCustomHeader('Auto-Submitted', 'auto-generated');
-        $mail->addCustomHeader('X-Auto-Response-Suppress', 'All');
 
         $mail->Body = '<!doctype html>'
             . '<html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>'

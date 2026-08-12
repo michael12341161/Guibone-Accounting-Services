@@ -5,6 +5,9 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/document_helpers.php';
 require_once __DIR__ . '/status_helpers.php';
+require_once __DIR__ . '/notification_helpers.php';
+require_once __DIR__ . '/document_upload_input_helpers.php';
+require_once __DIR__ . '/document_upload_email_helpers.php';
 
 monitoring_bootstrap_api(['POST', 'OPTIONS']);
 
@@ -124,38 +127,46 @@ try {
         monitoring_respond(405, ['success' => false, 'message' => 'Method not allowed']);
     }
 
+    // A batch big enough to pass post_max_size makes PHP discard the entire
+    // body - $_POST and $_FILES both arrive empty. Without this the request
+    // would be rejected as "client_id is required", which sends whoever is
+    // debugging it looking in exactly the wrong place.
+    if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        monitoring_respond(413, [
+            'success' => false,
+            'message' => 'The upload is larger than this server accepts in one request. Send fewer documents at a time.',
+        ]);
+    }
+
     $clientIdRaw = isset($_POST['client_id']) ? trim((string)$_POST['client_id']) : '';
     if ($clientIdRaw === '' || !ctype_digit($clientIdRaw)) {
         monitoring_respond(400, ['success' => false, 'message' => 'client_id is required']);
     }
     $clientId = (int)$clientIdRaw;
 
-    $documentTypeIdRaw = isset($_POST['document_type_id']) ? trim((string)$_POST['document_type_id']) : '';
-    if ($documentTypeIdRaw === '' || !ctype_digit($documentTypeIdRaw)) {
-        monitoring_respond(400, ['success' => false, 'message' => 'document_type_id is required']);
-    }
-    $documentTypeId = (int)$documentTypeIdRaw;
-
-    $durationDaysInput = null;
-    if (isset($_POST['duration_days'])) {
-        $durationDaysRaw = trim((string)$_POST['duration_days']);
-        if ($durationDaysRaw !== '') {
-            if (!ctype_digit($durationDaysRaw) || (int)$durationDaysRaw <= 0) {
-                monitoring_respond(422, ['success' => false, 'message' => 'duration_days must be a positive integer']);
-            }
-            $durationDaysInput = (int)$durationDaysRaw;
-        }
-    }
-
-    if (!isset($_FILES['file'])) {
+    $uploadRequests = monitoring_document_upload_collect_requests($_POST, $_FILES);
+    if (empty($uploadRequests)) {
         monitoring_respond(400, ['success' => false, 'message' => 'No file uploaded']);
     }
 
+    if (count($uploadRequests) > MONITORING_DOCUMENT_UPLOAD_MAX_BATCH) {
+        monitoring_respond(422, [
+            'success' => false,
+            'message' => 'Send at most ' . MONITORING_DOCUMENT_UPLOAD_MAX_BATCH . ' documents in one upload.',
+        ]);
+    }
+
+    // Errors name the document they belong to only when there is more than one
+    // to tell apart, so a single upload still answers exactly as it always has.
+    $isBatch = count($uploadRequests) > 1;
+
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
-    $clientExists = $conn->prepare('SELECT Client_ID FROM client WHERE Client_ID = :id LIMIT 1');
-    $clientExists->execute([':id' => $clientId]);
-    if (!$clientExists->fetchColumn()) {
+    // Read the name, inbox and account id here rather than a bare existence
+    // check: the same row answers "does this client exist" and "who is told
+    // about the upload" once the file is stored.
+    $client = monitoring_document_upload_fetch_client($conn, $clientId);
+    if ($client === null) {
         monitoring_respond(404, ['success' => false, 'message' => 'Client not found']);
     }
 
@@ -192,82 +203,118 @@ try {
         monitoring_respond(500, ['success' => false, 'message' => 'documents.appointment_id must allow NULL for client document uploads']);
     }
 
-    $ensuredType = null;
-    if (tableExists($conn, 'document_type')) {
-        $ensuredType = monitoring_document_find_type($conn, $documentTypeId);
-        if ($ensuredType === null) {
-            monitoring_respond(404, ['success' => false, 'message' => 'Document type not found']);
+    $hasDocumentTypeTable = tableExists($conn, 'document_type');
+
+    // Phase 1 - resolve and check every document before a single byte is moved.
+    // A batch that fails does so with nothing stored, so the client's Documents
+    // page never ends up holding half of what the uploader intended to send.
+    $prepared = [];
+    $seenDocumentTypeIds = [];
+    foreach ($uploadRequests as $index => $request) {
+        $position = $index + 1;
+        $documentTypeIdRaw = (string)$request['document_type_id'];
+        if ($documentTypeIdRaw === '' || !ctype_digit($documentTypeIdRaw)) {
+            monitoring_respond(400, [
+                'success' => false,
+                'message' => $isBatch
+                    ? 'document_type_id is required for document ' . $position . '.'
+                    : 'document_type_id is required',
+            ]);
         }
+        $documentTypeId = (int)$documentTypeIdRaw;
+
+        $ensuredType = null;
+        if ($hasDocumentTypeTable) {
+            $ensuredType = monitoring_document_find_type($conn, $documentTypeId);
+            if ($ensuredType === null) {
+                monitoring_respond(404, ['success' => false, 'message' => 'Document type not found']);
+            }
+        }
+
+        $documentTypeName = trim((string)($ensuredType['name'] ?? (monitoring_document_known_types()[$documentTypeId] ?? '')));
+        $documentLabel = monitoring_document_upload_type_label($documentTypeName);
+        // Only meaningful in a batch, where a message has to say which of
+        // several documents it is about.
+        $problemPrefix = $isBatch ? $documentLabel . ': ' : '';
+
+        // Two files for one slot cannot both be "the current copy", and the
+        // insert order would silently decide which one won.
+        if (isset($seenDocumentTypeIds[$documentTypeId])) {
+            monitoring_respond(422, [
+                'success' => false,
+                'message' => 'Only one file can be sent for ' . $documentLabel . ' in a single upload.',
+            ]);
+        }
+        $seenDocumentTypeIds[$documentTypeId] = true;
+
+        $durationDaysInput = null;
+        $durationDaysRaw = (string)$request['duration_days'];
+        if ($durationDaysRaw !== '') {
+            if (!ctype_digit($durationDaysRaw) || (int)$durationDaysRaw <= 0) {
+                monitoring_respond(422, [
+                    'success' => false,
+                    'message' => $problemPrefix . 'duration_days must be a positive integer',
+                ]);
+            }
+            $durationDaysInput = (int)$durationDaysRaw;
+        }
+
+        $allowedDurationDays = monitoring_document_allowed_duration_days($documentTypeName);
+        if ($durationDaysInput !== null && !empty($allowedDurationDays) && !in_array($durationDaysInput, $allowedDurationDays, true)) {
+            monitoring_respond(422, [
+                'success' => false,
+                'message' => 'Invalid duration_days for ' . ($documentTypeName !== '' ? $documentTypeName : 'this document') . '.',
+            ]);
+        }
+
+        $file = $request['file'];
+        $problem = monitoring_document_upload_file_problem($file);
+        if ($problem !== '') {
+            monitoring_respond(400, ['success' => false, 'message' => $problemPrefix . $problem]);
+        }
+
+        $prepared[] = [
+            'document_type_id' => $documentTypeId,
+            'document_type_name' => $documentTypeName,
+            'document_label' => $documentLabel,
+            'duration_days_input' => $durationDaysInput,
+            'file' => $file,
+            'original_name' => basename((string)($file['name'] ?? '')),
+        ];
     }
 
-    $documentTypeName = trim((string)($ensuredType['name'] ?? (monitoring_document_known_types()[$documentTypeId] ?? '')));
-    $allowedDurationDays = monitoring_document_allowed_duration_days($documentTypeName);
-    if ($durationDaysInput !== null && !empty($allowedDurationDays) && !in_array($durationDaysInput, $allowedDurationDays, true)) {
-        monitoring_respond(422, [
-            'success' => false,
-            'message' => 'Invalid duration_days for ' . ($documentTypeName !== '' ? $documentTypeName : 'this document') . '.',
-        ]);
-    }
-
-    $file = $_FILES['file'];
-    if (!empty($file['error'])) {
-        monitoring_respond(400, ['success' => false, 'message' => 'Upload error: ' . $file['error']]);
-    }
-
-    $maxBytes = 10 * 1024 * 1024;
-    if ((int)$file['size'] > $maxBytes) {
-        monitoring_respond(400, ['success' => false, 'message' => 'File too large. Max 10MB']);
-    }
-
-    $originalName = basename((string)($file['name'] ?? ''));
-    $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-    $allowedExt = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'jpg', 'jpeg', 'png', 'gif', 'webp'];
-    if (!in_array($ext, $allowedExt, true)) {
-        monitoring_respond(400, ['success' => false, 'message' => 'Invalid file extension. Allowed: ' . implode(', ', $allowedExt)]);
-    }
-
-    // Verify true MIME type instead of just extension spoofing
-    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $mimeType = finfo_file($finfo, $file['tmp_name']);
-    finfo_close($finfo);
-
-    $allowedMimes = [
-        'application/pdf',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/vnd.ms-excel',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'text/csv',
-        'image/jpeg',
-        'image/png',
-        'image/gif',
-        'image/webp'
-    ];
-    if (!in_array($mimeType, $allowedMimes, true)) {
-         monitoring_respond(400, ['success' => false, 'message' => 'Invalid or spoofed file content type.']);
-    }
-
-    $safeBase = preg_replace('/[^a-zA-Z0-9_-]+/', '_', pathinfo($originalName, PATHINFO_FILENAME));
-    $safeBase = trim((string)$safeBase, '_');
-    if ($safeBase === '') {
-        $safeBase = 'file';
-    }
-
-    $unique = bin2hex(random_bytes(8));
-    $storedName = 'client_' . $clientId . '_doc_' . $documentTypeId . '_' . $unique . '_' . $safeBase . '.' . $ext;
+    // Phase 2 - move every file into place, remembering what was moved so the
+    // handler below can take them all back out again.
     $baseDir = realpath(__DIR__ . '/..');
     $uploadDir = $baseDir . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'client_files';
     if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
         throw new Exception('Failed to create upload directory');
     }
 
-    $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
-    if (!move_uploaded_file((string)($file['tmp_name'] ?? ''), $destPath)) {
-        throw new Exception('Failed to save uploaded file');
+    $storedPaths = [];
+    foreach ($prepared as $index => $item) {
+        $originalName = $item['original_name'];
+        $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]+/', '_', pathinfo($originalName, PATHINFO_FILENAME));
+        $safeBase = trim((string)$safeBase, '_');
+        if ($safeBase === '') {
+            $safeBase = 'file';
+        }
+
+        $unique = bin2hex(random_bytes(8));
+        $storedName = 'client_' . $clientId . '_doc_' . $item['document_type_id'] . '_' . $unique . '_' . $safeBase . '.' . $ext;
+        $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
+
+        if (!move_uploaded_file((string)($item['file']['tmp_name'] ?? ''), $destPath)) {
+            throw new Exception('Failed to save uploaded file');
+        }
+
+        $storedPaths[] = $destPath;
+        $prepared[$index]['dest_path'] = $destPath;
+        $prepared[$index]['relative_path'] = 'uploads/client_files/' . $storedName;
     }
 
-    $publicRelativePath = 'uploads/client_files/' . $storedName;
-    $existingDocuments = [];
     $existingSql = 'SELECT Documents_ID AS id, filepath
                     FROM documents
                     WHERE Client_ID = :client_id
@@ -283,137 +330,279 @@ try {
     }
     $existingSql .= ' ORDER BY Documents_ID DESC';
 
+    // Phase 3 - one transaction for the whole batch, so the documents table
+    // never shows a partial upload.
     $conn->beginTransaction();
 
-    $existingStmt = $conn->prepare($existingSql);
-    $existingStmt->execute([
-        ':client_id' => $clientId,
-        ':document_type_id' => $documentTypeId,
-    ]);
-    $existingDocuments = $existingStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-
-    $latestExistingDocument = $existingDocuments[0] ?? null;
-    $fallbackDurationDays = null;
-    if (is_array($latestExistingDocument) && array_key_exists('duration_days', $latestExistingDocument)) {
-        $existingDurationDays = (int)($latestExistingDocument['duration_days'] ?? 0);
-        if ($existingDurationDays > 0) {
-            $fallbackDurationDays = $existingDurationDays;
-        }
-    }
-
-    $resolvedDurationDays = $durationDaysColumn !== null || $expirationDateColumn !== null
-        ? monitoring_document_resolve_duration_days($documentTypeName, $durationDaysInput, $fallbackDurationDays)
-        : null;
+    $supersededPaths = [];
+    $storedDocuments = [];
     $referenceDate = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
-    $expirationDate = $expirationDateColumn !== null
-        ? monitoring_document_calculate_expiration_date($referenceDate, $resolvedDurationDays)
-        : null;
-    $resolvedStatusId = $statusColumn !== null && !empty($existingDocuments)
-        ? monitoring_resolve_document_status_id($conn, 'Renewed')
-        : null;
 
-    $columns = [];
-    $placeholders = [];
-    $params = [];
+    foreach ($prepared as $item) {
+        $documentTypeId = $item['document_type_id'];
+        $documentTypeName = $item['document_type_name'];
 
-    if ($appointmentColumn !== null) {
-        $columns[] = 'appointment_id';
-        $placeholders[] = ':appointment_id';
-        $params[':appointment_id'] = null;
-    }
+        $existingStmt = $conn->prepare($existingSql);
+        $existingStmt->execute([
+            ':client_id' => $clientId,
+            ':document_type_id' => $documentTypeId,
+        ]);
+        $existingDocuments = $existingStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-    $columns[] = 'Client_ID';
-    $placeholders[] = ':client_id';
-    $params[':client_id'] = $clientId;
-
-    $columns[] = 'Document_type_ID';
-    $placeholders[] = ':document_type_id';
-    $params[':document_type_id'] = $documentTypeId;
-
-    if ($statusColumn !== null) {
-        $columns[] = 'Status_id';
-        $placeholders[] = ':status_id';
-        $params[':status_id'] = $resolvedStatusId;
-    }
-
-    $columns[] = 'filename';
-    $placeholders[] = ':filename';
-    $params[':filename'] = $originalName;
-
-    $columns[] = 'filepath';
-    $placeholders[] = ':filepath';
-    $params[':filepath'] = $publicRelativePath;
-
-    if ($durationDaysColumn !== null) {
-        $columns[] = 'duration_days';
-        $placeholders[] = ':duration_days';
-        $params[':duration_days'] = $resolvedDurationDays;
-    }
-
-    if ($expirationDateColumn !== null) {
-        $columns[] = 'expiration_date';
-        $placeholders[] = ':expiration_date';
-        $params[':expiration_date'] = $expirationDate;
-    }
-
-    if (!empty($existingDocuments)) {
-        $deleteParams = [];
-        $deletePlaceholders = [];
-        foreach ($existingDocuments as $index => $documentRow) {
-            $paramName = ':existing_id_' . $index;
-            $deletePlaceholders[] = $paramName;
-            $deleteParams[$paramName] = (int)($documentRow['id'] ?? 0);
+        $latestExistingDocument = $existingDocuments[0] ?? null;
+        $fallbackDurationDays = null;
+        if (is_array($latestExistingDocument) && array_key_exists('duration_days', $latestExistingDocument)) {
+            $existingDurationDays = (int)($latestExistingDocument['duration_days'] ?? 0);
+            if ($existingDurationDays > 0) {
+                $fallbackDurationDays = $existingDurationDays;
+            }
         }
 
-        if (!empty($deletePlaceholders)) {
-            $deleteSql = 'DELETE FROM documents WHERE Documents_ID IN (' . implode(', ', $deletePlaceholders) . ')';
-            $deleteStmt = $conn->prepare($deleteSql);
-            $deleteStmt->execute($deleteParams);
+        $resolvedDurationDays = $durationDaysColumn !== null || $expirationDateColumn !== null
+            ? monitoring_document_resolve_duration_days($documentTypeName, $item['duration_days_input'], $fallbackDurationDays)
+            : null;
+        $expirationDate = $expirationDateColumn !== null
+            ? monitoring_document_calculate_expiration_date($referenceDate, $resolvedDurationDays)
+            : null;
+        $resolvedStatusId = $statusColumn !== null && !empty($existingDocuments)
+            ? monitoring_resolve_document_status_id($conn, 'Renewed')
+            : null;
+
+        $columns = [];
+        $placeholders = [];
+        $params = [];
+
+        if ($appointmentColumn !== null) {
+            $columns[] = 'appointment_id';
+            $placeholders[] = ':appointment_id';
+            $params[':appointment_id'] = null;
         }
+
+        $columns[] = 'Client_ID';
+        $placeholders[] = ':client_id';
+        $params[':client_id'] = $clientId;
+
+        $columns[] = 'Document_type_ID';
+        $placeholders[] = ':document_type_id';
+        $params[':document_type_id'] = $documentTypeId;
+
+        if ($statusColumn !== null) {
+            $columns[] = 'Status_id';
+            $placeholders[] = ':status_id';
+            $params[':status_id'] = $resolvedStatusId;
+        }
+
+        $columns[] = 'filename';
+        $placeholders[] = ':filename';
+        $params[':filename'] = $item['original_name'];
+
+        $columns[] = 'filepath';
+        $placeholders[] = ':filepath';
+        $params[':filepath'] = $item['relative_path'];
+
+        if ($durationDaysColumn !== null) {
+            $columns[] = 'duration_days';
+            $placeholders[] = ':duration_days';
+            $params[':duration_days'] = $resolvedDurationDays;
+        }
+
+        if ($expirationDateColumn !== null) {
+            $columns[] = 'expiration_date';
+            $placeholders[] = ':expiration_date';
+            $params[':expiration_date'] = $expirationDate;
+        }
+
+        if (!empty($existingDocuments)) {
+            $deleteParams = [];
+            $deletePlaceholders = [];
+            foreach ($existingDocuments as $existingIndex => $documentRow) {
+                $paramName = ':existing_id_' . $existingIndex;
+                $deletePlaceholders[] = $paramName;
+                $deleteParams[$paramName] = (int)($documentRow['id'] ?? 0);
+
+                $oldRelativePath = trim((string)($documentRow['filepath'] ?? ''));
+                if ($oldRelativePath !== '') {
+                    $supersededPaths[] = $oldRelativePath;
+                }
+            }
+
+            if (!empty($deletePlaceholders)) {
+                $deleteSql = 'DELETE FROM documents WHERE Documents_ID IN (' . implode(', ', $deletePlaceholders) . ')';
+                $deleteStmt = $conn->prepare($deleteSql);
+                $deleteStmt->execute($deleteParams);
+            }
+        }
+
+        $sql = 'INSERT INTO documents (' . implode(', ', array_map('quoteIdentifier', $columns)) . ')
+                VALUES (' . implode(', ', $placeholders) . ')';
+        $stmt = $conn->prepare($sql);
+        $stmt->execute($params);
+
+        syncLatestBusinessStatusFromDocument($conn, $clientId, $documentTypeId);
+
+        $storedDocuments[] = [
+            'document_id' => (int)$conn->lastInsertId(),
+            'document_type_id' => $documentTypeId,
+            'document_type_name' => $documentTypeName !== '' ? $documentTypeName : null,
+            'label' => $item['document_label'],
+            'original_name' => $item['original_name'],
+            'filename' => $item['original_name'],
+            'path' => $item['relative_path'],
+            'replaced' => !empty($existingDocuments),
+            'status_id' => $resolvedStatusId,
+            'status' => !empty($existingDocuments) ? 'Renewed' : 'Uploaded',
+            'duration_days' => $resolvedDurationDays,
+            'expiration_date' => $expirationDate,
+        ];
     }
-
-    $sql = 'INSERT INTO documents (' . implode(', ', array_map('quoteIdentifier', $columns)) . ')
-            VALUES (' . implode(', ', $placeholders) . ')';
-    $stmt = $conn->prepare($sql);
-    $stmt->execute($params);
-    $newDocumentId = (int)$conn->lastInsertId();
-
-    syncLatestBusinessStatusFromDocument($conn, $clientId, $documentTypeId);
 
     $conn->commit();
 
-    foreach ($existingDocuments as $documentRow) {
-        $oldRelativePath = trim((string)($documentRow['filepath'] ?? ''));
-        if ($oldRelativePath === '') {
-            continue;
-        }
-
+    // Only now that the new rows are committed are the copies they replaced
+    // safe to remove from disk.
+    foreach ($supersededPaths as $oldRelativePath) {
         $oldFullPath = $baseDir . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $oldRelativePath);
         if (is_file($oldFullPath)) {
             @unlink($oldFullPath);
         }
     }
 
-    monitoring_respond(201, [
+    $replacedCount = 0;
+    foreach ($storedDocuments as $storedDocument) {
+        if (!empty($storedDocument['replaced'])) {
+            $replacedCount++;
+        }
+    }
+    $storedCount = count($storedDocuments);
+
+    // Tell the client their document is on file. The in-app notification is
+    // raised first because it needs nothing but the database - a mail server
+    // that is down must not cost the client the news.
+    //
+    // Only for staff uploads: the guest branch above is the client filing their
+    // own paperwork during signup, on screen, for an account that does not exist
+    // yet, so there is nobody to notify and nothing to announce back to them.
+    $notified = false;
+    $emailResult = [
+        'attempted' => false,
+        'sent' => false,
+        'status' => 'skipped',
+        'message' => '',
+    ];
+
+    // Everything here runs after the commit, so it is fenced off from the
+    // handler below: that one rolls back and deletes the stored file, which
+    // would be the wrong answer entirely for a document that is already saved.
+    if ($sessionUser !== null) {
+        try {
+            // One notification and one email for the whole batch, listing every
+            // document. Seven bell entries and seven near-identical emails from
+            // the same minute is not seven times the information, and it is the
+            // shape bulk-mail filters are built to catch.
+            $noticeContext = [
+                'client_name' => trim((string)($client['name'] ?? '')),
+                'client_email' => trim((string)($client['email'] ?? '')),
+                'uploaded_at' => monitoring_document_upload_now(),
+                'uploaded_by' => monitoring_document_upload_actor_name($sessionUser),
+                'documents' => array_map(static function (array $storedDocument): array {
+                    return [
+                        'label' => $storedDocument['label'],
+                        'filename' => $storedDocument['filename'],
+                        'expiration_date' => $storedDocument['expiration_date'],
+                        'replaced' => $storedDocument['replaced'],
+                    ];
+                }, $storedDocuments),
+            ];
+
+            $uploadedBy = (int)($sessionUser['id'] ?? 0);
+            $clientUserId = (int)($client['user_id'] ?? 0);
+            if ($clientUserId > 0) {
+                insertNotification(
+                    $conn,
+                    $clientUserId,
+                    $uploadedBy > 0 ? $uploadedBy : null,
+                    'document',
+                    monitoring_document_upload_notification_message($noticeContext)
+                );
+                $notified = true;
+            }
+
+            // Sent before the response so the uploader is told what actually
+            // happened to the email. It is the slow part of this request, and
+            // that wait is deliberate: a delivery failure is worth seeing
+            // straight away rather than never at all.
+            $emailResult = monitoring_send_document_upload_email($conn, $noticeContext);
+        } catch (Throwable $noticeError) {
+            error_log('client_upload_document notice error: ' . $noticeError->getMessage());
+            $emailResult = [
+                'attempted' => false,
+                'sent' => false,
+                'status' => 'failed',
+                'message' => $storedCount > 1
+                    ? 'The documents were saved, but the client could not be notified.'
+                    : 'The document was saved, but the client could not be notified.',
+            ];
+        }
+    }
+
+    if ($storedCount === 1) {
+        $message = $replacedCount === 1 ? 'Document replaced successfully.' : 'Document uploaded successfully.';
+    } elseif ($replacedCount === 0) {
+        $message = $storedCount . ' documents uploaded successfully.';
+    } elseif ($replacedCount === $storedCount) {
+        $message = $storedCount . ' documents replaced successfully.';
+    } else {
+        $message = $storedCount . ' documents saved successfully (' . $replacedCount . ' replaced).';
+    }
+
+    $response = [
         'success' => true,
-        'message' => empty($existingDocuments) ? 'Document uploaded successfully.' : 'Document replaced successfully.',
-        'document_id' => $newDocumentId,
+        'message' => $message,
+        'notified' => $notified,
+        'email' => [
+            'attempted' => (bool)($emailResult['attempted'] ?? false),
+            'sent' => (bool)($emailResult['sent'] ?? false),
+            'status' => (string)($emailResult['status'] ?? 'skipped'),
+            'message' => (string)($emailResult['message'] ?? ''),
+        ],
         'client_id' => $clientId,
-        'document_type_id' => $documentTypeId,
-        'original_name' => $originalName,
-        'path' => $publicRelativePath,
-        'replaced' => !empty($existingDocuments),
-        'status_id' => $resolvedStatusId,
-        'status' => !empty($existingDocuments) ? 'Renewed' : 'Uploaded',
-        'duration_days' => $resolvedDurationDays,
-        'expiration_date' => $expirationDate,
-    ]);
+        'documents' => $storedDocuments,
+        'uploaded_count' => $storedCount,
+        'replaced_count' => $replacedCount,
+    ];
+
+    // A single upload also answers with the flat fields this endpoint has
+    // always returned, so the callers that send one file at a time - the signup
+    // form and the client-creation form - see no change at all.
+    if ($storedCount === 1) {
+        $only = $storedDocuments[0];
+        $response += [
+            'document_id' => $only['document_id'],
+            'document_type_id' => $only['document_type_id'],
+            'original_name' => $only['original_name'],
+            'path' => $only['path'],
+            'replaced' => $only['replaced'],
+            'status_id' => $only['status_id'],
+            'status' => $only['status'],
+            'duration_days' => $only['duration_days'],
+            'expiration_date' => $only['expiration_date'],
+        ];
+    }
+
+    monitoring_respond(201, $response);
 } catch (Throwable $e) {
     if (isset($conn) && $conn instanceof PDO && $conn->inTransaction()) {
         $conn->rollBack();
     }
-    if (isset($destPath) && is_string($destPath) && $destPath !== '' && file_exists($destPath)) {
-        @unlink($destPath);
+    // Every file this request moved comes back out, not just the last one - a
+    // batch that failed half way through would otherwise leave orphans on disk
+    // that no documents row points at.
+    if (isset($storedPaths) && is_array($storedPaths)) {
+        foreach ($storedPaths as $storedPath) {
+            if (is_string($storedPath) && $storedPath !== '' && file_exists($storedPath)) {
+                @unlink($storedPath);
+            }
+        }
     }
     error_log('client_upload_document error: ' . $e->getMessage());
     monitoring_respond(500, ['success' => false, 'message' => 'Server error']);

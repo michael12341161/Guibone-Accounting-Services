@@ -8,6 +8,7 @@ import {
   Clock3,
   FilePenLine,
   FileText,
+  FileUp,
   ListTodo,
   LayoutDashboard,
   MessageCircleMore,
@@ -44,6 +45,7 @@ export const secretaryBreadcrumbConfig = {
       icon: FileText,
       parentPath: "/secretary/client-management",
     },
+    "/secretary/client-reports": { label: "Client Reports", icon: FileUp },
     "/secretary/messaging": { label: "Messaging", icon: MessageCircleMore },
     "/secretary/new-client-management": {
       label: "New Client",

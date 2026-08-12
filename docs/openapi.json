@@ -602,6 +602,73 @@
                 }
             }
         },
+        "/client_report_list.php": {
+            "get": {
+                "operationId": "get_client_report_list",
+                "summary": "client_report_list.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: client-reports, upload, view-only. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "client-reports",
+                        "upload",
+                        "view-only"
+                    ]
+                }
+            }
+        },
+        "/client_report_upload.php": {
+            "post": {
+                "operationId": "post_client_report_upload",
+                "summary": "client_report_upload.php",
+                "description": "Requires an authenticated session. Satisfied by role: admin, secretary. These roles pass without consulting module permissions, so the permissions matrix cannot deny them this endpoint. Otherwise requires access to: client-reports, upload. Rate limited.",
+                "responses": {
+                    "200": {
+                        "description": "JSON body with a `success` flag."
+                    },
+                    "403": {
+                        "description": "Access denied."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "x-authorization": {
+                    "rolesBypassingModuleChecks": [
+                        "admin",
+                        "secretary"
+                    ],
+                    "moduleChecks": [
+                        "client-reports",
+                        "upload"
+                    ]
+                }
+            }
+        },
         "/client_upload_document.php": {
             "post": {
                 "operationId": "post_client_upload_document",

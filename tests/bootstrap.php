@@ -14,6 +14,13 @@
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
+// The same clock the endpoints run on, set here rather than left to php.ini.
+// Two reasons: a test process on Europe/Berlin is not testing what production
+// does, and without this the default zone would depend on test order - it would
+// be whatever php.ini says until TimezoneTest loaded the file, and Asia/Manila
+// for everything that happened to run after it.
+require_once __DIR__ . '/../backend/timezone.php';
+
 define('MONITORING_API_DIR', __DIR__ . '/../backend/api');
 
 /**

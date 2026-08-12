@@ -1,6 +1,7 @@
 import {
   buildActiveSpecializationMaps,
   canUserBeAssignedService,
+  isPartnerAccountantOptional,
   isProcessingService,
   userMatchesEnabledService,
 } from "./task_assignee_helpers";
@@ -209,5 +210,33 @@ describe("isProcessingService", () => {
     expect(isProcessingService("  processing  ")).toBe(true);
     expect(isProcessingService("Bookkeeping")).toBe(false);
     expect(isProcessingService("")).toBe(false);
+  });
+});
+
+describe("isPartnerAccountantOptional", () => {
+  /**
+   * The partner accountant is required on every service a secretary can be
+   * assigned, with one exception: Processing, the counter work they can finish
+   * alone. Pinned here because "optional" is the loosening - if this ever
+   * returns true for a specialized service, the form and the API both stop
+   * asking for the accountant who is supposed to sign the work off.
+   */
+  it("lets the secretary work solo on Processing only", () => {
+    expect(isPartnerAccountantOptional("Processing")).toBe(true);
+    expect(isPartnerAccountantOptional("  processing  ")).toBe(true);
+  });
+
+  it("still requires a partner on every specialized service", () => {
+    ["Bookkeeping", "Tax Filing VAT", "Payroll", "Auditing", "Consultation"].forEach((service) => {
+      expect(isPartnerAccountantOptional(service)).toBe(false);
+    });
+  });
+
+  it("requires a partner when no service has been picked yet", () => {
+    // The create form starts blank. Defaulting to "optional" there would let a
+    // secretary-assigned task through before the service is even known.
+    expect(isPartnerAccountantOptional("")).toBe(false);
+    expect(isPartnerAccountantOptional(undefined)).toBe(false);
+    expect(isPartnerAccountantOptional(null)).toBe(false);
   });
 });

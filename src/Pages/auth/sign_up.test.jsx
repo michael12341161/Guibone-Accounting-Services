@@ -3,15 +3,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 /**
- * Smoke coverage for the sign-up page, added alongside the change that made the
- * business address map lazy.
+ * Smoke coverage for the sign-up page.
  *
- * This file could not be rendered in a test before that change. It statically
- * imported `BusinessAddressMapSelector`, which pulls in `react-leaflet` - ESM
- * that CRA's jest config does not transform - so merely importing this module
- * threw a SyntaxError. Deferring the map behind `import()` moved that
- * dependency out of the module's load path, which is why these tests exist now
- * and did not before.
+ * These tests were only possible once `react-leaflet` left this module's load
+ * path - it ships ESM that CRA's jest config does not transform, so importing
+ * the page threw a SyntaxError while the business address map was still here.
+ * The map has since been replaced by the same address dropdowns step 1 uses,
+ * so leaflet is gone from this page entirely rather than merely deferred.
  *
  * The scope is deliberately narrow: this is the registration form every new
  * client meets, and it had nothing at all. Proving it mounts, renders step one,
@@ -81,17 +79,17 @@ const renderSignUp = async () => {
 
 describe("the sign-up page", () => {
   it("mounts and renders the first step", async () => {
-    // The assertion that would have been impossible to write before the map was
-    // made lazy: importing this module used to throw on react-leaflet's ESM.
+    // The assertion that would have been impossible to write while the map was
+    // here: importing this module used to throw on react-leaflet's ESM.
     await renderSignUp();
     expect(screen.getAllByText(/personal information/i).length).toBeGreaterThan(0);
   });
 
-  it("does not load the map library just to show step one", async () => {
-    // The point of the lazy boundary. The map lives on step two, so nothing on
-    // the first step should have pulled it in - if this module ever goes back
-    // to a static import, this file stops loading at all and every test here
-    // fails loudly rather than the regression reaching the login bundle.
+  it("keeps the map library out of the sign-up page", async () => {
+    // Both steps now use the local address dataset, so nothing here should ever
+    // render a map again. If leaflet comes back as a static import, this file
+    // stops loading at all and every test fails loudly rather than the
+    // regression reaching the login bundle.
     await renderSignUp();
     expect(screen.queryByText(/loading map/i)).not.toBeInTheDocument();
   });

@@ -2625,7 +2625,7 @@ export default function EditCertificate() {
   });
 
   return (
-    <div className="space-y-6" id="certificate-editor-page">
+    <div className="space-y-5" id="certificate-editor-page">
       <input
         ref={fileInputRef}
         type="file"
@@ -2638,192 +2638,148 @@ export default function EditCertificate() {
       </div>
 
       {canAccessHeaderToolsAndProperties ? (
-        <Card className="overflow-hidden border-slate-200/90 bg-white/95">
-          <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-4">
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-              <div className="space-y-3">
-                <div>
-                  <div className={LABEL_CLASS}>Header Tools</div>
-                  <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <label className="block rounded-2xl border border-slate-200 bg-white/80 px-3 py-3">
-                      <span className={LABEL_CLASS}>Service</span>
-                      <select
-                        value={selectedService}
-                        onMouseDown={clearActiveCertificateEditorTarget}
-                        onChange={(event) => {
-                          void handleServiceChange(event.target.value);
-                        }}
-                        className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
-                      >
-                        {SERVICE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block rounded-2xl border border-slate-200 bg-white/80 px-3 py-3">
-                      <span className={LABEL_CLASS}>Font</span>
-                      <select
-                        value={certificate.fontFamily}
-                        onMouseDown={clearActiveCertificateEditorTarget}
-                        onChange={(event) => {
-                          clearActiveCertificateEditorTarget();
-                          updateLayoutSetting("fontFamily", event.target.value);
-                        }}
-                        className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
-                        disabled={Boolean(serviceLayoutPreset?.fontFamily)}
-                      >
-                        {FONT_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block rounded-2xl border border-slate-200 bg-white/80 px-3 py-3">
-                      <span className={LABEL_CLASS}>Page Size</span>
-                      <select
-                        value={certificate.pageSize}
-                        onMouseDown={clearActiveCertificateEditorTarget}
-                        onChange={(event) => {
-                          clearActiveCertificateEditorTarget();
-                          updateLayoutSetting("pageSize", event.target.value);
-                        }}
-                        className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
-                        disabled={Boolean(serviceLayoutPreset?.pageSize)}
-                      >
-                        {PAGE_SIZE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block rounded-2xl border border-slate-200 bg-white/80 px-3 py-3">
-                      <span className={LABEL_CLASS}>Theme</span>
-                      <select
-                        value={template.themeKey || DEFAULT_CERTIFICATE_THEME_KEY}
-                        onMouseDown={clearActiveCertificateEditorTarget}
-                        onChange={(event) => {
-                          clearActiveCertificateEditorTarget();
-                          updateLayoutSetting("themeKey", event.target.value);
-                        }}
-                        className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
-                      >
-                        {CERTIFICATE_THEME_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                </div>
-
-                <div
-                  ref={placeholderToolbarRef}
-                  className="rounded-2xl border border-slate-200 bg-white/85 px-3 py-3"
-                >
-                  <div className={LABEL_CLASS}>Placeholders</div>
-                  <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
-                    <label className="block flex-1">
-                      <span className="text-sm font-medium text-slate-700">Token</span>
-                      <select
-                        value={selectedPlaceholderToken}
-                        onMouseDown={beginPlaceholderToolbarInteraction}
-                        onChange={(event) => {
-                          setSelectedPlaceholderToken(event.target.value);
-                        }}
-                        onBlur={(event) => {
-                          const nextTarget = event.relatedTarget;
-                          if (
-                            nextTarget instanceof HTMLElement &&
-                            placeholderToolbarRef.current?.contains(nextTarget)
-                          ) {
-                            return;
-                          }
-
-                          endPlaceholderToolbarInteraction();
-                        }}
-                        className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
-                      >
-                        {PLACEHOLDER_DROPDOWN_OPTIONS.map((placeholder) => (
-                          <option key={placeholder} value={placeholder}>
-                            {placeholder}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onMouseDown={(event) => {
-                        beginPlaceholderToolbarInteraction();
-                        event.preventDefault();
-                      }}
-                      onClick={handleAddPlaceholder}
-                      className="sm:min-w-[110px]"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Add
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className={LABEL_CLASS}>Quick Actions</div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
-                  <Button variant="secondary" size="sm" onClick={handlePrintTest} fullWidth>
-                    <Printer className="h-4 w-4" />
-                    Print test
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={handleUploadLogoClick} fullWidth>
-                    <Upload className="h-4 w-4" />
-                    {hasLogo ? "Replace logo" : "Add logo"}
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={handleCreateNewTemplate} fullWidth>
-                    <Plus className="h-4 w-4" />
-                    New template
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={handleReset} fullWidth>
-                    <RotateCcw className="h-4 w-4" />
-                    Reset
-                  </Button>
-                  <Button
-                    variant="success"
-                    size="sm"
-                    onClick={handleSave}
-                    disabled={isSaving}
-                    fullWidth
-                    className="sm:col-span-2 xl:col-span-1"
-                  >
-                    <Save className="h-4 w-4" />
-                    {isSaving ? "Saving..." : "Save"}
-                  </Button>
-                </div>
-              </div>
+        // The action bar sticks under the fixed 4rem navbar so Save stays
+        // reachable from anywhere on a page whose canvas is taller than the
+        // viewport. Keep its height in step with the Properties panel's
+        // `lg:top-*` offset below, or the panel will slide under it.
+        <Card
+          compact
+          className="sticky top-16 z-20 border-slate-200/90 bg-white/95 backdrop-blur"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold text-slate-900">Certificate Editor</h1>
+              <p className="mt-0.5 truncate text-xs text-slate-500">
+                Editing the <span className="font-semibold text-slate-700">{selectedServiceLabel}</span> template
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={handlePrintTest}>
+                <Printer className="h-4 w-4" />
+                Print test
+              </Button>
+              <Button variant="secondary" size="sm" onClick={handleCreateNewTemplate}>
+                <Plus className="h-4 w-4" />
+                New template
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleReset}>
+                <RotateCcw className="h-4 w-4" />
+                Reset
+              </Button>
+              <Button variant="success" size="sm" onClick={handleSave} disabled={isSaving}>
+                <Save className="h-4 w-4" />
+                {isSaving ? "Saving..." : "Save"}
+              </Button>
             </div>
           </div>
         </Card>
       ) : null}
 
-      <div className={`grid grid-cols-1 gap-6 ${canAccessHeaderToolsAndProperties ? "lg:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
+      {canAccessHeaderToolsAndProperties ? (
+        <Card className="border-slate-200/90 bg-white/95">
+          <CardHeader
+            title="Document Setup"
+            description="Applies to the whole certificate for this service."
+          />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="block rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-3">
+              <span className={LABEL_CLASS}>Service</span>
+              <select
+                value={selectedService}
+                onMouseDown={clearActiveCertificateEditorTarget}
+                onChange={(event) => {
+                  void handleServiceChange(event.target.value);
+                }}
+                className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
+              >
+                {SERVICE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-3">
+              <span className={LABEL_CLASS}>Font</span>
+              <select
+                value={certificate.fontFamily}
+                onMouseDown={clearActiveCertificateEditorTarget}
+                onChange={(event) => {
+                  clearActiveCertificateEditorTarget();
+                  updateLayoutSetting("fontFamily", event.target.value);
+                }}
+                className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
+                disabled={Boolean(serviceLayoutPreset?.fontFamily)}
+              >
+                {FONT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-3">
+              <span className={LABEL_CLASS}>Page Size</span>
+              <select
+                value={certificate.pageSize}
+                onMouseDown={clearActiveCertificateEditorTarget}
+                onChange={(event) => {
+                  clearActiveCertificateEditorTarget();
+                  updateLayoutSetting("pageSize", event.target.value);
+                }}
+                className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
+                disabled={Boolean(serviceLayoutPreset?.pageSize)}
+              >
+                {PAGE_SIZE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-3">
+              <span className={LABEL_CLASS}>Theme</span>
+              <select
+                value={template.themeKey || DEFAULT_CERTIFICATE_THEME_KEY}
+                onMouseDown={clearActiveCertificateEditorTarget}
+                onChange={(event) => {
+                  clearActiveCertificateEditorTarget();
+                  updateLayoutSetting("themeKey", event.target.value);
+                }}
+                className={`${HEADER_SELECT_CLASS} mt-2 w-full`}
+              >
+                {CERTIFICATE_THEME_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </Card>
+      ) : null}
+
+      <div
+        className={`grid grid-cols-1 gap-5 ${
+          canAccessHeaderToolsAndProperties
+            ? "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]"
+            : ""
+        }`}
+      >
         <Card className="border-slate-200/90 bg-white">
-          <CardContent>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Editing Service</div>
-                <div className="mt-1 text-sm font-semibold text-slate-800">{selectedServiceLabel}</div>
-              </div>
-              <div
+          <CardHeader
+            title="Preview"
+            description="Drag a block to move it. Double-click text on the sheet to edit it there."
+            action={
+              <span
                 className="rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em]"
                 style={themeBadgeStyle}
               >
                 Theme: {themeConfig.label}
-              </div>
-            </div>
+              </span>
+            }
+          />
+          <CardContent>
             <div
               ref={previewViewportRef}
               className="overflow-hidden rounded-[28px] border border-slate-200 bg-white p-4 lg:p-7"
@@ -3012,11 +2968,69 @@ export default function EditCertificate() {
         </Card>
 
         {canAccessHeaderToolsAndProperties ? (
-        <Card className="h-fit overflow-hidden border-slate-200/90 bg-white/95 max-h-[80vh] lg:sticky lg:top-6 lg:max-h-[calc(100vh-2rem)]">
-          <CardHeader>
+        /* `lg:top-[9.5rem]` clears the 4rem navbar plus the sticky action bar
+           above; the two max-heights then keep the panel and its scroll area
+           inside the viewport. Resize the action bar and these move with it. */
+        <Card className="h-fit overflow-hidden border-slate-200/90 bg-white/95 max-h-[80vh] lg:sticky lg:top-[9.5rem] lg:max-h-[calc(100vh-11rem)]">
+          <CardHeader description="Settings for the blocks on this certificate.">
             <CardTitle>Properties</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5 max-h-[calc(80vh-5rem)] overflow-y-auto pr-2 lg:max-h-[calc(100vh-8rem)]">
+          <CardContent className="space-y-5 max-h-[calc(80vh-5rem)] overflow-y-auto pr-2 lg:max-h-[calc(100vh-17rem)]">
+            {/* The inserter lives with the fields it writes into, and stays
+                pinned to the top of the scroll area so it is still in reach
+                after scrolling down to a signature label. */}
+            <div
+              ref={placeholderToolbarRef}
+              className="sticky top-0 z-10 rounded-2xl border border-indigo-200 bg-indigo-50 px-3 py-3"
+            >
+              <div className={LABEL_CLASS}>Insert Placeholder</div>
+              <p className="mt-1 text-xs text-slate-500">
+                Click a text or signature field first, then add the token.
+              </p>
+              <label className="mt-2 block">
+                <span className="sr-only">Placeholder token</span>
+                <select
+                  value={selectedPlaceholderToken}
+                  onMouseDown={beginPlaceholderToolbarInteraction}
+                  onChange={(event) => {
+                    setSelectedPlaceholderToken(event.target.value);
+                  }}
+                  onBlur={(event) => {
+                    const nextTarget = event.relatedTarget;
+                    if (
+                      nextTarget instanceof HTMLElement &&
+                      placeholderToolbarRef.current?.contains(nextTarget)
+                    ) {
+                      return;
+                    }
+
+                    endPlaceholderToolbarInteraction();
+                  }}
+                  className={`${HEADER_SELECT_CLASS} w-full min-w-0`}
+                >
+                  {PLACEHOLDER_DROPDOWN_OPTIONS.map((placeholder) => (
+                    <option key={placeholder} value={placeholder}>
+                      {placeholder}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                variant="secondary"
+                size="sm"
+                onMouseDown={(event) => {
+                  beginPlaceholderToolbarInteraction();
+                  event.preventDefault();
+                }}
+                onClick={handleAddPlaceholder}
+                fullWidth
+                className="mt-2"
+              >
+                <Plus className="h-4 w-4" />
+                Add placeholder
+              </Button>
+            </div>
+
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className={LABEL_CLASS}>Logo</div>
@@ -3144,9 +3158,14 @@ export default function EditCertificate() {
               )}
             </section>
 
-            <section className="space-y-4">
+            <section className="space-y-4 border-t border-slate-200 pt-5">
               <div className="flex items-center justify-between gap-3">
-                <div className={LABEL_CLASS}>Added Texts</div>
+                <div className="flex items-center gap-2">
+                  <span className={LABEL_CLASS}>Added Texts</span>
+                  <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {template.textBlocks.length}
+                  </span>
+                </div>
                 <Button variant="primary" size="sm" onClick={addTextBlock}>
                   <Plus className="h-4 w-4" />
                   Add text
@@ -3177,29 +3196,33 @@ export default function EditCertificate() {
                         />
                       </label>
 
-                      <label className="block">
-                        <span className="text-sm font-medium text-slate-700">Font size (px)</span>
-                        <EditableNumberInput
-                          min="12"
-                          max="48"
-                          value={block.fontSize}
-                          onValueChange={(nextValue) => updateTextBlock(block.id, "fontSize", nextValue)}
-                          className={FIELD_CLASS}
-                        />
-                      </label>
+                      {/* Paired only from xl up: below that the panel is 320px
+                          wide and the bold toggle cannot hold its label. */}
+                      <div className="grid gap-3 xl:grid-cols-2">
+                        <label className="block">
+                          <span className="text-sm font-medium text-slate-700">Font size (px)</span>
+                          <EditableNumberInput
+                            min="12"
+                            max="48"
+                            value={block.fontSize}
+                            onValueChange={(nextValue) => updateTextBlock(block.id, "fontSize", nextValue)}
+                            className={FIELD_CLASS}
+                          />
+                        </label>
 
-                      <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3">
-                        <input
-                          type="checkbox"
-                          checked={block.bold}
-                          onChange={(event) => updateTextBlock(block.id, "bold", event.target.checked)}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <span className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                          <Bold className="h-4 w-4" />
-                          Bold text
-                        </span>
-                      </label>
+                        <label className="flex items-center gap-3 self-end rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={block.bold}
+                            onChange={(event) => updateTextBlock(block.id, "bold", event.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <span className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                            <Bold className="h-4 w-4" />
+                            Bold
+                          </span>
+                        </label>
+                      </div>
 
                       <div>
                         <div className="text-sm font-medium text-slate-700">Text alignment</div>
@@ -3270,9 +3293,14 @@ export default function EditCertificate() {
               )}
             </section>
 
-            <section className="space-y-4">
+            <section className="space-y-4 border-t border-slate-200 pt-5">
               <div className="flex items-center justify-between gap-3">
-                <div className={LABEL_CLASS}>Signature Lines</div>
+                <div className="flex items-center gap-2">
+                  <span className={LABEL_CLASS}>Signature Lines</span>
+                  <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {template.signatureBlocks.length}
+                  </span>
+                </div>
                 <Button variant="primary" size="sm" onClick={addSignatureLine}>
                   <Plus className="h-4 w-4" />
                   Add line

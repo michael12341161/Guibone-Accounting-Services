@@ -6,6 +6,7 @@ require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/employee_specialization.php';
 require_once __DIR__ . '/account_status_helpers.php';
 require_once __DIR__ . '/audit_logs_helper.php';
+require_once __DIR__ . '/mail_helpers.php';
 require_once __DIR__ . '/management_catalog_settings_helper.php';
 require_once __DIR__ . '/disposable_email_helpers.php';
 require_once __DIR__ . '/field_validation_helpers.php';
@@ -84,6 +85,12 @@ function sendSystemTestEmail(array $settings, string $recipientEmail): array {
         $mail->Password = $smtpPass;
         $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtpPort;
+        $mail->Timeout = 15;
+
+        // The test has to travel the same road as real mail, or it proves the
+        // wrong thing. No unsubscribe route: this is a diagnostic the admin
+        // asked for, addressed to themselves.
+        monitoring_mail_harden_deliverability($mail, $smtpUser, $supportEmail, false);
 
         $mail->setFrom($smtpUser, $senderName);
         if ($supportEmail !== '') {
@@ -251,6 +258,10 @@ function sendGmailChangeVerificationEmail(
         $mail->Password = $smtpPass;
         $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtpPort > 0 ? $smtpPort : 587;
+        // Somebody is waiting on this screen for the code.
+        $mail->Timeout = 15;
+
+        monitoring_mail_harden_deliverability($mail, $smtpUser, $supportEmail);
 
         $mail->setFrom($smtpUser, $companyName);
         if ($supportEmail !== '') {
@@ -358,6 +369,9 @@ function sendGmailChangeConfirmationEmail(PDO $conn, string $recipientEmail, str
         $mail->Password = $smtpPass;
         $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Port = $smtpPort > 0 ? $smtpPort : 587;
+        $mail->Timeout = 15;
+
+        monitoring_mail_harden_deliverability($mail, $smtpUser, $supportEmail);
 
         $mail->setFrom($smtpUser, $companyName);
         if ($supportEmail !== '') {
@@ -872,6 +886,47 @@ try {
         ]);
     }
 
+    // Clears a failed-attempt lockout ahead of its automatic expiry. Only the
+    // counter and the lock are reset - nothing else about the account changes,
+    // and the password is untouched.
+    if ($action === 'unlock_account') {
+        monitoring_require_roles([MONITORING_ROLE_ADMIN], $sessionUser);
+        monitoring_ensure_user_security_columns($conn);
+
+        $targetUserId = isset($data['user_id']) ? (int)$data['user_id'] : 0;
+        if ($targetUserId <= 0) {
+            monitoring_respond(422, ['success' => false, 'message' => 'user_id is required.']);
+        }
+
+        $lookup = $conn->prepare('SELECT Username FROM user WHERE User_id = :id LIMIT 1');
+        $lookup->execute([':id' => $targetUserId]);
+        $targetUsername = $lookup->fetchColumn();
+        if ($targetUsername === false) {
+            monitoring_respond(404, ['success' => false, 'message' => 'User not found.']);
+        }
+
+        $unlock = $conn->prepare(
+            'UPDATE user
+                SET Failed_login_attempts = 0,
+                    Locked_until = NULL,
+                    Lockout_count = 0,
+                    Account_blocked = 0
+              WHERE User_id = :id'
+        );
+        $unlock->execute([':id' => $targetUserId]);
+
+        monitoring_write_audit_log(
+            $conn,
+            (int)($sessionUser['id'] ?? 0),
+            'Unblocked account: ' . (string)$targetUsername
+        );
+
+        monitoring_respond(200, [
+            'success' => true,
+            'message' => 'Account unblocked successfully.',
+        ]);
+    }
+
     if ($action === 'save_system_configuration') {
         monitoring_require_roles([MONITORING_ROLE_ADMIN], $sessionUser);
         $settingsPayload = isset($data['settings']) && is_array($data['settings']) ? $data['settings'] : $data;
@@ -1379,6 +1434,8 @@ try {
                  Password_changed_at = NOW(),
                  Failed_login_attempts = 0,
                  Locked_until = NULL,
+                 Lockout_count = 0,
+                 Account_blocked = 0,
                  Force_password_reset = 0
              WHERE User_id = :id'
         );

@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/connection-pdo.php';
 require_once __DIR__ . '/../monitor_throttle.php';
 require_once __DIR__ . '/notification_query.php';
+require_once __DIR__ . '/security_alert_monitor.php';
 
 monitoring_bootstrap_api(['GET', 'OPTIONS']);
 
@@ -51,6 +52,19 @@ try {
         }
     } catch (Throwable $__) {
         // Do not block notification fetches if payment deadline monitoring encounters an issue.
+    }
+
+    // Drains the security spools into administrator alerts. Throttled on its own
+    // key so the window an alert reports is a real interval, and run from every
+    // poll rather than only an admin's: the events are recorded by anonymous
+    // traffic, so waiting for an administrator to be online would delay the very
+    // alert that tells them something is wrong.
+    try {
+        if (monitoring_monitor_should_run('security_alerts', MONITORING_SECURITY_ALERT_WINDOW_SECONDS)) {
+            monitoring_run_security_alert_monitor($conn);
+        }
+    } catch (Throwable $__) {
+        // Do not block notification fetches if security alerting encounters an issue.
     }
 
     $rows = monitoring_fetch_current_notifications($conn, $userId);

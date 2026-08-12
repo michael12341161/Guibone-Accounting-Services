@@ -96,6 +96,24 @@ export function showInfoToast(input) {
   return toast(message, buildToastOptions(duration ?? 2200, id));
 }
 
+/**
+ * A spinner toast that stays up until it is replaced or dismissed - for work the
+ * user has to wait on, where silence reads as nothing having happened.
+ *
+ * Returns the toast id. Pass that id to showSuccessToast/showErrorToast and the
+ * spinner is swapped in place for the result rather than stacking a second
+ * toast underneath it.
+ */
+export function showLoadingToast(input) {
+  const { message, duration, id } = buildToastMessage(input, "Working...");
+  // Infinity has to be passed explicitly. react-hot-toast resolves a duration as
+  // toast -> per-type option -> global option -> its own per-type default, and
+  // APP_TOASTER_PROPS sets a global 2400ms. That global beats the library's own
+  // "loading never expires" default, so without this the spinner vanishes after
+  // 2.4s while the request it is reporting on is still running.
+  return toast.loading(message, buildToastOptions(duration ?? Infinity, id));
+}
+
 export function useErrorToast(message, options = {}) {
   const lastMessageRef = useRef("");
   const lastTriggerRef = useRef(undefined);

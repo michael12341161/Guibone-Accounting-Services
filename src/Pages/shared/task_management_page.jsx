@@ -36,6 +36,7 @@ import { useAuth } from "../../hooks/useAuth";
 import ArchiveTasksCompleted from "./ArchiveTasksCompleted";
 import PartnerAccountantPicker from "../../components/tasks/PartnerAccountantPicker";
 import { getAutoDueDateForService, getEstimatedServiceDuration } from "../../utils/serviceDurations";
+import { getTodayDateValue } from "../../utils/helpers";
 import { hasFeatureActionAccess } from "../../utils/module_permissions";
 import { findClientById, getClientId, matchesClientId } from "../../utils/client_identity";
 import { remapIndexedStepMeta } from "../../utils/task_step_metadata";
@@ -48,6 +49,7 @@ import {
 import {
   buildActiveSpecializationMaps,
   canUserBeAssignedService,
+  isPartnerAccountantOptional,
   isProcessingService,
   normalizeServiceMatchKey,
 } from "./task_assignee_helpers";
@@ -245,18 +247,14 @@ function ClientPicker({ clients, value, onChange }) {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition focus:ring-2 focus:ring-indigo-500/20 ${
-          selectedClientMissingPermit
-            ? "border-amber-300 bg-amber-50 text-amber-950"
-            : value
-              ? "border-slate-300 bg-white text-slate-900"
-              : "border-slate-300 bg-white text-slate-500"
+        className={`flex w-full items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm outline-none transition focus:ring-2 focus:ring-indigo-500/20 ${
+          value ? "text-slate-900" : "text-slate-500"
         }`}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${selectedClientMissingPermit ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M15 19a7 7 0 1 0-6 0" />
               <path d="M12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
@@ -265,10 +263,10 @@ function ClientPicker({ clients, value, onChange }) {
           </span>
 
           <span className="min-w-0">
-            <span className={`block truncate font-medium ${selectedClientMissingPermit ? "text-amber-950" : value ? "text-slate-800" : "text-slate-500"}`}>{buttonLabel}</span>
-            <span className={`block truncate text-xs ${selectedClientMissingPermit ? "text-amber-800" : "text-slate-500"}`}>{buttonMeta}</span>
+            <span className={`block truncate font-medium ${value ? "text-slate-800" : "text-slate-500"}`}>{buttonLabel}</span>
+            <span className="block truncate text-xs text-slate-500">{buttonMeta}</span>
             {selectedClientMissingPermit ? (
-              <span className="mt-0.5 block truncate text-xs font-medium text-amber-700">No business permit</span>
+              <span className="mt-0.5 block truncate text-xs text-slate-500">No business permit</span>
             ) : null}
           </span>
         </span>
@@ -335,18 +333,16 @@ function ClientPicker({ clients, value, onChange }) {
                       setOpen(false);
                     }}
                     className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
-                      missingBusinessPermit
-                        ? "border-amber-200 bg-amber-50 text-amber-950 hover:border-amber-300 hover:bg-amber-100/70"
-                        : isSelected
-                          ? "border-indigo-200 bg-indigo-50 text-indigo-900"
-                          : "border-transparent bg-white text-slate-700 hover:border-slate-200 hover:bg-slate-50"
+                      isSelected
+                        ? "border-indigo-200 bg-indigo-50 text-indigo-900"
+                        : "border-transparent bg-white text-slate-700 hover:border-slate-200 hover:bg-slate-50"
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className={`truncate text-sm font-medium ${missingBusinessPermit ? "text-amber-950" : ""}`}>{name}</div>
-                      <div className={`truncate text-xs ${missingBusinessPermit ? "text-amber-800" : "text-slate-500"}`}>{secondary}</div>
+                      <div className="truncate text-sm font-medium">{name}</div>
+                      <div className="truncate text-xs text-slate-500">{secondary}</div>
                       {missingBusinessPermit ? (
-                        <div className="mt-0.5 truncate text-xs font-medium text-amber-700">No business permit</div>
+                        <div className="mt-0.5 truncate text-xs text-slate-500">No business permit</div>
                       ) : null}
                     </div>
 
@@ -601,6 +597,10 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
     due_date: "",
   });
 
+  // Recomputed each render rather than memoised, so a page left open overnight
+  // does not keep offering yesterday as a valid due date.
+  const todayDateValue = getTodayDateValue();
+
   // UI state
   const [creatingTask, setCreatingTask] = useState(false);
   const [stepLoading, setStepLoading] = useState(false);
@@ -625,6 +625,7 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
   }, [accountants, specializationMaps, form.service_name, form.title, scope]);
   const selectedCreateTaskServiceName = String(form.service_name || form.title || "").trim();
   const partnerUsesAllSpecializations = isProcessingService(selectedCreateTaskServiceName);
+  const partnerIsOptional = isPartnerAccountantOptional(selectedCreateTaskServiceName);
   const partnerAccountants = useMemo(() => {
     return (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
       isAccountantUser(accountant) &&
@@ -1192,15 +1193,19 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
       return;
     }
     if (selectedAssigneeIsSecretary) {
-      if (partnerAccountants.length === 0) {
-        announceCreateTaskError(getPartnerAccountantErrorMessage(partnerUsesAllSpecializations, scope));
-        return;
-      }
-      if (!String(form.partner_id || "").trim()) {
-        announceCreateTaskError("Please select an accountant partner for the secretary.");
-        return;
-      }
-      if (!partnerAccountants.some((accountant) => String(accountant.id) === String(form.partner_id))) {
+      const chosenPartnerId = String(form.partner_id || "").trim();
+      if (!chosenPartnerId) {
+        // On Processing the secretary may work solo, so an empty partner is a
+        // choice rather than a gap - only the other services still block here.
+        if (!partnerIsOptional) {
+          announceCreateTaskError(
+            partnerAccountants.length === 0
+              ? getPartnerAccountantErrorMessage(partnerUsesAllSpecializations, scope)
+              : "Please select an accountant partner for the secretary."
+          );
+          return;
+        }
+      } else if (!partnerAccountants.some((accountant) => String(accountant.id) === chosenPartnerId)) {
         announceCreateTaskError("Please select a valid partner accountant for the secretary.");
         return;
       }
@@ -1211,6 +1216,12 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
     }
     if (!String(form.due_date || "").trim()) {
       announceCreateTaskError("Please select a due date.");
+      return;
+    }
+    // `min` only governs the native picker; a typed or pasted value still has
+    // to be rejected here.
+    if (String(form.due_date).trim() < todayDateValue) {
+      announceCreateTaskError("Please choose today or a later due date. Past dates cannot be set.");
       return;
     }
     if (hasReachedTaskWorkloadLimit(selectedAssigneeWorkload?.totalTasks || 0, workloadLimit)) {
@@ -1436,6 +1447,7 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
   }, [accountants, specializationMaps, taskAssigneeEditCtx, scope]);
   const taskPartnerServiceName = String(taskAssigneeEditCtx?.serviceName || "").trim();
   const taskPartnerUsesAllSpecializations = isProcessingService(taskPartnerServiceName);
+  const taskPartnerIsOptional = isPartnerAccountantOptional(taskPartnerServiceName);
   const taskPartnerOptions = useMemo(() => {
     return (Array.isArray(accountants) ? accountants : []).filter((accountant) =>
       isAccountantUser(accountant) &&
@@ -1675,8 +1687,10 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
 
     const assigneeChanged = nextAssigneeId !== currentAssigneeId;
     const nextAssignee = taskAssigneeOptions.find((accountant) => String(accountant.id) === nextAssigneeId) || null;
-    const shouldRequirePartner = Boolean(nextAssignee && isSecretaryUser(nextAssignee));
-    const nextPartnerId = shouldRequirePartner ? String(taskPartnerEditValue || "").trim() : "";
+    // Only secretaries carry a partner at all. Whether that partner is required
+    // or optional is a separate question - see taskPartnerIsOptional below.
+    const nextAssigneeIsSecretary = Boolean(nextAssignee && isSecretaryUser(nextAssignee));
+    const nextPartnerId = nextAssigneeIsSecretary ? String(taskPartnerEditValue || "").trim() : "";
     const partnerChanged = nextPartnerId !== currentPartnerId;
     const priorityChanged = nextPriority !== String(taskAssigneeEditCtx.currentPriority || "Low");
     if (!assigneeChanged && !partnerChanged && !priorityChanged) {
@@ -1704,16 +1718,18 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
         return;
       }
     }
-    if (shouldRequirePartner) {
-      if (!taskPartnerOptions.length) {
-        setTaskEditError(getPartnerAccountantErrorMessage(taskPartnerUsesAllSpecializations, scope));
-        return;
-      }
+    if (nextAssigneeIsSecretary) {
       if (!nextPartnerId) {
-        setTaskEditError("Please select an accountant partner for the secretary.");
-        return;
-      }
-      if (!taskPartnerOptions.some((accountant) => String(accountant.id) === nextPartnerId)) {
+        // Same rule as the create form: solo is allowed on Processing only.
+        if (!taskPartnerIsOptional) {
+          setTaskEditError(
+            taskPartnerOptions.length === 0
+              ? getPartnerAccountantErrorMessage(taskPartnerUsesAllSpecializations, scope)
+              : "Please select an accountant partner for the secretary."
+          );
+          return;
+        }
+      } else if (!taskPartnerOptions.some((accountant) => String(accountant.id) === nextPartnerId)) {
         setTaskEditError("Please select a valid partner accountant for the secretary.");
         return;
       }
@@ -1734,7 +1750,7 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
     if (assigneeChanged) {
       payload.accountant_id = Number.parseInt(nextAssigneeId, 10);
     }
-    if (partnerChanged || shouldRequirePartner || currentPartnerId) {
+    if (partnerChanged || nextAssigneeIsSecretary || currentPartnerId) {
       payload.partner_id = nextPartnerId ? Number.parseInt(nextPartnerId, 10) : 0;
     }
     if (priorityChanged) {
@@ -1925,7 +1941,12 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
                 ) : null}
                 {selectedAssigneeIsSecretary ? (
                   <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">Partner Accountant</label>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Partner Accountant
+                      <span className="ml-1.5 font-normal text-slate-400">
+                        {partnerIsOptional ? "(optional)" : "(required)"}
+                      </span>
+                    </label>
                     <PartnerAccountantPicker
                       accountants={partnerAccountants}
                       value={form.partner_id || ""}
@@ -1935,13 +1956,16 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
                       }}
                       serviceName={form.service_name || form.title}
                       filterByService={!partnerUsesAllSpecializations}
-                      disabled={partnerAccountants.length === 0}
+                      optional={partnerIsOptional}
+                      disabled={!partnerIsOptional && partnerAccountants.length === 0}
                     />
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Required for secretary-assigned tasks.
+                      {partnerIsOptional
+                        ? "Optional for Processing - the secretary can handle it solo, or take a partner accountant along."
+                        : "Required for secretary-assigned tasks."}
                     </p>
                     {partnerAccountants.length === 0 ? (
-                      <p className="mt-1 text-[11px] text-rose-600">
+                      <p className={`mt-1 text-[11px] ${partnerIsOptional ? "text-slate-500" : "text-rose-600"}`}>
                         {getPartnerAccountantEmptyStateMessage(partnerUsesAllSpecializations)}
                       </p>
                     ) : null}
@@ -2022,6 +2046,7 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
                   name="due_date"
                   value={form.due_date}
                   onChange={handleChange}
+                  min={todayDateValue}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20"
                   required
                 />
@@ -2031,7 +2056,11 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
                       ? "Loaded from the selected approved appointment. You can still adjust it."
                       : "Auto-filled from the selected service. You can still adjust it."}
                   </p>
-                ) : null}
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Today or later. Past dates are not accepted.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -3033,7 +3062,12 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
 
           {selectedTaskAssigneeIsSecretary ? (
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">Partner Accountant</label>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Partner Accountant
+                <span className="ml-1.5 font-normal text-slate-400">
+                  {taskPartnerIsOptional ? "(optional)" : "(required)"}
+                </span>
+              </label>
               <PartnerAccountantPicker
                 accountants={taskPartnerOptions}
                 value={taskPartnerEditValue}
@@ -3043,13 +3077,16 @@ export default function TaskManagementPage({ scope: scopeName = "admin" }) {
                 }}
                 serviceName={taskAssigneeEditCtx?.serviceName || ""}
                 filterByService={!taskPartnerUsesAllSpecializations}
-                disabled={taskAssigneeSaving || taskPartnerOptions.length === 0}
+                optional={taskPartnerIsOptional}
+                disabled={taskAssigneeSaving || (!taskPartnerIsOptional && taskPartnerOptions.length === 0)}
               />
               <div className="mt-2 text-[11px] text-slate-500">
-                Required for secretary-assigned tasks.
+                {taskPartnerIsOptional
+                  ? "Optional for Processing - the secretary can handle it solo, or take a partner accountant along."
+                  : "Required for secretary-assigned tasks."}
               </div>
               {taskPartnerOptions.length === 0 ? (
-                <div className="mt-2 text-[11px] text-rose-600">
+                <div className={`mt-2 text-[11px] ${taskPartnerIsOptional ? "text-slate-500" : "text-rose-600"}`}>
                   {getPartnerAccountantEmptyStateMessage(taskPartnerUsesAllSpecializations)}
                 </div>
               ) : null}
